@@ -1,0 +1,964 @@
+"""Muarrib's actions without any UI: the new interface (webapp.py) calls these.
+
+Long jobs run on a worker thread; progress, log lines and results go out as events
+({"type": ..., ...}) that the UI receives through `events` (a queue).
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import shutil
+import threading
+import traceback
+from pathlib import Path
+
+from .adapters import (celeste, cuphead, klei, langfolder, rpgmaker, textfiles, unity, unity_fonts,
+                       unity_setup, unreal)
+from .core import arabic, lmstudio, packager, review, steam, integrity
+from .core.cache import TranslationCache
+from .core.detector import detect
+from .core.translator import TASHKEEL, Settings, Translator
+
+APP_DIR = Path(__file__).resolve().parents[1]
+SETTINGS_FILE = APP_DIR / "settings.json"
+WORK_DIR = APP_DIR / "work"
+FONTS_DIR = APP_DIR / "fonts"
+OUTPUT_DIR = APP_DIR / "output"
+CHATS_DIR = APP_DIR / "chats"  # the assistant's conversations, one folder per game (not cleared with the cache)
+# Muarrib's own mods and tools (MuarribTMP for Unity, the ONI and RoR2 font mods, their sources and
+# fonts): part of the app, never removed by "clear game cache" or any per-game cleanup
+PROTECTED_DIRS = (APP_DIR / "tools", APP_DIR / "mods_src", APP_DIR / "fonts", APP_DIR / "muarrib")
+
+
+def _protected(p: Path) -> bool:
+    p = Path(p).resolve()
+    return any(p == d.resolve() or d.resolve() in p.parents for d in PROTECTED_DIRS)
+
+# Translation is local only (LM Studio): Google and Claude are not offered for translating
+PROVIDERS = {"local": "LM Studio على جهازك (مجاني، بدون إنترنت)"}
+DIALECT_LABELS = {"msa": "فصحى", "gulf": "خليجي", "egyptian": "مصري", "levantine": "شامي"}
+# Text processing each engine needs: Unreal shapes Arabic itself (HarfBuzz); most others don't
+ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste": "full_rtl",
+               "unity_mono": "rtl", "unity_il2cpp": "rtl"}
+SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp"}
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+class Service:
+    def __init__(self):
+        self.events: queue.Queue = queue.Queue()
+        self.cfg = load_settings()
+        self.detection = None
+        self.server: unity.TranslationServer | None = None
+        self._stop = threading.Event()
+        self._busy = False
+        self._busy_lock = threading.Lock()
+        self._proposals: dict[str, dict] = {}
+
+    # ------------------------------------------------------------------ plumbing
+    def emit(self, type_: str, **data) -> None:
+        self.events.put({"type": type_, **data})
+
+    def log(self, msg: str) -> None:
+        self.emit("log", text=str(msg))
+
+    def progress(self, done: int, total: int) -> None:
+        self.emit("progress", done=done, total=total)
+
+    def _bg(self, name: str, fn) -> dict:
+        with self._busy_lock:  # two quick clicks must not start two jobs at once
+            if self._busy:
+                return {"ok": False, "error": "هناك عملية قيد التنفيذ. انتظر انتهاءها أو أوقفها."}
+            self._busy = True
+        self._stop.clear()
+        self.emit("busy", busy=True, job=name)
+
+        def runner():
+            try:
+                result = fn()
+                self.emit("done", job=name, ok=True, result=result if isinstance(result, (dict, list, str, int)) else None)
+            except Exception as e:
+                self.log(f"خطأ: {e}")
+                traceback.print_exc()
+                self.emit("done", job=name, ok=False, error=str(e))
+            finally:
+                if name in ("assistant", "review_lookup"):
+                    self._release_later()  # a conversation goes on: keep the model a few minutes
+                elif name != "lm":  # the settings page's "load now" button keeps it loaded on purpose
+                    self._lm_release()
+                self._busy = False
+                self.emit("busy", busy=False, job=name)
+
+        threading.Thread(target=runner, daemon=True).start()
+        return {"ok": True}
+
+    def stop(self) -> dict:
+        self._stop.set()
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ settings
+    def state(self) -> dict:
+        return {
+            "settings": {k: v for k, v in self.cfg.items() if k != "api_key"} | {"has_api_key": bool(self.cfg.get("api_key"))},
+            "providers": PROVIDERS, "dialects": DIALECT_LABELS, "tashkeel": TASHKEEL, "modes": arabic.MODES,
+            "busy": self._busy, "server": bool(self.server),
+            "game": self._game_info() if self.detection else None,
+            "recent": self.cfg.get("recent", []),
+            "lm_roles": lmstudio.ROLES, "lm_contexts": lmstudio.CONTEXT_CHOICES, "review_web_modes": review.WEB_MODES,
+        }
+
+    def save_settings(self, values: dict) -> dict:
+        values = dict(values or {})
+        if values.get("api_key") == "":
+            values.pop("api_key")  # empty field means "keep the saved key"
+        if "glossary_text" in values:
+            gloss = {}
+            for line in str(values["glossary_text"]).splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.strip() and v.strip():
+                        gloss[k.strip()] = v.strip()
+            values["glossary"] = gloss
+        self.cfg.update(values)
+        SETTINGS_FILE.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"ok": True}
+
+    def steam_games(self) -> list[dict]:
+        try:
+            return steam.games()
+        except Exception as e:
+            self.log(f"تعذر قراءة مكتبات Steam: {e}")
+            return []
+
+    @staticmethod
+    def game_art(appid: str) -> str:
+        import base64
+        p = steam.art(str(appid))
+        if not p:
+            return ""
+        return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
+
+    # ------------------------------------------------------------------ game
+    def _game_name(self) -> str:
+        d = self.detection
+        if d and d.extra.get("project"):
+            return d.extra["project"]
+        return Path(d.root).name if d else "default"
+
+    def _cached_count(self) -> int:
+        """Saved translations, without creating an empty cache file for a new game."""
+        from .core.cache import CACHE_DIR, _safe_name
+        if not (CACHE_DIR / f"{_safe_name(self._game_name())}_cache.db").exists():
+            return 0
+        tc = TranslationCache(self._game_name())
+        try:
+            return tc.count()
+        finally:
+            tc.close()
+
+    def _work(self) -> Path:
+        return WORK_DIR / self._game_name()
+
+    def _installed(self) -> bool:
+        d = self.detection
+        if not d:
+            return False
+        try:
+            mf = packager.collect(d)
+            return bool(mf.added or mf.patched)
+        except Exception:
+            return False
+
+    def _game_info(self) -> dict:
+        d = self.detection
+        info = {"path": str(d.root), "name": self._game_name(), "engine": d.engine, "engine_name": d.engine_name,
+                "method": d.method, "evidence": d.evidence, "supported": d.engine in SUPPORTED,
+                "mode": ENGINE_MODE.get(d.engine, "full"), "installed": self._installed(),
+                "cached": self._cached_count(),
+                "is_unity": d.engine.startswith("unity"),
+                "unity_pretranslate": d.engine.startswith("unity") and cuphead.is_cuphead(Path(d.root)),
+                "needs_aes": d.engine == "unreal"}
+        if d.engine.startswith("unity"):
+            # Steam's "verify files" or a game update puts back files Muarrib edited in place
+            try:
+                info["integrity"] = integrity.check(Path(d.root))
+            except Exception:  # noqa: BLE001
+                pass
+            info["unity_kind"] = unity_setup.detect(Path(d.root)).label
+            if info["unity_pretranslate"]:
+                info["method"] = ("ترجمة مسبقة لكل نصوص اللعبة داخل ملفاتها، مع حروف عربية تُضاف لخطوط اللعبة "
+                                  "وإضافة تكتب النص من اليمين لليسار. لا حاجة لخادم أثناء اللعب.")
+            else:
+                info["method"] = ("BepInEx و XUnity.AutoTranslator يُنزّلان تلقائياً، ثم تُترجم النصوص أثناء اللعب عبر "
+                                  "خادم مُعرّب، مع حروف عربية في خطوط اللعبة وكتابة من اليمين لليسار.")
+        return info
+
+    def open_game(self, path: str) -> dict:
+        try:
+            self.detection = detect(path)
+            self._assistant = None  # a new game starts a new conversation
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        recent = [r for r in self.cfg.get("recent", []) if r.get("path") != str(self.detection.root)]
+        root = str(self.detection.root).lower().rstrip("\\/")
+        appid = next((g["appid"] for g in self.steam_games() if g["path"].lower().rstrip("\\/") == root), "")
+        recent.insert(0, {"path": str(self.detection.root), "name": self._game_name(),
+                          "engine": self.detection.engine_name, "appid": appid})
+        self.save_settings({"recent": recent[:8], "last_game": str(self.detection.root),
+                            "mode": ENGINE_MODE.get(self.detection.engine, "full")})
+        return {"ok": True, "game": self._game_info()}
+
+    # ------------------------------------------------------------------ translation
+    def _translator(self) -> Translator:
+        c = self.cfg
+        if c.get("local_url"):
+            os.environ["MUARRIB_LOCAL_URL"] = c["local_url"]
+        if c.get("local_model"):
+            os.environ["MUARRIB_LOCAL_MODEL"] = c["local_model"]
+        if c.get("api_key"):
+            os.environ["ANTHROPIC_API_KEY"] = c["api_key"]
+        return Translator(self._settings(), log=self.log)
+
+    def _glossary(self) -> dict:
+        gloss = {}
+        gfile = self._work() / "glossary.json"
+        if gfile.exists():
+            try:
+                gloss = json.loads(gfile.read_text(encoding="utf-8"))
+            except Exception as e:
+                self.log(f"تعذر قراءة {gfile.name}: {e}")
+        gloss.update(self.cfg.get("glossary", {}))
+        return gloss
+
+    def _settings(self) -> Settings:
+        c = self.cfg
+        return Settings(game_name=self._game_name(), provider="local",
+                        dialect=c.get("dialect", "msa"), source_lang=c.get("source_lang", "en"),
+                        glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"))
+
+    def game_glossary(self) -> dict:
+        f = self._work() / "glossary.json"
+        try:
+            g = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        except Exception:
+            g = {}
+        return {"text": "\n".join(f"{k} = {v}" for k, v in g.items())}
+
+    def save_game_glossary(self, text: str) -> dict:
+        g = {}
+        for line in str(text).splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() and v.strip():
+                    g[k.strip()] = v.strip()
+        self._work().mkdir(parents=True, exist_ok=True)
+        (self._work() / "glossary.json").write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"ok": True, "count": len(g)}
+
+    def arabize(self, cache_only: bool = False, export: bool = False) -> dict:
+        d = self.detection
+        if not d:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        if d.engine not in SUPPORTED:
+            return {"ok": False, "error": "هذا المحرك غير مدعوم للتعريب التلقائي. جرّب صفحة «ملفات نصية»."}
+        c = dict(self.cfg)
+        mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
+        root = Path(d.root)
+        work = self._work()
+        font_dir = Path(c["font_dir"]) if c.get("font_dir") else None
+        exp = None
+        if export:
+            exp = Path(c.get("export_dir") or OUTPUT_DIR) / self._game_name()
+            exp.mkdir(parents=True, exist_ok=True)
+
+        def job():
+            tr = self._translator()
+            needs_model = not cache_only
+            stop = self._stop.is_set
+            if d.engine == "unreal":
+                paks = Path(d.extra["paks_dir"])
+                aes = c.get("aes_key", "")
+                game_paks = [p for p in paks.rglob("*.pak") if "~mods" not in p.parts]
+                if not aes and game_paks and unreal.pak_needs_key(
+                        unreal.find_tool("repak.exe"), max(game_paks, key=lambda p: p.stat().st_size)):
+                    aes = unreal.find_aes_key(root, paks, self.log)
+                    if aes is None:
+                        raise RuntimeError("لم أجد مفتاح AES يفتح ملفات اللعبة. أدخله يدوياً في الإعدادات المتقدمة.")
+                    self.save_settings({"aes_key": aes})
+                if needs_model:
+                    self._lm_prepare()
+                unreal.run(root, paks, work, tr, mode, aes or None, None, c.get("source_lang", "en"),
+                           c.get("pak_version") or None, self.log, self.progress, stop, font_dir=font_dir,
+                           cache_only=cache_only, reextract=bool(c.get("reextract")), export_dir=exp)
+                self.log("انتهى. شغّل اللعبة واختر الإنجليزية لغةً للنص.")
+            elif needs_model:
+                self._lm_prepare()
+            if d.engine == "unreal":
+                pass  # done above; still opens the export folder and refreshes the game card below
+            elif d.engine == "klei":
+                klei.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir, exp)
+            elif d.engine == "langfolder":
+                langfolder.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir)
+            elif d.engine == "celeste":
+                celeste.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir)
+            elif d.engine == "rpgmaker_mvmz":
+                rpgmaker.run(Path(d.extra["data_dir"]), tr, mode, self.log, self.progress, stop)
+            elif d.engine.startswith("unity"):
+                # Cuphead rewrites resources.assets from the original, then adds fonts itself
+                self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
+                if cuphead.is_cuphead(root):
+                    cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only)
+                    self.log("تم. شغّل اللعبة مباشرة، لا حاجة لخادم الترجمة.")
+                else:
+                    self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
+            if exp:
+                os.startfile(exp)
+            self.log("انتهى التعريب ✓")
+            return {"game": self._game_info()}
+
+        return self._bg("arabize", job)
+
+    def _unity_setup(self, root: Path, fonts: bool = True) -> None:
+        c = self.cfg
+        if not (root / "BepInEx").exists():
+            if c.get("bepinex_zip"):
+                unity.install_package(root, Path(c["bepinex_zip"]), self.log)
+            else:
+                unity_setup.auto_install(root, WORK_DIR / "_downloads", unity.install_package, self.log, self.progress)
+        unity.configure_xunity(root, font=c.get("unity_font", ""), source_lang=c.get("source_lang", "en"), log=self.log)
+        kind = unity_setup.detect(root)
+        if not kind.il2cpp:
+            unity.install_tmp_plugin(root, self.log)
+            if fonts:
+                unity_fonts.patch(root, log=self.log)
+        else:
+            self.log("أول تشغيل للعبة IL2CPP مع BepInEx 6 يأخذ عدة دقائق (يجهّز ملفاته مرة واحدة).")
+
+    def remove_arabization(self) -> dict:
+        d = self.detection
+        if not d:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+
+        def job():
+            root = Path(d.root)
+            if d.engine == "unreal":
+                unreal.remove_mod(Path(d.extra["paks_dir"]))
+            elif d.engine == "langfolder":
+                langfolder.remove(root)
+            elif d.engine == "celeste":
+                celeste.remove(root)
+            elif d.engine == "klei":
+                klei.remove_mod(root)
+            elif d.engine.startswith("unity"):
+                unity_fonts.restore(root, self.log)
+                for p in ("BepInEx",):
+                    if (root / p).is_dir():
+                        shutil.rmtree(root / p)
+                for p in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
+                    if (root / p).is_file():
+                        (root / p).unlink()
+            self.log("أُزيل التعريب وعادت اللعبة كما كانت. الترجمات محفوظة ويمكن إعادة التعريب بلا انتظار.")
+            return {"game": self._game_info()}
+
+        return self._bg("remove", job)
+
+    # ------------------------------------------------------------------ per-game cache
+    def _cache_parts(self) -> dict[str, list[Path]]:
+        """What Muarrib keeps for the selected game, by kind. Nothing here is inside the game folder."""
+        from .core.cache import CACHE_DIR, _safe_name
+        name = _safe_name(self._game_name())
+        work = self._work()
+        parts = {
+            "translations": [p for p in (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db")
+                             if p.exists()],
+            "work": [p for p in work.iterdir() if p.name != "glossary.json"] if work.is_dir() else [],
+            "glossary": [p for p in (work / "glossary.json",) if p.exists()],
+            "tools": [],
+        }
+        d = self.detection
+        dl = WORK_DIR / "_downloads"
+        if d and d.engine.startswith("unity") and dl.is_dir():
+            # BepInEx and XUnity zips of this game's kind (Mono/IL2CPP, 32/64-bit)
+            kind = unity_setup.detect(Path(d.root))
+            arch = "x64" if kind.x64 else "x86"
+            for p in dl.glob("*.zip"):
+                n = p.name
+                if n.startswith("BepInEx") and arch in n and ("IL2CPP" in n) == kind.il2cpp:
+                    parts["tools"].append(p)
+                elif n.startswith("XUnity") and ("IL2CPP" in n) == kind.il2cpp:
+                    parts["tools"].append(p)
+        return parts
+
+    @staticmethod
+    def _size(paths: list[Path]) -> int:
+        total = 0
+        for p in paths:
+            if p.is_file():
+                total += p.stat().st_size
+            elif p.is_dir():
+                total += sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        return total
+
+    def cache_info(self) -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        parts = self._cache_parts()
+        count = 0
+        if parts["translations"]:
+            tc = TranslationCache(self._game_name())
+            count = tc.count()
+            tc.close()  # an open connection would stop the file from being deleted
+        return {"ok": True, "name": self._game_name(), "count": count,
+                "parts": {k: {"files": len(v), "mb": round(self._size(v) / 1e6, 1)} for k, v in parts.items()}}
+
+    def clear_cache(self, kinds: list[str]) -> dict:
+        """Delete the chosen kinds of the selected game's cache (translations, work, glossary, tools)."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+
+        def job():
+            parts = self._cache_parts()
+            removed = []
+            for k in kinds:
+                for p in parts.get(k, []):
+                    if _protected(p):
+                        self.log(f"محمي، لم يُحذف: {p}")
+                        continue
+                    try:
+                        if p.is_dir():
+                            shutil.rmtree(p)
+                        else:
+                            p.unlink()
+                    except PermissionError:
+                        if p.suffix == ".db":  # still open in this session: empty it instead
+                            import sqlite3
+                            with sqlite3.connect(p) as db:
+                                db.execute("DELETE FROM translations")
+                        else:
+                            raise
+                    removed.append(p.name)
+            self.log(f"حُذف من ذاكرة {self._game_name()}: {len(removed)} ملفاً/مجلداً")
+            return {"game": self._game_info()}
+        return self._bg("clear_cache", job)
+
+    def toggle_server(self) -> dict:
+        if self.server:
+            self.server.stop()
+            self.server = None
+            threading.Thread(target=self._lm_release, daemon=True).start()
+            return {"ok": True, "server": False}
+        try:
+            self.server = unity.TranslationServer(self._translator(), "rtl", log=self.log)
+            self.server.start()
+            # the game asks for texts while it runs: the model stays loaded until the server stops
+            threading.Thread(target=self._lm_prepare_quiet, daemon=True).start()
+            return {"ok": True, "server": True}
+        except OSError as e:
+            self.server = None
+            return {"ok": False, "error": f"تعذر تشغيل الخادم: {e}"}
+
+    def find_aes(self) -> dict:
+        d = self.detection
+        if not d or d.engine != "unreal":
+            return {"ok": False, "error": "هذه ليست لعبة Unreal"}
+
+        def job():
+            k = unreal.find_aes_key(Path(d.root), Path(d.extra["paks_dir"]), self.log)
+            if k is None:
+                raise RuntimeError("لم يفتح أي مفتاح ملفات اللعبة. ابحث عن المفتاح على الإنترنت وأدخله يدوياً.")
+            self.save_settings({"aes_key": k})
+            return {"aes": k}
+        return self._bg("aes", job)
+
+    # ------------------------------------------------------------------ text files (any engine)
+    def scan_text_files(self) -> list[str]:
+        if not self.detection:
+            return []
+        root = Path(self.detection.root)
+        return [str(p) for p in textfiles.scan(root)[:200]]
+
+    def translate_text_file(self, path: str, in_place: bool = False) -> dict:
+        p = Path(path)
+        if not p.is_file():
+            return {"ok": False, "error": "الملف غير موجود"}
+        mode = self.cfg.get("mode", "full")
+        def job():
+            self._lm_prepare()
+            return textfiles.translate_file(p, self._translator(), mode, in_place, None, self.log,
+                                            self.progress, self._stop.is_set)
+        return self._bg("textfile", job)
+
+    # ------------------------------------------------------------------ LM Studio
+    def lm_models(self) -> dict:
+        """Downloaded models, for the model pickers (reads the list only, loads nothing)."""
+        try:
+            return {"ok": True, "models": [m["key"] for m in lmstudio.downloaded()]}
+        except Exception as e:
+            return {"ok": False, "models": [], "error": str(e)}
+
+    def save_lm_profile(self, role: str, values: dict) -> dict:
+        """The model and advanced settings of one job (translate / review / assistant)."""
+        if role not in lmstudio.ROLES:
+            return {"ok": False, "error": "مهمة غير معروفة"}
+        v = values or {}
+        prof = {"model": str(v.get("model") or ""), "context": int(v.get("context") or lmstudio.ROLES[role]["context"]),
+                "parallel": max(1, min(8, int(v.get("parallel") or 1))),
+                "temperature": max(0.0, min(1.0, float(v.get("temperature") or 0)))}
+        profiles = dict(self.cfg.get("lm_profiles") or {})
+        profiles[role] = prof
+        self.save_settings({"lm_profiles": profiles})
+        return {"ok": True, "profile": prof}
+
+    def lm_status(self) -> dict:
+        try:
+            models = [m["key"] for m in lmstudio.downloaded()]
+            url = self.cfg.get("local_url") or "http://localhost:1234/v1"
+            up = lmstudio.server_ok(url)
+            loaded = lmstudio.loaded() if up else []
+            rec, _, desc = lmstudio.recommend(lmstudio.gpu_memory_gb())
+            return {"ok": True, "installed": lmstudio.find_lms() is not None, "models": models, "server": up,
+                    "loaded": loaded, "recommended": rec, "recommended_desc": desc,
+                    "selected": self.cfg.get("local_model", "")}
+        except Exception as e:
+            return {"ok": False, "error": str(e), "models": [], "installed": lmstudio.find_lms() is not None}
+
+    def _lm_prepare(self, role: str = "translate") -> dict:
+        """Start the server and load the model with the settings of this job (translate, review,
+        assistant: see lmstudio.ROLES), only for a job that needs it. What Muarrib starts here,
+        _lm_release stops when the job ends, so the graphics card is free the rest of the time."""
+        prof = lmstudio.profile(self.cfg, role)
+        url = self.cfg.get("local_url") or "http://localhost:1234/v1"
+        if not lmstudio.server_ok(url):
+            self.log("تشغيل خادم LM Studio…")
+            lmstudio.start_server()
+            self._lm_started_server = True
+        model = prof["model"]
+        models = [m["key"] for m in lmstudio.downloaded()]
+        if model not in models:
+            if not models:
+                raise RuntimeError("لا يوجد نموذج ترجمة في LM Studio. نزّل النموذج الموصى به من صفحة الإعدادات.")
+            model = models[0]
+        want = (model, prof["context"], prof["parallel"])
+        # reload when the model is loaded with other settings (or ones Muarrib didn't set)
+        if model not in lmstudio.loaded() or getattr(self, "_lm_config", None) != want:
+            label = lmstudio.ROLES.get(role, {}).get("label", role)
+            self.log(f"تحميل {model} لمهمة {label} (سياق {prof['context']}، {prof['parallel']} طلبات معاً)…")
+            lmstudio.load(model, prof["context"], prof["parallel"], reload=model in lmstudio.loaded())
+            self._lm_config = want
+        self._lm_loaded = model
+        os.environ["MUARRIB_LOCAL_MODEL"] = model
+        os.environ["MUARRIB_TEMPERATURE"] = str(prof["temperature"])
+        os.environ["MUARRIB_PARALLEL"] = str(prof["parallel"])
+        self.log(f"LM Studio جاهز: {model}")
+        return prof
+
+    def _lm_prepare_quiet(self) -> None:
+        try:
+            self._lm_prepare()
+        except Exception as e:
+            self.log(f"خطأ: {e}")
+
+    def _lm_release(self) -> None:
+        """Unload the model and stop the server once a job that used them ends."""
+        if getattr(self, "server", None):
+            return  # the in-game translation server still needs the model
+        model = getattr(self, "_lm_loaded", None)
+        started = getattr(self, "_lm_started_server", False)
+        self._lm_loaded, self._lm_started_server, self._lm_config = None, False, None
+        if not model and not started:
+            return
+        try:
+            if model and model in lmstudio.loaded():
+                lmstudio.unload(model)
+            if started:
+                lmstudio.stop_server()
+            self.log("أُطفئ النموذج وحُرّرت ذاكرة كرت الشاشة.")
+        except Exception as e:
+            self.log(f"تعذّر إطفاء النموذج: {e}")
+
+    def lm_release(self) -> dict:
+        self._lm_release()
+        return {"ok": True}
+
+    def lm_prepare(self) -> dict:
+        return self._bg("lm", lambda: (self._lm_prepare(), self.lm_status())[1])
+
+    def lm_download(self) -> dict:
+        key, catalog, desc = lmstudio.recommend(lmstudio.gpu_memory_gb())
+
+        def job():
+            self.log(f"تنزيل {desc}…")
+            proc = lmstudio.download(catalog)
+            for line in proc.stdout:
+                t = line.decode("utf-8", errors="replace").strip()
+                if t and ("%" in t or "Download" in t or "rror" in t):
+                    self.log(t[-120:])
+            if proc.wait() != 0:
+                raise RuntimeError("فشل التنزيل")
+            self.save_settings({"local_model": key})
+            self.log("اكتمل التنزيل ✓")
+            return self.lm_status()
+        return self._bg("lm_download", job)
+
+    # ------------------------------------------------------------------ review
+    def review_rows(self, query: str = "", only_issues: bool = False, offset: int = 0, limit: int = 200) -> dict:
+        if not self.detection:
+            return {"rows": [], "total": 0, "shown": 0}
+        rows = TranslationCache(self._game_name()).all()
+        gloss = self._glossary()
+        q = (query or "").strip().lower()
+        out = []
+        for src, ar in rows:
+            if q and q not in src.lower() and q not in ar:
+                continue
+            iss = review.find_issues(src, ar, gloss)
+            if only_issues and not iss:
+                continue
+            out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss]})
+        return {"rows": out[offset:offset + limit], "total": len(rows), "matched": len(out)}
+
+    def review_save(self, src: str, ar: str) -> dict:
+        TranslationCache(self._game_name()).put_many({src: ar})
+        return {"ok": True}
+
+    def review_delete(self, srcs: list[str]) -> dict:
+        c = TranslationCache(self._game_name())
+        for s in srcs:
+            c.delete(s)
+        return {"ok": True, "count": len(srcs)}
+
+    def review_model(self, mode: str, items: list[dict] | None = None) -> dict:
+        """mode: auto (flagged lines), notes (items with the user's note), full (every line)."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        gloss = self._glossary()
+
+        def job():
+            rows = TranslationCache(self._game_name()).all()
+            if mode == "auto":
+                todo = review.auto_review(rows, gloss)
+            elif mode == "notes":
+                todo = [review.Item(i["src"], i["ar"], [], i.get("note", "")) for i in (items or []) if i.get("src")]
+            else:
+                todo = [review.Item(s, a) for s, a in rows if review.find_issues(s, a, gloss) != []
+                        or (len(s) > 2 and any(ch.isalpha() for ch in s))]
+            if not todo:
+                self.log("لا توجد أسطر تحتاج مراجعة ✓")
+                return {"proposals": []}
+            self.log(f"مراجعة {len(todo)} سطراً بالنموذج…")
+            os.environ.setdefault("MUARRIB_LOCAL_URL", self.cfg.get("local_url") or "http://localhost:1234/v1")
+            self._lm_prepare("review")
+            web_mode = self.cfg.get("review_web", "off")
+            if web_mode not in ("auto", "flagged"):  # "manual" searches only from the table's 🔎 button
+                web_mode = "off"
+            r = review.Reviewer(self._settings(), log=self.log, web_mode=web_mode,
+                                web=self._get_browser() if web_mode != "off" else None)
+            fixed = r.run(todo, full=(mode == "full"), progress=self.progress, should_stop=self._stop.is_set)
+            props = [it.as_dict() for it in fixed]
+            self._proposals = {p["src"]: p for p in props}
+            return {"proposals": props}
+        return self._bg("review", job)
+
+    def review_lookup(self, src: str, ar: str, note: str = "") -> dict:
+        """The table's 🔎 button: search the internet for this one line, then let the model fix it."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+
+        def job():
+            self._lm_prepare("review")
+            r = review.Reviewer(self._settings(), log=self.log, web=self._get_browser(), web_mode="manual")
+            it = review.Item(src, ar, review.find_issues(src, ar, self._glossary()), note or "")
+            fixed = r.run([it], full=not (it.issues or it.note))
+            if not fixed:
+                self.log("لم يقترح النموذج تغييراً لهذا السطر بعد البحث.")
+            props = [x.as_dict() for x in fixed]
+            for p in props:
+                self._proposals[p["src"]] = p
+            return {"proposals": props}
+        return self._bg("review_lookup", job)
+
+    def review_apply(self, accepted: list[dict]) -> dict:
+        pairs = {a["src"]: a["ar"] for a in accepted if a.get("src") and a.get("ar")}
+        TranslationCache(self._game_name()).put_many(pairs)
+        self.log(f"حُفظ {len(pairs)} تصحيحاً. اضغط «تطبيق على اللعبة» لتظهر في اللعبة.")
+        return {"ok": True, "count": len(pairs)}
+
+    # ------------------------------------------------------------------ assistant
+    ASSISTANT_IDLE = 300  # seconds without a message before the model is unloaded
+
+    def _release_later(self) -> None:
+        t = getattr(self, "_idle_timer", None)
+        if t:
+            t.cancel()
+
+        def fire():
+            if not self._busy:
+                self._lm_release()
+        self._idle_timer = threading.Timer(self.ASSISTANT_IDLE, fire)
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _get_assistant(self):
+        from .core import assistant
+        if getattr(self, "_assistant", None) is None:
+            d = self.detection
+            ctx = assistant.Context(
+                game_name=self._game_name(), game_root=Path(d.root) if d else None,
+                engine=d.engine_name if d else "", glossary=self._glossary,
+                info=lambda: {k: v for k, v in self._game_info().items()
+                              if k in ("name", "engine_name", "installed", "cached", "mode")})
+            self._assistant = assistant.Assistant(
+                ctx, self.cfg.get("local_url") or "http://localhost:1234/v1", "", log=self.log)
+        return self._assistant
+
+    # conversation history: chats/<game>/<id>.json
+    def _chat_dir(self) -> Path:
+        from .core.cache import _safe_name
+        return CHATS_DIR / _safe_name(self._game_name())
+
+    def _save_chat(self) -> None:
+        a = getattr(self, "_assistant", None)
+        if not a or not a.display:
+            return
+        import datetime
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        if not a.chat_id:
+            a.chat_id = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            a.created = now
+        if not a.title:
+            first = next((m["text"] for m in a.display if m["who"] == "user" and m["text"].strip()), "لقطة شاشة")
+            a.title = " ".join(first.split())[:60]
+        d = a.to_dict()
+        d["updated"] = now
+        self._chat_dir().mkdir(parents=True, exist_ok=True)
+        (self._chat_dir() / f"{a.chat_id}.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+
+    def _chat_file(self, cid: str) -> Path | None:
+        cid = Path(str(cid)).name  # an id, never a path
+        f = self._chat_dir() / f"{cid}.json"
+        return f if f.is_file() else None
+
+    def assistant_list(self) -> dict:
+        out = []
+        d = self._chat_dir()
+        for f in sorted(d.glob("*.json"), reverse=True) if d.is_dir() else []:
+            try:
+                c = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            out.append({"id": c.get("id") or f.stem, "title": c.get("title", ""), "updated": c.get("updated", ""),
+                        "count": sum(1 for m in c.get("display", []) if m.get("who") == "user"),
+                        "pending": sum(1 for p in c.get("proposals", []) if p.get("status") == "pending")})
+        out.sort(key=lambda c: c["updated"], reverse=True)
+        cur = getattr(self, "_assistant", None)
+        return {"chats": out, "current": cur.chat_id if cur else None}
+
+    def assistant_open(self, cid: str) -> dict:
+        f = self._chat_file(cid)
+        if not f:
+            return {"ok": False, "error": "المحادثة غير موجودة"}
+        self._assistant = None
+        a = self._get_assistant()
+        a.load_dict(json.loads(f.read_text(encoding="utf-8")))
+        return {"ok": True, "id": a.chat_id, "title": a.title, "display": a.display,
+                "proposals": [p.as_dict() for p in a.proposals.values()]}
+
+    def assistant_rename(self, cid: str, title: str) -> dict:
+        f = self._chat_file(cid)
+        if not f or not str(title).strip():
+            return {"ok": False, "error": "تعذر تغيير الاسم"}
+        c = json.loads(f.read_text(encoding="utf-8"))
+        c["title"] = str(title).strip()[:80]
+        f.write_text(json.dumps(c, ensure_ascii=False), encoding="utf-8")
+        cur = getattr(self, "_assistant", None)
+        if cur and cur.chat_id == c.get("id"):
+            cur.title = c["title"]
+        return {"ok": True}
+
+    def assistant_delete(self, cid: str) -> dict:
+        f = self._chat_file(cid)
+        if not f:
+            return {"ok": False, "error": "المحادثة غير موجودة"}
+        f.unlink()
+        cur = getattr(self, "_assistant", None)
+        if cur and cur.chat_id == Path(str(cid)).name:
+            self._assistant = None
+        return {"ok": True}
+
+    def assistant_search(self, query: str) -> dict:
+        """Conversations of this game whose messages contain the words (tashkeel and alef forms ignored)."""
+        from .core.assistant import _norm
+        q = _norm(query or "")
+        if not q:
+            return {"results": []}
+        out = []
+        d = self._chat_dir()
+        for f in d.glob("*.json") if d.is_dir() else []:
+            try:
+                c = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:  # one damaged conversation file must not break the search
+                continue
+            for m in c.get("display", []):
+                t = m.get("text", "")
+                i = _norm(t).find(q)
+                if i >= 0 or q in _norm(c.get("title", "")):
+                    i = max(i, 0)
+                    out.append({"id": c.get("id") or f.stem, "title": c.get("title", ""), "updated": c.get("updated", ""),
+                                # the match position in the normalized text is close enough in the original
+                                "snippet": ("…" if i > 40 else "") + " ".join(t.split())[max(0, i - 40):i + 80]})
+                    break
+        out.sort(key=lambda r: r["updated"], reverse=True)
+        return {"results": out}
+
+    # ------------------------------------------------------------------ browser (internet search)
+    def _get_browser(self):
+        """The one browser window shared by the assistant and review, opened on first use."""
+        from .core import browser
+        if not browser.available():
+            raise RuntimeError("المتصفح غير مثبت (Playwright).")
+        if getattr(self, "_browser", None) is None:
+            self._browser = browser.Browser(log=self.log, notify=lambda m: (self.log(m), self.emit("notice", text=m)))
+        return self._browser
+
+    def browser_open(self) -> dict:
+        """Show the browser window, e.g. to answer Google's robot check once ahead of time."""
+        try:
+            self._get_browser().open_window()
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def browser_close(self) -> None:
+        b = getattr(self, "_browser", None)
+        if b:
+            b.close()
+            self._browser = None
+
+    def assistant_send(self, text: str, image: str | None = None, thumb: str | None = None,
+                       web: bool = False) -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        if not (text or "").strip() and not image:
+            return {"ok": False, "error": "اكتب رسالة"}
+        t = getattr(self, "_idle_timer", None)
+        if t:
+            t.cancel()
+        a = self._get_assistant()
+        steps = {"game_info": "يقرأ معلومات اللعبة…", "read_game_log": "يقرأ سجل اللعبة…",
+                 "search_translations": "يبحث في الترجمات…", "find_problems": "يفحص الترجمات…",
+                 "propose_translation_fix": "يقترح تصحيحاً…", "propose_glossary": "يقترح مصطلحاً…",
+                 "propose_reapply": "يقترح إعادة التطبيق…", "propose_replace_word": "يقترح استبدالاً…",
+                 "web_search": "يبحث في الإنترنت…", "read_web_page": "يقرأ صفحة من الإنترنت…",
+                 "ask_google_ai": "يسأل وضع الذكاء الاصطناعي في جوجل…"}
+
+        def job():
+            prof = self._lm_prepare("assistant")
+            a.model = os.environ.get("MUARRIB_LOCAL_MODEL", "")
+            a.temperature = prof["temperature"]
+            a.context = prof["context"]
+            a.web = self._get_browser() if web else None
+            a.display.append({"who": "user", "text": text or "", "img": thumb or ""})
+            try:
+                answer = a.send(text or "", image, on_step=lambda n: self.emit("assistant_step", text=steps.get(n, n)))
+            except Exception as e:
+                answer = f"خطأ: {e}"
+                a.display.append({"who": "bot", "text": answer, "img": ""})
+                self._save_chat()
+                raise
+            a.display.append({"who": "bot", "text": answer, "img": ""})
+            self._save_chat()
+            return {"answer": answer, "proposals": [p.as_dict() for p in a.proposals.values()],
+                    "chat": {"id": a.chat_id, "title": a.title}}
+        return self._bg("assistant", job)
+
+    def assistant_proposals(self) -> dict:
+        a = getattr(self, "_assistant", None)
+        return {"proposals": [p.as_dict() for p in a.proposals.values()] if a else []}
+
+    def assistant_decide(self, pid: int, accept: bool, arabic: str | None = None) -> dict:
+        """Accept or reject one proposal. Accepting is the only way an assistant change happens."""
+        a = getattr(self, "_assistant", None)
+        p = a.proposals.get(int(pid)) if a else None
+        if not p or p.status != "pending":
+            return {"ok": False, "error": "الاقتراح غير موجود أو حُسم"}
+        if not accept:
+            p.status = "rejected"
+            self._save_chat()
+            return {"ok": True, "proposal": p.as_dict()}
+        if p.kind == "fix":
+            ar = (arabic or p.data["arabic"]).strip()
+            TranslationCache(self._game_name()).put_many({p.data["english"]: ar})
+            p.data["arabic"] = ar
+            self.log(f"حُفظ التصحيح: {p.data['english'][:60]}")
+        elif p.kind == "glossary":
+            g = {}
+            gfile = self._work() / "glossary.json"
+            if gfile.exists():
+                g = json.loads(gfile.read_text(encoding="utf-8"))
+            g[p.data["english"]] = (arabic or p.data["arabic"]).strip()
+            gfile.parent.mkdir(parents=True, exist_ok=True)
+            gfile.write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+            self.log(f"أُضيف للقاموس: {p.data['english']} = {g[p.data['english']]}")
+        elif p.kind == "replace":
+            cache = TranslationCache(self._game_name())
+            old, new = p.data["old_arabic"], (arabic or p.data["new_arabic"]).strip()
+            changed = {s: a.replace(old, new) for s, a in cache.all() if old in a}
+            cache.put_many(changed)
+            self.log(f"استُبدلت «{old}» بـ«{new}» في {len(changed)} سطراً")
+        elif p.kind == "reapply":
+            r = self.arabize(cache_only=True)
+            if not r.get("ok"):
+                return r
+        p.status = "accepted"
+        self._save_chat()
+        return {"ok": True, "proposal": p.as_dict()}
+
+    def assistant_reset(self) -> dict:
+        self._assistant = None
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ installer
+    def installer_info(self) -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        try:
+            mf = packager.collect(self.detection)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        size = sum(p.stat().st_size for _, p in mf.added)
+        name = self._game_name()
+        return {"ok": True, "added": len(mf.added), "patched": [c.name for _, c, _ in mf.patched],
+                "size_kb": size // 1024, "template": packager.TEMPLATE.is_file(),
+                "default_title": f"تعريب {name}",
+                "default_out": str(OUTPUT_DIR / f"{name} - Arabic Setup.exe")}
+
+    def build_installer(self, title: str, author: str = "", notes: str = "", out: str = "") -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        out_path = Path(out) if out else OUTPUT_DIR / f"{self._game_name()} - Arabic Setup.exe"
+
+        def job():
+            p = packager.build(self.detection, out_path, title or f"تعريب {self._game_name()}", author, notes,
+                               self.log, self.progress)
+            return {"path": str(p)}
+        return self._bg("installer", job)
+
+    @staticmethod
+    def reveal(path: str) -> dict:
+        p = Path(path)
+        try:
+            if p.is_file():
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", str(p)])
+            else:
+                os.startfile(p if p.exists() else p.parent)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}

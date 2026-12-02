@@ -1,0 +1,27 @@
+# User data: translations, conversations, work files, outputs (backed up separately, not code)
+Muarrib/settings.json
+Muarrib/cache/
+Muarrib/chats/
+Muarrib/work/
+Muarrib/output/
+Muarrib/Mods/
+Muarrib/browser_profile/
+Muarrib/browser_profile_lm/
+Muarrib/.impeccable/
+
+# Downloaded or third-party tools (re-downloadable, large)
+Muarrib/tools/ms-playwright/
+Muarrib/tools/ubol/
+Muarrib/tools/installer/
+Muarrib/tools/packages/
+Muarrib/tools/dl_*/
+Muarrib/tools/*.exe
+Muarrib/tools/*.dll
+
+# Build output
+__pycache__/
+*.pyc
+.pytest_cache/
+**/obj/
+**/bin/
+Muarrib/mods_src/**/out/

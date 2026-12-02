@@ -1,0 +1,90 @@
+# مُعرّب (Muarrib): تعليمات لأي محادثة جديدة
+
+مُعرّب برنامج المستخدم لتعريب الألعاب على جهازه، في `E:\Muarrib AI\Muarrib`
+(النسخة القديمة في `E:\GAMEAR\Muarrib` متروكة، لا تُستعمل ولا تُعدَّل).
+**البرنامج هو المنتج، وكل لعبة اختبار له.** كل مشكلة تظهر في لعبة تُحلّ في كود مُعرّب نفسه
+(بشكل عام يفيد الألعاب القادمة)، لا بتعديل يدوي لملفات تلك اللعبة فقط.
+
+## قواعد المستخدم (إلزامية)
+- الترجمة **محلية فقط** عبر LM Studio. ممنوع Google للترجمة، و**Claude لا يترجم**: أي صياغة
+  عربية جديدة تأتي من النموذج المحلي (المراجعة/المساعد في مُعرّب) أو من المستخدم. إزالة سطر
+  جديد أو إضافة وسم حجم ليست ترجمة.
+- الخط المفضّل **Changa Bold**، والأسماء داخل الجمل عربية بالكامل.
+- نموذج LM Studio يُحمَّل فقط عند التعريب/المراجعة/المساعد/خادم الترجمة، ويُفرَّغ بعدها.
+- ملفات اللعبة واللعبة نفسها: اطلب إغلاق اللعبة قبل كتابة ملفاتها (ملفات `.assets` والـ DLL مقفلة أثناء التشغيل).
+- لا تفتح اللعبة وتتحكم بها.
+
+## التشغيل والبنية
+- التشغيل: `Muarrib.bat` (= `pythonw -X utf8 run.py`)، الواجهة القديمة `run.py --classic`.
+- Python 3.12 في `C:\Users\ANAS PC\AppData\Local\Programs\Python\Python312`. المتطلبات في `requirements.txt`.
+- الواجهة: pywebview (WebView2): `muarrib/webapp.py` + `muarrib/web/{index.html,app.js,app.css}`.
+- المنطق كله في `muarrib/service.py` (كائن `Service`): المهام الخلفية `_bg(name, fn)` وأحداث `emit`.
+- الإعدادات `Muarrib/settings.json`، الترجمات `Muarrib/cache/<اللعبة>_cache.db` (SQLite: `original_text`, `translated_text`)،
+  ملفات العمل `Muarrib/work/`، المحادثات `Muarrib/chats/<اللعبة>/`.
+
+### الوحدات الأساسية (`muarrib/core`)
+| الملف | الدور |
+|---|---|
+| `detector.py` | كشف محرك اللعبة |
+| `translator.py` | الترجمة بالدفعات عبر LM Studio، اللهجة والتشكيل، الذاكرة |
+| `arabic.py` | `prepare(text, mode)`: تشكيل الحروف وترتيبها. الأوضاع: `none` (المحرك يدعم العربية)، `full` (تشكيل + ترتيب بصري)، `rtl` (تشكيل مع بقاء الترتيب المنطقي، لـ TMP/إضافتنا)، `full_rtl` |
+| `fontmerge.py` | دمج حروف Changa العربية في خط اللعبة، `add_presentation_forms`، `_fix_final_yeh` (لا تحذفه: ياء Changa النهائية تُصلح هنا) |
+| `tmpfont.py` | أطلس SDF لـ TextMeshPro من Changa (`tools/unity_tmp/arabic_sdf.*`) |
+| `lmstudio.py` | التحكم بـ LM Studio عبر `lms` CLI، وإعدادات لكل مهمة `ROLES` (translate/review/assistant) |
+| `review.py` | المدقق، مع بحث إنترنت اختياري (`off/auto/flagged/manual`) |
+| `assistant.py` | المساعد: محادثة بأدوات محدودة، كل تعديل اقتراح يحتاج «قبول» المستخدم |
+| `browser.py` | متصفح Playwright Chromium + uBlock Origin Lite (نافذة مصغّرة، لا يتجاوز أبداً تحقق الروبوت) |
+| `integrity.py` | يكتشف إن أعاد Steam (فحص السلامة) أو تحديث اللعبة ملفات عدّلها مُعرّب (`.muarrib.bak` + `.muarrib.sha`) |
+| `packager.py` | مُثبّت للاعبين الآخرين (bsdiff، لا يشحن ملفات اللعبة كاملة) |
+
+### المحرّكات (`muarrib/adapters`)
+| المحرك | الملف | الوضع | الطريقة |
+|---|---|---|---|
+| Unreal | `unreal.py`, `locres.py` | `none` | فك pak ← ترجمة locres ← `~mods/z_ar_P.pak` (مفتاح AES تلقائي إن أمكن) |
+| Klei (ONI) | `klei.py` + `mods_src/ONIArabicFont` | `full` | مود نص + مود خط. `RtlWrap.cs` يعيد لفّ الأسطر لأن TMP كان يعكس ترتيبها |
+| langfolder (RoR2) | `langfolder.py` + `mods_src/RoR2ArabicFont` | `rtl` | مجلد لغة + 3 تعديلات IL على ModLoader.dll (نسخة `.bak`) |
+| Celeste | `celeste.py` | `full_rtl` | ملف حوار + خط BMFont |
+| RPG Maker MV/MZ | `rpgmaker.py` | `full` | ترجمة `data/*.json` مع نسخة احتياطية |
+| Unity Mono/IL2CPP | `unity.py`, `unity_setup.py`, `unity_fonts.py` | `rtl` | BepInEx 5 + XUnity (تنزيل تلقائي) + إضافتنا MuarribTMP، وخادم ترجمة حي |
+| Cuphead (Unity خاص) | `cuphead.py` | `rtl` | ترجمة مسبقة داخل `LocalizationAsset` في `resources.assets` + `_Muarrib.txt`، بلا خادم |
+
+## Unity: ما تعلمناه (مهم لأي لعبة Unity قادمة)
+- **إضافة MuarribTMP** (`mods_src/MuarribTMP/Plugin.cs`، تُبنى بـ `dotnet build -c Release -o out` وتُنسخ إلى
+  `tools/unity_tmp/` وإلى `BepInEx/plugins/MuarribTMP/` في اللعبة):
+  - تضيف خط Changa SDF احتياطياً لكل خطوط TMP، وتقلب كل سطر ملفوف (TMP القديم و UI.Text لا يعرفان RTL).
+  - **المحاذاة:** تُقلب فقط للنصوص متعددة الأسطر (فقرات). القلب **بالاسم** Left↔Right وليس بالرقم
+    (TMP القديم يرقّم الخيارات 0..n). Center لا يُمس.
+  - **الصفوف (عنوان: قيمة):** نص سطر واحد بمحاذاة جانبية → تُعكس اللوحة كاملة. إن كانت الأعمدة تحت كائن
+    عادي بلا RectTransform (قوائم Cuphead) تُعكس كمجموعة حول **مركز البطاقة**، ثم داخل كل عمود.
+  - **FitInside:** عنوان أطول من البطاقة يُصغَّر خطه ليبقى داخلها (UI.Text).
+  - `<size=N%>` في الترجمة: يعمل في TMP، والإضافة تحوّله لبكسل في UI.Text.
+  - سجلات تشخيص في `BepInEx/LogOutput.log`: `[font]`, `[text]` (النص بصيغة `\uXXXX`)، `[place]`, `[boxes]`, `[mirror]`.
+    **استعملها بدل التخمين** قبل أي إصلاح تخطيط.
+- **أطلس TMP** (`core/tmpfont.py`): `GAP=16` بين الحروف (حواف TMP تتسع مع مواد الحدود)، `SCALE=0.8`، `RAISE=0.05`،
+  ومقاييس سطر عادية (Ascender 0.95 / Descender 0.25 em). مقاييس Changa الأصلية كانت تضاعف ارتفاع السطر.
+- **خطوط UI.Text** (`adapters/unity_fonts.py`): تُدمج حروف Changa داخل خطوط اللعبة بحجم `UI_SCALE=0.85`، في:
+  ملفات `.assets` و `level*`، و`Resources/unity default resources` (خط Arial المدمج يُعطى Changa كاملاً)،
+  و**حِزم `StreamingAssets`** (Cuphead يحمّل خطوطه الفعلية منها، يُحفظ LZ4، يتخطى خطوط >3MB).
+  لإعادة الدمج بحجم جديد: `unity_fonts.restore(root)` ثم تعريب من الذاكرة.
+- ملف XUnity يتجاهل `Key = Value` (يجب `Key=Value`).
+- أخطاء `ConnectFailure` في سجل Cuphead من XUnity لأن خادم الترجمة مغلق: غير مؤذية (الترجمة مسبقة).
+
+## إعادة تطبيق التعريب بلا نموذج
+`Service().open_game(path)` ثم `arabize(cache_only=True)` (نفس زر «تطبيق على اللعبة»). يعيد كتابة نصوص اللعبة والخطوط من الذاكرة.
+تعديل ترجمة واحدة: `TranslationCache(اسم_اللعبة).put_many({src: ar})` ثم إعادة التطبيق.
+
+## حالة الألعاب
+| اللعبة | الحالة |
+|---|---|
+| The Blood of Dawnwalker (Unreal) | معتمدة |
+| Oxygen Not Included (Klei) | معتمدة، ترتيب الأسطر مُصلح |
+| Risk of Rain 2 (langfolder) | معتمدة |
+| Celeste | معتمدة |
+| Cuphead (Unity) | قيد العمل، انظر الأسفل |
+
+## ملاحظات عمل
+- **Git** في `E:\Muarrib AI` (بيانات المستخدم والأدوات الضخمة مستثناة في `.gitignore`). احفظ commit بعد كل تغيير مكتمل.
+- **الاختبارات** في `Muarrib/tests` (`run_tests.bat` أو `python -X utf8 -m unittest discover -s tests` من `Muarrib`):
+  شغّلها بعد أي تعديل، وأضف اختباراً لكل خطأ يُصلح أو محرّك جديد.
+- heredoc في أداة Bash يفسد الشرطة المائلة في كود Python/C#: اكتب الكود بأداة Write/Edit.
+- مسار المستخدم فيه مسافة (`C:\Users\ANAS PC`): Chromium لا يعمل من هناك، لذلك هو في `Muarrib/tools/ms-playwright`.

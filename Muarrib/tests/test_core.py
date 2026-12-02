@@ -1,0 +1,177 @@
+"""Core checks that must keep passing for every game: run with `run_tests.bat` (no model, no game needed)."""
+import json
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from muarrib.core import arabic  # noqa: E402
+from muarrib.core.cache import TranslationCache, _safe_name  # noqa: E402
+from muarrib.core.translator import (LocalLLMProvider, Settings, Translator, looks_bad, protect,  # noqa: E402
+                                     restore, should_translate)
+from muarrib.adapters import unity  # noqa: E402
+
+
+class Protect(unittest.TestCase):
+    CASES = ["Hello {0}, you have %d coins", "<color=red>Danger</color> ahead", "Press [Jump] to \\C[2]fly\\n",
+             "{n}|plural(one=item,other=items)", "Tom &amp; Jerry ${name}", "50%% off %1$s"]
+
+    def test_round_trip(self):
+        for s in self.CASES:
+            masked, toks = protect(s)
+            self.assertTrue(toks, s)
+            self.assertEqual(restore(masked, toks), s)
+
+    def test_markers_survive_reordering_and_spaces(self):
+        masked, toks = protect("<b>Hi</b>")
+        self.assertEqual(restore("⟦ 1 ⟧ مرحبا ⟦0⟧", toks), "</b> مرحبا <b>")
+
+    def test_missing_or_invented_marker_fails(self):
+        masked, toks = protect("Hi {0}")
+        self.assertIsNone(restore("مرحبا", toks))
+        self.assertIsNone(restore("مرحبا ⟦0⟧ ⟦1⟧", toks))
+
+
+class Filters(unittest.TestCase):
+    def test_should_translate(self):
+        for s in ("Start Game", "Continue?", "Level 3"):
+            self.assertTrue(should_translate(s), s)
+        for s in ("", "  ", "123", "12:30", "file.png", "UI_MAIN_TITLE", "https://x.com/a", "---"):
+            self.assertFalse(should_translate(s), s)
+
+    def test_looks_bad(self):
+        self.assertTrue(looks_bad("Go", ""))
+        self.assertTrue(looks_bad("Open the door", "I'm sorry, I can't help with that"))
+        self.assertTrue(looks_bad("Run", "هذه جملة طويلة جداً لا تبدو ترجمة لكلمة واحدة أبداً"))
+        self.assertTrue(looks_bad("Attack", "공격"))
+        self.assertFalse(looks_bad("Sorry, I can't help you.", "آسف، لا أستطيع مساعدتك."))
+        self.assertFalse(looks_bad("Attack", "هجوم"))
+
+
+class ParseModelReply(unittest.TestCase):
+    def test_json_variants(self):
+        p = LocalLLMProvider._parse
+        self.assertEqual(p('```json\n{"0": "نعم"}\n```'), {"0": "نعم"})
+        self.assertEqual(p('{"0": "سطر\nثانٍ"}'), {"0": "سطر\nثانٍ"})  # raw newline inside a string
+        self.assertEqual(p('{"0": "C:\\x"}'), {"0": "C:\\x"})       # stray backslash
+        self.assertEqual(p("no json here"), {})
+        self.assertEqual(p("[1, 2]"), {})
+
+    def test_clean_literal_newline(self):
+        self.assertEqual(LocalLLMProvider._clean("a\nb", "أ\\nب"), "أ\nب")
+        self.assertEqual(LocalLLMProvider._clean("a\\nb", "أ\\nب"), "أ\\nب")  # source had a real \n code
+        self.assertIsNone(LocalLLMProvider._clean("a", 5))
+
+
+class Arabic(unittest.TestCase):
+    def test_none_and_english_untouched(self):
+        self.assertEqual(arabic.prepare("مرحبا", "none"), "مرحبا")
+        self.assertEqual(arabic.prepare("Hello", "full"), "Hello")
+
+    def test_letters_are_joined(self):
+        out = arabic.prepare("سلام", "full")
+        self.assertNotEqual(out, "سلام")
+        self.assertTrue(all(0xFE70 <= ord(c) <= 0xFEFF for c in out))
+
+    def test_line_order_kept(self):
+        out = arabic.prepare("أولاً\nثانياً", "full")
+        self.assertEqual(len(out.split("\n")), 2)
+        self.assertEqual(out.split("\n")[0], arabic.prepare("أولاً", "full"))
+
+    def test_markup_kept_and_balanced(self):
+        for mode in ("full", "rtl", "full_rtl"):
+            out = arabic.prepare("<color=red>خطر</color> {0}", mode)
+            self.assertIn("{0}", out)
+            self.assertLess(out.index("<color=red>"), out.index("</color>"), mode)
+
+
+class Cache(unittest.TestCase):
+    def test_put_get_delete(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = TranslationCache("My Game: 2", Path(d))
+            self.assertEqual(c.path.name, "My_Game_2_cache.db")
+            c.put_many({"Yes": "نعم", "No": "لا"})
+            self.assertEqual(c.get_many(["Yes", "No", "x"]), {"Yes": "نعم", "No": "لا"})
+            c.delete("No")
+            self.assertEqual(c.count(), 1)
+            c.close()
+
+    def test_safe_name(self):
+        self.assertEqual(_safe_name('a/b\\c:*?"<>|'), "a_b_c")
+        self.assertEqual(_safe_name("///"), "default")
+
+
+class FakeProvider:
+    name, batch_size, parallel = "fake", 10, 1
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, 0
+
+    def translate_batch(self, texts, ctx):
+        self.calls += 1
+        return [self.answers.get(t) for t in texts]
+
+
+class TranslatorFlow(unittest.TestCase):
+    def make(self, d, answers, **kw):
+        tr = Translator(Settings(game_name="T", provider="local", **kw), TranslationCache("T", Path(d)),
+                        log=lambda m: None)
+        tr._provider = FakeProvider(answers)
+        return tr
+
+    def test_cache_glossary_and_markers(self):
+        with tempfile.TemporaryDirectory() as d:
+            tr = self.make(d, {"Hi ⟦0⟧": "مرحبا ⟦0⟧", "Broken ⟦0⟧": "مكسور"}, glossary={"Quit": "خروج"})
+            out = tr.translate_all(["Hi {name}", "Broken {x}", "Quit", "42"])
+            self.assertEqual(out, {"Hi {name}": "مرحبا {name}", "Quit": "خروج"})
+            calls = tr.provider.calls
+            self.assertEqual(tr.translate_all(["Hi {name}"], cache_only=True), {"Hi {name}": "مرحبا {name}"})
+            self.assertEqual(tr.provider.calls, calls)  # from the cache, no model call
+            tr.cache.close()
+
+    def test_tashkeel_none_strips(self):
+        with tempfile.TemporaryDirectory() as d:
+            tr = self.make(d, {"Go": "اِذْهَبْ"}, tashkeel="none")
+            self.assertEqual(tr.translate_all(["Go"]), {"Go": "اذهب"})
+            tr.cache.close()
+
+
+class XUnity(unittest.TestCase):
+    def test_escape(self):
+        self.assertEqual(unity._xunity_escape("a=b\nc\\d"), "a\\=b\\nc\\\\d")
+
+    def test_config_has_no_spaces(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = unity.configure_xunity(Path(d), log=lambda m: None)
+            text = p.read_text(encoding="utf-8")
+            self.assertIn("Endpoint=CustomTranslate", text)
+            self.assertNotIn(" = ", text)
+
+    def test_server_never_returns_english_as_success(self):
+        class T:
+            def translate_all(self, texts):
+                return {t: "مرحبا" for t in texts if t == "Hello"}
+
+        srv = unity.TranslationServer(T(), "none", port=5098, log=lambda m: None)
+        srv.start()
+        try:
+            def get(t):
+                try:
+                    r = urllib.request.urlopen("http://127.0.0.1:5098/translate?text=" + urllib.parse.quote(t))
+                    return r.status, r.read().decode()
+                except urllib.error.HTTPError as e:
+                    return e.code, None
+            self.assertEqual(get("Hello"), (200, "مرحبا"))
+            self.assertEqual(get("Goodbye")[0], 500)
+            self.assertEqual(get("123"), (200, "123"))
+        finally:
+            srv.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

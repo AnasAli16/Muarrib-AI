@@ -1,0 +1,687 @@
+// Muarrib UI. Talks to Python through window.pywebview.api (see webapp.py / service.py).
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+let api = null;
+let S = null;            // state from service.state()
+let game = null;         // current game info
+let busy = false;
+let rvOffset = 0;
+let rvRows = [];
+let proposals = [];
+
+// ------------------------------------------------------------------ helpers
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show" + (err ? " err" : "");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => (t.className = ""), 4200);
+}
+function log(text) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  if (/^خطأ|error/i.test(text)) d.className = "err";
+  const box = $("#log");
+  box.appendChild(d);
+  while (box.childElementCount > 1500) box.firstChild.remove();
+  box.scrollTop = box.scrollHeight;
+}
+async function call(name, ...args) {
+  try {
+    const r = await api[name](...args);
+    if (r && r.ok === false && r.error) toast(r.error, true);
+    return r;
+  } catch (e) {
+    toast(String(e), true);
+    return { ok: false, error: String(e) };
+  }
+}
+function fill(sel, map, value) {
+  sel.innerHTML = "";
+  for (const [k, v] of Object.entries(map)) {
+    const o = document.createElement("option");
+    o.value = k; o.textContent = v;
+    sel.appendChild(o);
+  }
+  if (value !== undefined) sel.value = value;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// ------------------------------------------------------------------ navigation
+function go(page) {
+  $$("nav a").forEach(a => a.classList.toggle("active", a.dataset.page === page));
+  $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
+  if (page === "review" && game) loadReview(true);
+  if (page === "installer" && game) loadInstaller();
+  if (page === "settings") loadLm();
+  if (["arabize", "review", "assistant"].includes(page)) ensureModels();
+}
+$$("nav a").forEach(a => (a.onclick = () => go(a.dataset.page)));
+
+// ------------------------------------------------------------------ events from Python
+window.muarribEvents = (batch) => {
+  for (const e of batch) {
+    if (e.type === "log") log(e.text);
+    else if (e.type === "assistant_step") $("#chatStep").textContent = e.text;
+    else if (e.type === "notice") toast(e.text);
+    else if (e.type === "progress") {
+      const pct = e.total ? Math.round((100 * e.done) / e.total) : 0;
+      $(".progress").classList.remove("busy");
+      $("#progBar").style.width = pct + "%";
+      $("#progText").textContent = `${e.done} / ${e.total}`;
+    } else if (e.type === "busy") setBusy(e.busy, e.job);
+    else if (e.type === "done") onDone(e);
+  }
+};
+function setBusy(b, job) {
+  busy = b;
+  $("#btnStop").classList.toggle("hidden", !b);
+  $(".progress").classList.toggle("busy", b);
+  if (!b) { $("#progText").textContent = ""; }
+  else { $("#progBar").style.width = "0"; $("#console").classList.add("open"); }
+  $$("button.primary, #btnApply, #btnRemove, #btnCache, .mode").forEach(x => (x.disabled = b));
+}
+function onDone(e) {
+  if (!e.ok) {
+    toast(e.error || "فشلت العملية", true);
+    if (e.job === "assistant") { $("#chatStep").textContent = ""; chatMsg("خطأ: " + (e.error || ""), "bot"); }
+    return;
+  }
+  const r = e.result || {};
+  if (r.game) setGame(r.game);
+  if (e.job === "arabize") toast("انتهى التعريب ✓");
+  if (e.job === "remove") toast("أُزيل التعريب");
+  if (e.job === "clear_cache") toast("مُسحت ذاكرة اللعبة");
+  if (e.job === "assistant") {
+    $("#chatStep").textContent = ""; chatMsg(r.answer || "", "bot"); renderAsstProps(r.proposals || []);
+    if (r.chat) setChatHeader(r.chat.id, r.chat.title);
+  }
+  if (e.job === "review") showProposals(r.proposals || []);
+  if (e.job === "review_lookup" && (r.proposals || []).length) {
+    // add to the proposals already shown (a newer proposal for the same line replaces the old one)
+    const keep = proposals.filter(p => !r.proposals.some(n => n.src === p.src));
+    showProposals(keep.concat(r.proposals));
+  }
+  if (e.job === "installer") {
+    $("#instResult").innerHTML = `<p>✓ تم إنشاء البرنامج:</p><code>${esc(r.path)}</code> <button class="ghost small" id="btnReveal">فتح المجلد</button>`;
+    $("#btnReveal").onclick = () => call("reveal", r.path);
+    toast("تم إنشاء برنامج التثبيت ✓");
+  }
+  if (e.job === "lm" || e.job === "lm_download") loadLm();
+}
+
+// ------------------------------------------------------------------ games page
+async function loadGames() {
+  const list = await call("steam_games");
+  const box = $("#games");
+  box.innerHTML = "";
+  if (!list || !list.length) { box.innerHTML = `<div class="muted">لم أجد ألعاب Steam. اختر مجلد اللعبة يدوياً.</div>`; return; }
+  for (const g of list) box.appendChild(gameCard(g.name, g.path, "", g.appid));
+  filterGames();
+}
+function gameCard(name, path, sub, appid) {
+  const b = document.createElement("button");
+  b.className = "game";
+  b.dataset.name = name.toLowerCase();
+  b.innerHTML = `<div class="art"></div><div class="meta"><b>${esc(name)}</b><small>${esc(sub || path)}</small></div>`;
+  b.onclick = () => openGame(path);
+  if (appid) call("game_art", appid).then(u => { if (u) b.querySelector(".art").style.backgroundImage = `url("${u}")`; });
+  return b;
+}
+function filterGames() {
+  const q = $("#gameFilter").value.trim().toLowerCase();
+  $$("#games .game").forEach(c => c.classList.toggle("hidden", q && !c.dataset.name.includes(q)));
+}
+$("#gameFilter").oninput = filterGames;
+$("#btnPickFolder").onclick = async () => { const p = await call("pick_folder"); if (p) openGame(p); };
+
+function renderRecent() {
+  const box = $("#recent");
+  box.innerHTML = "";
+  const rec = (S && S.recent) || [];
+  $("#recentTitle").classList.toggle("hidden", !rec.length);
+  for (const r of rec) box.appendChild(gameCard(r.name, r.path, `${r.engine} · ${r.path}`, r.appid));
+}
+
+async function openGame(path) {
+  const r = await call("open_game", path);
+  if (!r || !r.ok) return;
+  setGame(r.game);
+  newChatView();  // conversations belong to a game: a new game starts on a new one
+  S = await call("state");
+  renderRecent();
+  go("arabize");
+}
+
+document.addEventListener("click", async e => {
+  if (e.target.id !== "btnReapply" || !game) return;
+  const lost = game.integrity || {};
+  const r = await call("arabize", !(lost.updated || []).length, false);
+  if (r && r.ok === false) toast(r.error);
+});
+
+function setGame(g) {
+  game = g;
+  document.body.classList.toggle("has-game", !!g);
+  if (!g) return;
+  $("#gName").textContent = g.name;
+  $("#gEngine").textContent = g.engine_name + (g.unity_kind ? ` — ${g.unity_kind}` : "") + `  ·  ${g.path}`;
+  $("#gMethod").textContent = g.method;
+  $("#gStats").textContent = `ترجمات محفوظة لهذه اللعبة: ${g.cached}`;
+  const badge = $("#gBadge");
+  badge.textContent = g.installed ? "التعريب مثبت ✓" : "غير معرّبة";
+  badge.className = "badge" + (g.installed ? " ok" : "");
+  const lost = g.integrity || {};
+  const restored = (lost.restored || []).length, updated = (lost.updated || []).length;
+  $("#gLost").classList.toggle("hidden", !(restored || updated));
+  if (restored || updated) {
+    badge.textContent = "التعريب أُزيل جزئياً";
+    badge.className = "badge warn";
+    $("#gLostText").textContent = restored
+      ? `أعاد Steam (فحص سلامة ملفات اللعبة) أو برنامج آخر ${restored} من ملفات اللعبة التي عدّلها مُعرّب إلى أصلها، `
+        + "فاختفى جزء من التعريب (الخطوط العربية أو النصوص). إعادة التعريب تستعمل الترجمات المحفوظة ولا تحتاج النموذج."
+      : `تحدّثت اللعبة وتغيّر ${updated} من ملفاتها التي عدّلها مُعرّب. أعد التعريب ليُطبَّق على النسخة الجديدة `
+        + "(تُترجم النصوص الجديدة فقط، والباقي من الترجمات المحفوظة).";
+  }
+  $("#btnServer").classList.toggle("hidden", !(g.is_unity && !g.unity_pretranslate));
+  $("#btnArabize").disabled = busy || !g.supported;
+  const sg = $("#sideGame");
+  sg.classList.add("show");
+  sg.innerHTML = `<b>${esc(g.name)}</b><span class="muted">${esc(g.engine_name)}</span>`;
+  call("game_glossary").then(x => ($("#gGlossary").value = (x && x.text) || ""));
+}
+
+// ------------------------------------------------------------------ arabize page
+async function quickSave() {
+  await call("save_settings", { dialect: $("#qDialect").value, tashkeel: $("#qTashkeel").value, provider: $("#qProvider").value });
+}
+["#qDialect", "#qTashkeel", "#qProvider"].forEach(s => ($(s).onchange = quickSave));
+$("#btnArabize").onclick = () => call("arabize", false, $("#optExport").checked);
+$("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
+$("#btnRemove").onclick = () => { if (confirm("إزالة التعريب وإعادة ملفات اللعبة الأصلية؟ الترجمات تبقى محفوظة.")) call("remove_arabization"); };
+// ------------------------------------------------------------------ assistant page
+let chatImage = null;  // data: URL of the attached screenshot
+let chatThumb = null;  // a small copy of it, kept in the conversation history
+let chatId = null;     // the open conversation (null until its first message is saved)
+// Light formatting for the model's replies: **bold**, `code`, and > quote markers removed
+function renderReply(text) {
+  return esc(text)
+    .replace(/^&gt; ?/gm, "")
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+}
+function chatMsg(text, who, img) {
+  const d = document.createElement("div");
+  d.className = "msg " + who;
+  if (who === "bot") {
+    d.innerHTML = renderReply(text);
+  } else {
+    d.textContent = text;
+  }
+  if (img) { const i = document.createElement("img"); i.src = img; i.alt = "لقطة شاشة"; d.appendChild(i); }
+  $("#chatLog").appendChild(d);
+  $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
+}
+// Screenshots go to a model with a small context: shrink them to 1280 px wide first
+function attachImage(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1280 / im.width);
+      const c = document.createElement("canvas");
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      chatImage = c.toDataURL("image/jpeg", 0.9);
+      // a small copy for the conversation history
+      const k2 = Math.min(1, 360 / im.width), t = document.createElement("canvas");
+      t.width = Math.round(im.width * k2); t.height = Math.round(im.height * k2);
+      t.getContext("2d").drawImage(im, 0, 0, t.width, t.height);
+      chatThumb = t.toDataURL("image/jpeg", 0.75);
+      const box = $("#chatImgBox"); box.innerHTML = "";
+      const th = document.createElement("img"); th.src = chatImage; th.alt = "لقطة مرفقة"; box.appendChild(th);
+      $("#chatImg").classList.remove("hidden");
+    };
+    im.src = fr.result;
+  };
+  fr.readAsDataURL(file);
+}
+function clearImage() { chatImage = null; chatThumb = null; $("#chatImg").classList.add("hidden"); $("#chatImgBox").innerHTML = ""; }
+$("#chatFile").onchange = e => { attachImage(e.target.files[0]); e.target.value = ""; };
+$("#btnImgDel").onclick = clearImage;
+$("#chatIn").addEventListener("paste", e => {
+  const f = [...(e.clipboardData || {}).files || []].find(x => x.type.startsWith("image/"));
+  if (f) { e.preventDefault(); attachImage(f); }
+});
+$("#chatIn").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } });
+$("#btnChatSend").onclick = sendChat;
+$("#chatWeb").onchange = async () => {
+  await call("save_settings", { assistant_web: $("#chatWeb").checked });
+  S.settings.assistant_web = $("#chatWeb").checked;
+};
+async function sendChat() {
+  const text = $("#chatIn").value.trim();
+  if ((!text && !chatImage) || busy) return;
+  chatMsg(text || "ما المشكلة في هذه اللقطة؟", "user", chatImage);
+  const r = await call("assistant_send", text, chatImage, chatThumb, $("#chatWeb").checked);
+  if (r && r.ok) { $("#chatIn").value = ""; clearImage(); $("#chatStep").textContent = "يفكر… (أول رسالة تحمّل النموذج، دقيقة تقريباً)"; }
+}
+
+// ---- conversation history
+function setChatHeader(id, title) {
+  chatId = id || null;
+  $("#chatTitle").textContent = title || "محادثة جديدة";
+  $("#btnChatRename").classList.toggle("hidden", !chatId);
+  $("#btnChatDelete").classList.toggle("hidden", !chatId);
+}
+function newChatView() {
+  $("#chatLog").innerHTML = "";
+  chatMsg("محادثة جديدة. كيف أساعدك؟", "bot");
+  renderAsstProps([]);
+  setChatHeader(null, "");
+}
+$("#btnChatReset").onclick = async () => { await call("assistant_reset"); newChatView(); };
+
+async function openChat(id) {
+  const r = await call("assistant_open", id);
+  if (!r || !r.ok) return;
+  $("#chatLog").innerHTML = "";
+  for (const m of r.display) chatMsg(m.text || (m.img ? "لقطة شاشة" : ""), m.who, m.img || null);
+  renderAsstProps(r.proposals || []);
+  setChatHeader(r.id, r.title);
+  $("#historyDlg").close();
+}
+async function renameChat(id, current) {
+  const t = prompt("اسم المحادثة:", current || "");
+  if (t === null || !t.trim()) return false;
+  const r = await call("assistant_rename", id, t.trim());
+  if (r && r.ok && id === chatId) $("#chatTitle").textContent = t.trim();
+  return !!(r && r.ok);
+}
+async function deleteChat(id, title) {
+  if (!confirm(`حذف المحادثة «${title || ""}» نهائياً؟ الاقتراحات التي قبلتها تبقى مطبّقة.`)) return false;
+  const r = await call("assistant_delete", id);
+  if (!r || !r.ok) return false;
+  if (id === chatId) newChatView();
+  toast("حُذفت المحادثة");
+  return true;
+}
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleDateString("ar", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" });
+}
+async function loadHistory() {
+  const q = $("#histSearch").value.trim();
+  const box = $("#histList");
+  const rows = q ? ((await call("assistant_search", q)) || {}).results || []
+                 : ((await call("assistant_list")) || {}).chats || [];
+  box.innerHTML = rows.length ? "" : `<p class="muted small">${q ? "لا نتائج." : "لا محادثات محفوظة لهذه اللعبة بعد."}</p>`;
+  for (const c of rows) {
+    const d = document.createElement("div");
+    d.className = "hist-row" + (c.id === chatId ? " current" : "");
+    const meta = [fmtDate(c.updated), c.count ? `${c.count} رسالة` : "", c.pending ? `${c.pending} اقتراح معلّق` : ""].filter(Boolean).join(" · ");
+    d.innerHTML = `<div><b>${esc(c.title || "بلا عنوان")}</b><small>${esc(meta)}</small>${c.snippet ? `<div class="snip">${esc(c.snippet)}</div>` : ""}</div>
+      <div class="acts"><button class="ghost small" data-act="rename">إعادة تسمية</button><button class="danger ghost small" data-act="delete">حذف</button></div>`;
+    d.onclick = e => { if (!e.target.closest("button")) openChat(c.id); };
+    d.querySelector('[data-act="rename"]').onclick = async () => { if (await renameChat(c.id, c.title)) loadHistory(); };
+    d.querySelector('[data-act="delete"]').onclick = async () => { if (await deleteChat(c.id, c.title)) loadHistory(); };
+    box.appendChild(d);
+  }
+}
+let histTimer = null;
+$("#histSearch").oninput = () => { clearTimeout(histTimer); histTimer = setTimeout(loadHistory, 250); };
+$("#btnChatHistory").onclick = () => { $("#histSearch").value = ""; loadHistory(); $("#historyDlg").showModal(); };
+$("#btnHistClose").onclick = () => $("#historyDlg").close();
+$("#btnChatRename").onclick = () => renameChat(chatId, $("#chatTitle").textContent);
+$("#btnChatDelete").onclick = () => deleteChat(chatId, $("#chatTitle").textContent);
+const PROP_KIND = { fix: "تصحيح ترجمة", glossary: "إضافة للقاموس", replace: "استبدال في كل الترجمات", reapply: "تطبيق على اللعبة" };
+function renderAsstProps(list) {
+  const box = $("#asstProps");
+  box.innerHTML = "";
+  if (!list.length) { box.innerHTML = `<p class="muted small">لا اقتراحات بعد.</p>`; return; }
+  for (const p of [...list].reverse()) {
+    const d = document.createElement("div");
+    d.className = "aprop";
+    let body = "";
+    if (p.kind === "fix") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>${p.reason ? `<div class="kind">${esc(p.reason)}</div>` : ""}`;
+    else if (p.kind === "glossary") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>`;
+    else if (p.kind === "replace") body = `<div class="old">${esc(p.old_arabic)}</div><div class="new">${esc(p.new_arabic)}</div><div class="kind">${p.lines} سطراً</div>`;
+    else body = `<div>إعادة بناء التعريب من الترجمات المحفوظة ليظهر ما قبلته في اللعبة.</div>`;
+    d.innerHTML = `<div class="kind">#${p.id} · ${PROP_KIND[p.kind] || p.kind}</div>${body}`;
+    if (p.status === "pending") {
+      const nw = d.querySelector(".new");
+      if (nw) nw.contentEditable = "true";  // the user may adjust the text before accepting
+      const row = document.createElement("div");
+      row.className = "row gap"; row.style.marginTop = "8px";
+      row.innerHTML = `<button class="primary small">قبول</button><button class="ghost small">رفض</button>`;
+      const [ok, no] = row.querySelectorAll("button");
+      ok.onclick = async () => {
+        const r = await call("assistant_decide", p.id, true, nw ? nw.textContent : null);
+        if (r && r.ok) { toast("طُبّق الاقتراح ✓"); refreshAsstProps(); }
+      };
+      no.onclick = async () => { await call("assistant_decide", p.id, false, null); refreshAsstProps(); };
+      d.appendChild(row);
+    } else {
+      d.insertAdjacentHTML("beforeend", `<div class="done">${p.status === "accepted" ? "✓ مقبول" : "✗ مرفوض"}</div>`);
+    }
+    box.appendChild(d);
+  }
+}
+async function refreshAsstProps() { const r = await call("assistant_proposals"); if (r) renderAsstProps(r.proposals || []); }
+
+// per-game cache: saved translations, work files, downloaded tools, glossary
+const KIND_LABELS = { translations: "الترجمات المحفوظة", work: "ملفات العمل (نصوص مستخرجة وخطوط)",
+  tools: "الأدوات المنزّلة لها (BepInEx و XUnity)", glossary: "قاموس الأسماء" };
+$("#btnCache").onclick = async () => {
+  const r = await call("cache_info");
+  if (!r || !r.ok) return;
+  $("#cacheGame").textContent = r.name;
+  $$("#cacheDlg input[data-kind]").forEach(box => {
+    const k = box.dataset.kind, p = r.parts[k] || { files: 0, mb: 0 };
+    const extra = k === "translations" ? `${r.count} ترجمة، ` : "";
+    box.nextElementSibling.textContent = `${KIND_LABELS[k]}: ${p.files ? `${extra}${p.mb} م.ب` : "فارغ"}`;
+    box.disabled = !p.files;
+    if (!p.files) box.checked = false;
+  });
+  $("#cacheDlg").showModal();
+};
+$("#btnCacheNo").onclick = () => $("#cacheDlg").close();
+$("#btnCacheGo").onclick = () => {
+  const kinds = $$("#cacheDlg input[data-kind]:checked").map(b => b.dataset.kind);
+  if (!kinds.length) return;
+  $("#cacheDlg").close();
+  call("clear_cache", kinds);
+};
+$("#btnSaveGloss").onclick = async () => { const r = await call("save_game_glossary", $("#gGlossary").value); if (r && r.ok) toast(`حُفظ القاموس (${r.count})`); };
+$("#btnServer").onclick = async () => {
+  const r = await call("toggle_server");
+  if (r && r.ok) $("#btnServer").textContent = r.server ? "إيقاف خادم الترجمة" : "تشغيل خادم الترجمة";
+};
+
+// ------------------------------------------------------------------ review page
+async function loadReview(reset) {
+  if (reset) { rvOffset = 0; rvRows = []; }
+  const r = await call("review_rows", $("#rvSearch").value, $("#rvIssues").checked, rvOffset, 200);
+  if (!r) return;
+  rvRows = reset ? r.rows : rvRows.concat(r.rows);
+  rvOffset = rvRows.length;
+  $("#rvCount").textContent = `المعروض ${rvRows.length} من ${r.matched} (المجموع ${r.total})`;
+  $("#rvMore").classList.toggle("hidden", rvRows.length >= r.matched);
+  renderReview();
+}
+function renderReview() {
+  const t = $("#rvTable");
+  t.innerHTML = `<div class="tr head"><span></span><span>النص الأصلي</span><span>الترجمة (انقر للتعديل)</span></div>`;
+  rvRows.forEach((row, i) => {
+    const d = document.createElement("div");
+    d.className = "tr";
+    d.innerHTML = `<input type="checkbox" data-i="${i}"><div class="src">${esc(row.src)}</div>
+      <div class="ar" contenteditable="true" dir="rtl">${esc(row.ar)}</div>
+      ${row.issues.length ? `<div class="issues">${row.issues.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
+      <div class="note hidden"><input placeholder="ما الخطأ في هذه الترجمة؟ (مثال: المعنى خطأ، الاسم يجب أن يكون …)"></div>`;
+    const ar = d.querySelector(".ar");
+    ar.onblur = async () => {
+      const v = ar.innerText.replace(/\n$/, "");
+      if (v !== row.ar) { row.ar = v; await call("review_save", row.src, v); toast("حُفظ التعديل"); }
+    };
+    const cb = d.querySelector("input[type=checkbox]");
+    cb.onchange = () => d.querySelector(".note").classList.toggle("hidden", !cb.checked);
+    if (S.settings.review_web === "manual") {
+      // search the internet for this line, then the model proposes a fix
+      const b = document.createElement("button");
+      b.className = "ghost small lookup";
+      b.title = "ابحث في الإنترنت عن معنى هذا السطر ثم اقترح تصحيحاً";
+      b.textContent = "🔎";
+      b.onclick = () => call("review_lookup", row.src, row.ar, d.querySelector(".note input").value.trim());
+      d.querySelector(".src").appendChild(b);
+    }
+    t.appendChild(d);
+  });
+}
+// Review's internet search: off / the model decides / every flagged line / only from the 🔎 button
+function fillReviewWeb() {
+  const sel = $("#rvWeb");
+  if (!sel || !S.review_web_modes) return;
+  fill(sel, S.review_web_modes, S.settings.review_web || "off");
+}
+$("#rvWeb").onchange = async () => {
+  const v = $("#rvWeb").value;
+  await call("save_settings", { review_web: v });
+  S.settings.review_web = v;
+  renderReview();
+  toast(v === "off" ? "البحث في الإنترنت متوقف للتدقيق" : "حُفظ: " + S.review_web_modes[v]);
+};
+function selectedRows() {
+  return $$("#rvTable input[type=checkbox]:checked").map(cb => {
+    const row = rvRows[+cb.dataset.i];
+    const note = cb.closest(".tr").querySelector(".note input").value.trim();
+    return { src: row.src, ar: row.ar, note };
+  });
+}
+let rvTimer = null;
+$("#rvSearch").oninput = () => { clearTimeout(rvTimer); rvTimer = setTimeout(() => loadReview(true), 300); };
+$("#rvIssues").onchange = () => loadReview(true);
+$("#rvMore").onclick = () => loadReview(false);
+$("#btnRvDelete").onclick = async () => {
+  const sel = selectedRows();
+  if (!sel.length) return toast("حدد أسطراً أولاً", true);
+  if (!confirm(`حذف ${sel.length} ترجمة لتُعاد ترجمتها في التعريب القادم؟`)) return;
+  await call("review_delete", sel.map(s => s.src));
+  loadReview(true);
+};
+$("#btnRvApply").onclick = () => call("arabize", true, false);
+$("#btnNotesSend").onclick = () => {
+  const sel = selectedRows();
+  if (!sel.length) return toast("حدد الأسطر واكتب ملاحظتك لكل منها", true);
+  call("review_model", "notes", sel);
+};
+$$(".mode").forEach(b => (b.onclick = () => {
+  const m = b.dataset.mode;
+  if (m === "notes") {
+    toast("حدد الأسطر في الجدول، اكتب ملاحظتك تحت كل سطر، ثم اضغط «أرسل المحدد مع ملاحظاتي»");
+    $("#rvSearch").focus();
+    return;
+  }
+  if (m === "full" && !confirm("المراجعة الكاملة تمر على كل الترجمات وقد تأخذ وقتاً طويلاً. متابعة؟")) return;
+  call("review_model", m);
+}));
+function showProposals(list) {
+  proposals = list;
+  $("#proposals").classList.toggle("hidden", !list.length);
+  $("#propCount").textContent = list.length;
+  if (!list.length) { toast("لم يقترح النموذج أي تصحيح"); return; }
+  const box = $("#propList");
+  box.innerHTML = "";
+  list.forEach((p, i) => {
+    const d = document.createElement("div");
+    d.className = "prop";
+    d.innerHTML = `<input type="checkbox" checked data-i="${i}"><div>
+      <div class="src">${esc(p.src)}</div>
+      <div class="old">${esc(p.ar)}</div>
+      <div class="new" contenteditable="true" dir="rtl">${esc(p.fix)}</div>
+      ${p.why ? `<div class="why">${esc(p.why)}</div>` : ""}</div>`;
+    box.appendChild(d);
+  });
+  go("review");
+  $("#proposals").scrollIntoView({ behavior: "smooth" });
+}
+$("#btnAcceptAll").onclick = () => $$("#propList input").forEach(c => (c.checked = true));
+$("#btnSaveProps").onclick = async () => {
+  const acc = $$("#propList .prop").filter(d => d.querySelector("input").checked).map(d => {
+    const p = proposals[+d.querySelector("input").dataset.i];
+    return { src: p.src, ar: d.querySelector(".new").innerText.trim() };
+  });
+  if (!acc.length) return toast("لم تحدد أي تصحيح", true);
+  const r = await call("review_apply", acc);
+  if (r && r.ok) {
+    toast(`حُفظ ${r.count} تصحيحاً. اضغط «تطبيق على اللعبة» لتظهر.`);
+    $("#proposals").classList.add("hidden");
+    loadReview(true);
+  }
+};
+
+// ------------------------------------------------------------------ installer page
+async function loadInstaller() {
+  const r = await call("installer_info");
+  const box = $("#instInfo");
+  if (!r || !r.ok) { box.innerHTML = `<p class="muted">${esc((r && r.error) || "")}</p>`; return; }
+  if (!r.added && !r.patched.length) {
+    box.innerHTML = `<p>لا يوجد تعريب مثبت في هذه اللعبة بعد. عرّبها أولاً من صفحة «التعريب».</p>`;
+    $("#btnBuild").disabled = true;
+    return;
+  }
+  $("#btnBuild").disabled = busy;
+  box.innerHTML = `<h2>محتوى التعريب</h2>
+    <p>${r.added} ملف مضاف (${Math.round(r.size_kb / 1024 * 10) / 10} MB)` +
+    (r.patched.length ? ` · ${r.patched.length} ملف من ملفات اللعبة معدّل: <code>${r.patched.map(esc).join("</code> <code>")}</code>` : "") + `</p>` +
+    (r.template ? "" : `<p class="tag">قالب برنامج التثبيت غير موجود: شغّل tools\\build_installer.bat مرة واحدة.</p>`);
+  if (!$("#instTitle").value) $("#instTitle").value = r.default_title;
+  if (!$("#instOut").value) $("#instOut").value = r.default_out;
+}
+$("#btnInstOut").onclick = async () => { const p = await call("pick_save", $("#instOut").value.split(/[\\/]/).pop()); if (p) $("#instOut").value = p; };
+$("#btnBuild").onclick = () => call("build_installer", $("#instTitle").value, $("#instAuthor").value, $("#instNotes").value, $("#instOut").value);
+
+// ------------------------------------------------------------------ text files page
+$("#btnTfPick").onclick = async () => { const p = await call("pick_file"); if (p) $("#tfPath").value = p; };
+$("#btnTfScan").onclick = async () => {
+  const list = await call("scan_text_files");
+  const box = $("#tfList");
+  box.innerHTML = list && list.length ? "" : `<p class="muted">لم أجد ملفات نصية.</p>`;
+  (list || []).forEach(p => { const a = document.createElement("a"); a.textContent = p; a.onclick = () => ($("#tfPath").value = p); box.appendChild(a); });
+};
+$("#btnTfGo").onclick = () => call("translate_text_file", $("#tfPath").value, $("#tfInPlace").checked);
+
+// ------------------------------------------------------------------ settings page
+async function loadLm() {
+  $("#lmStatus").textContent = "جاري الفحص…";
+  const r = await call("lm_status");
+  if (!r) return;
+  if (!r.installed) { $("#lmStatus").innerHTML = "LM Studio غير مثبت. نزّله من lmstudio.ai ثم أعد فتح مُعرّب."; return; }
+  const sel = $("#sModel");
+  sel.innerHTML = "";
+  (r.models || []).forEach(m => { const o = document.createElement("option"); o.value = o.textContent = m; sel.appendChild(o); });
+  if (r.selected && r.models.includes(r.selected)) sel.value = r.selected;
+  lmModels = r.models || [];
+  renderRoleBoxes();
+  const parts = [r.server ? "الخادم يعمل ✓" : "الخادم متوقف (يُشغَّل تلقائياً عند التعريب)",
+    r.loaded && r.loaded.length ? `المحمّل: ${r.loaded.join("، ")}` : "لا يوجد نموذج محمّل"];
+  if (!r.models.length) parts.push(`⚠ لا يوجد نموذج ترجمة. الموصى به لجهازك: ${r.recommended_desc}`);
+  $("#lmStatus").textContent = parts.join("   |   ");
+}
+$("#btnLmRefresh").onclick = loadLm;
+$("#btnBrowser").onclick = () => call("browser_open");
+$("#btnLmPrepare").onclick = async () => { await saveSettings(true); call("lm_prepare"); };
+$("#btnLmDownload").onclick = () => { if (confirm("تنزيل النموذج الموصى به؟ الحجم عدة غيغابايت.")) call("lm_download"); };
+$("#btnFindAes").onclick = () => call("find_aes");
+
+// per-job model choice, shown on the page of each job: Arabize (translate), Review, Assistant.
+// The model and its advanced settings apply to that job only and are saved as soon as they change.
+let lmModels = null;  // downloaded models, read once from LM Studio when a picker is first shown
+async function ensureModels() {
+  if (lmModels) return;
+  const r = await call("lm_models");
+  lmModels = (r && r.models) || [];
+  renderRoleBoxes();
+}
+function roleValues(role) {
+  const def = S.lm_roles[role];
+  return { ...def, model: "", ...((S.settings.lm_profiles || {})[role] || {}) };
+}
+function fillRoleBox(box) {
+  const role = box.dataset.role, def = S.lm_roles[role], v = roleValues(role);
+  const models = lmModels || [];
+  const main = S.settings.local_model ? ` (${esc(S.settings.local_model)})` : "";
+  const opts = [`<option value="">النموذج الأساسي${main}</option>`]
+    .concat(models.map(m => `<option value="${esc(m)}">${esc(m)}</option>`));
+  if (v.model && !models.includes(v.model)) opts.push(`<option value="${esc(v.model)}">${esc(v.model)}</option>`);
+  const ctx = S.lm_contexts.map(c => `<option value="${c}">${c.toLocaleString("en")}</option>`).join("");
+  const forJob = def.label.startsWith("ال") ? "لل" + def.label.slice(2) : "لـ" + def.label;  // ل + ال = لل
+  box.innerHTML = `<label>نموذج الذكاء الاصطناعي ${esc(forJob)} <select data-k="model">${opts.join("")}</select></label>
+    <details class="adv"><summary>إعدادات متقدمة</summary>
+      <p class="muted small">${esc(def.hint)}</p>
+      <div class="adv-grid">
+        <label>طول السياق (رموز) <select data-k="context">${ctx}</select></label>
+        <label>طلبات في وقت واحد <input data-k="parallel" type="number" min="1" max="8" step="1"></label>
+        <label>الحرارة (أقل = أدق وأثبت) <input data-k="temperature" type="number" min="0" max="1" step="0.05"></label>
+      </div>
+      <button class="ghost small" data-reset>القيم الافتراضية</button>
+    </details>`;
+  const q = k => box.querySelector(`[data-k="${k}"]`);
+  q("model").value = v.model || ""; q("context").value = String(v.context);
+  q("parallel").value = v.parallel; q("temperature").value = v.temperature;
+  box.querySelectorAll("[data-k]").forEach(el => (el.onchange = () => saveRole(box)));
+  box.querySelector("[data-reset]").onclick = () => {
+    q("model").value = ""; q("context").value = String(def.context);
+    q("parallel").value = def.parallel; q("temperature").value = def.temperature;
+    saveRole(box);
+  };
+}
+async function saveRole(box) {
+  const role = box.dataset.role, g = k => box.querySelector(`[data-k="${k}"]`).value;
+  const v = { model: g("model"), context: parseInt(g("context"), 10),
+    parallel: Math.max(1, Math.min(8, parseInt(g("parallel"), 10) || 1)),
+    temperature: Math.max(0, Math.min(1, parseFloat(g("temperature")) || 0)) };
+  const r = await call("save_lm_profile", role, v);
+  if (r && r.ok) {
+    S.settings.lm_profiles = { ...(S.settings.lm_profiles || {}), [role]: v };
+    toast(`حُفظ نموذج ${S.lm_roles[role].label} ✓`);
+  }
+}
+function renderRoleBoxes() {
+  if (!S || !S.lm_roles) return;
+  document.querySelectorAll(".role-box").forEach(fillRoleBox);
+}
+
+function loadSettingsForm() {
+  const s = S.settings;
+  renderRoleBoxes();
+  fillReviewWeb();
+  $("#chatWeb").checked = !!s.assistant_web;
+  fill($("#sProvider"), S.providers, s.provider || "local");
+  fill($("#sDialect"), S.dialects, s.dialect || "msa");
+  fill($("#sTashkeel"), S.tashkeel, s.tashkeel || "keep");
+  fill($("#sMode"), S.modes, s.mode || "full");
+  fill($("#qProvider"), S.providers, s.provider || "local");
+  fill($("#qDialect"), S.dialects, s.dialect || "msa");
+  fill($("#qTashkeel"), S.tashkeel, s.tashkeel || "keep");
+  $("#sSource").value = s.source_lang || "en";
+  $("#sLocalUrl").value = s.local_url || "http://localhost:1234/v1";
+  $("#sGlossary").value = s.glossary_text || "";
+  $("#sFontDir").value = s.font_dir || "";
+  $("#sExportDir").value = s.export_dir || "";
+  $("#sAes").value = s.aes_key || "";
+  $("#sPakVer").value = s.pak_version || "";
+  $("#sReextract").checked = !!s.reextract;
+  $("#sBepZip").value = s.bepinex_zip || "";
+}
+async function saveSettings(quiet) {
+  const v = {
+    provider: $("#sProvider").value, dialect: $("#sDialect").value, tashkeel: $("#sTashkeel").value,
+    mode: $("#sMode").value, source_lang: $("#sSource").value.trim() || "en", local_url: $("#sLocalUrl").value.trim(),
+    local_model: $("#sModel").value || "", glossary_text: $("#sGlossary").value, font_dir: $("#sFontDir").value.trim(),
+    export_dir: $("#sExportDir").value.trim(), aes_key: $("#sAes").value.trim(), pak_version: $("#sPakVer").value.trim(),
+    reextract: $("#sReextract").checked, bepinex_zip: $("#sBepZip").value.trim(), api_key: $("#sApiKey").value.trim(),
+  };
+  await call("save_settings", v);
+  S = await call("state");
+  loadSettingsForm();
+  if (!quiet) toast("حُفظت الإعدادات ✓");
+}
+$("#btnSaveSettings").onclick = () => saveSettings(false);
+
+// ------------------------------------------------------------------ console
+$("#btnLogToggle").onclick = () => $("#console").classList.toggle("open");
+$("#btnStop").onclick = () => call("stop");
+
+// ------------------------------------------------------------------ start
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  S = await call("state");
+  loadSettingsForm();
+  renderRecent();
+  if (S.game) setGame(S.game);
+  setBusy(S.busy);
+  loadGames();
+});

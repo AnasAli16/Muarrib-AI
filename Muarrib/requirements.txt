@@ -1,0 +1,6 @@
+arabic-reshaper>=3.0
+python-bidi>=0.4
+requests>=2.31
+anthropic>=0.70
+playwright>=1.49
+mcp>=2.3

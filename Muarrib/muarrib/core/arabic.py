@@ -1,0 +1,119 @@
+"""Arabic text preparation for game engines.
+
+Many engines (Unity's legacy UI, older Unreal builds, RPG Maker) don't join Arabic letters
+or lay text out right-to-left. For those, we reshape the letters into their presentation
+forms and reorder each line into visual order.
+"""
+from __future__ import annotations
+
+import re
+
+import arabic_reshaper
+from bidi.algorithm import get_display
+
+MODES = {
+    "none": "بدون معالجة (المحرك يدعم العربية)",
+    "reshape": "ربط الحروف فقط",
+    "full": "ربط الحروف + قلب الاتجاه (للمحركات التي لا تدعم العربية)",
+    # For TextMeshPro with isRightToLeftText on (set by our font mod): TMP lays characters out
+    # right-to-left itself and wraps lines in the right order, so Arabic stays in logical order
+    # and only left-to-right runs (English, numbers) and brackets are pre-reversed.
+    "rtl": "ربط الحروف لنص TextMeshPro من اليمين لليسار (مع مود الخط)",
+}
+
+_reshaper = arabic_reshaper.ArabicReshaper(configuration={
+    "delete_harakat": False,
+    "support_ligatures": True,
+})
+
+ARABIC_RE = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
+# Markup that must not be reshaped or reordered: <tags>, {placeholders}, [codes]
+_PROTECT_RE = re.compile(r"(<[A-Za-z/#][^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]|\\[nrt.#!?,])")
+
+
+def has_arabic(text: str) -> bool:
+    return bool(ARABIC_RE.search(text))
+
+
+# Stand-ins for markup during the bidi pass: box-drawing characters are bidi-neutral, so a tag
+# takes the direction of the text around it (private-use characters count as strong left-to-right
+# and would drag Arabic words around)
+_MARK_BASE = 0x2500
+_TAG_RE = re.compile(r"<(/?)([A-Za-z]*)")
+# Brace commands with a closing form: {~}..{/~}  {big}..{/big}  {# ff0000}..{#}  {>> 2}..{>>}
+_BRACE_CLOSE_RE = re.compile(r"^\{/([^{}\s]+)\}$|^\{(#|>>)\}$")
+_BRACE_OPEN_RE = re.compile(r"^\{(#|>>)\s[^{}]*\}$|^\{([~!]|[A-Za-z]+)\}$")
+
+
+def _classify(tok: str) -> tuple[bool, str] | None:
+    """(is_closing, name) for markup that comes in pairs, else None."""
+    m = _TAG_RE.match(tok)
+    if m:
+        return m.group(1) == "/", m.group(2).lower()
+    m = _BRACE_CLOSE_RE.match(tok)
+    if m:
+        return True, "{" + (m.group(1) or m.group(2)).lower()
+    m = _BRACE_OPEN_RE.match(tok)
+    if m:
+        return False, "{" + (m.group(1) or m.group(2)).lower()
+    return None
+
+
+def _fix_tag_pairs(tokens_in_visual_order: list[str]) -> list[str]:
+    """Reversing a line puts a closing tag before its opening tag (</b>...<b>), which breaks
+    rich text. Swap each such pair back so the visual string opens before it closes."""
+    out = list(tokens_in_visual_order)
+    stack: list[tuple[int, str]] = []
+    for i, tok in enumerate(out):
+        c = _classify(tok)
+        if not c:
+            continue
+        closing, name = c
+        if closing:
+            stack.append((i, name))
+        elif stack and stack[-1][1] in (name, ""):  # "</>" closes any tag
+            j, _ = stack.pop()
+            out[i], out[j] = out[j], out[i]
+    return out
+
+
+def _process_line(line: str, mode: str, force: bool = False) -> str:
+    if not force and not has_arabic(line):
+        return line
+    tokens: list[str] = []
+
+    def shield(m: re.Match) -> str:
+        tokens.append(m.group(0))
+        return chr(_MARK_BASE + len(tokens) - 1)
+
+    shielded = _PROTECT_RE.sub(shield, line)
+    out = _reshaper.reshape(shielded)
+    if mode in ("full", "rtl", "full_rtl"):
+        if mode == "rtl":
+            # Visual order with an Arabic base, then reversed: what TMP's RTL layout expects
+            out = get_display(out, base_dir="R")[::-1]
+        elif mode == "full_rtl":
+            # Visual order, always as an Arabic paragraph (a line opening with an English name
+            # would otherwise be laid out as an English one)
+            out = get_display(out, base_dir="R")
+        else:
+            out = get_display(out)
+        order = [ord(c) - _MARK_BASE for c in out if 0 <= ord(c) - _MARK_BASE < len(tokens)]
+        fixed = _fix_tag_pairs([tokens[k] for k in order])
+        it = iter(fixed)
+        return "".join(next(it) if 0 <= ord(c) - _MARK_BASE < len(tokens) else c for c in out)
+    for i, tok in enumerate(tokens):
+        out = out.replace(chr(_MARK_BASE + i), tok)
+    return out
+
+
+def prepare(text: str, mode: str = "none") -> str:
+    """Prepare translated Arabic text for display in an engine, per mode."""
+    if mode == "none" or not text:
+        return text
+    # Process each line on its own so line order stays top-to-bottom
+    parts = re.split(r"(\r\n|\n|\\n)", text)
+    # In rtl mode the game flips the whole text once any of it is Arabic, so English-only
+    # lines of that text must be pre-reversed too
+    force = mode == "rtl" and has_arabic(text)
+    return "".join(p if p in ("\r\n", "\n", "\\n") else _process_line(p, mode, force) for p in parts)

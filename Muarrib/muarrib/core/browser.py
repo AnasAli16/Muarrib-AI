@@ -1,0 +1,278 @@
+"""Muarrib's browser: lets the local model look things up on the internet.
+
+A Chromium (Playwright) with its own profile in Muarrib/browser_profile, separate from the user's
+browsers, and uBlock Origin Lite (tools/ubol) against ads and trackers. It runs hidden; it only
+shows its window when Google asks "are you a robot", for the user to answer (Muarrib never answers
+it). Page text goes to the model as data, never as instructions.
+
+Playwright must be used from one thread, so every call goes through a worker thread.
+"""
+from __future__ import annotations
+
+import os
+import queue
+import re
+import threading
+import time
+from concurrent.futures import Future
+from pathlib import Path
+from typing import Callable
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+
+import requests
+
+APP_DIR = Path(__file__).resolve().parents[2]
+PROFILE = APP_DIR / "browser_profile"
+UBOL = APP_DIR / "tools" / "ubol"
+PAGE_CHARS = 6000  # what a page may add to the model's context
+# Chromium lives inside Muarrib: Windows can't start it from a user folder whose name has a space
+# ("side-by-side configuration is incorrect"), which is where Playwright puts it by default
+BROWSERS = APP_DIR / "tools" / "ms-playwright"
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(BROWSERS))
+UA_TIMEOUT = 30_000
+
+
+def _cut(text: str, limit: int | None) -> str:
+    """limit=None: the whole text (LM Studio's tools have no length limit)."""
+    return text if limit is None else text[:limit]
+
+
+def available() -> bool:
+    try:
+        import playwright  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+class Browser:
+    def __init__(self, log: Callable[[str], None] = print, notify: Callable[[str], None] | None = None,
+                 profile: Path | None = None):
+        self.log = log
+        self.profile = Path(profile) if profile else PROFILE  # LM Studio's copy uses its own profile
+        self.notify = notify or log  # tells the user to look at the browser window
+        self._q: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._pw = None
+        self._ctx = None
+
+    # ------------------------------------------------------------------ worker thread
+    def _run(self, fn, *args, timeout: float = 240):
+        if not self._thread or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+        fut: Future = Future()
+        self._q.put((fn, args, fut))
+        return fut.result(timeout=timeout)
+
+    def _loop(self):
+        while True:
+            fn, args, fut = self._q.get()
+            if fn is None:
+                fut.set_result(None)
+                return
+            try:
+                fut.set_result(fn(*args))
+            except Exception as e:  # noqa: BLE001
+                fut.set_exception(e)
+
+    def _context(self):
+        """A normal browser window, started minimized to the taskbar. (A hidden "headless" browser
+        gets a robot check on almost every search; Muarrib does not disguise one.)"""
+        if self._ctx is not None:
+            return self._ctx
+        if self._pw is None:
+            from playwright.sync_api import sync_playwright
+            self._pw = sync_playwright().start()
+        args = ["--lang=ar", "--start-minimized"]
+        if UBOL.is_dir():
+            args += [f"--disable-extensions-except={UBOL}", f"--load-extension={UBOL}"]
+        # channel "chromium" is the full browser (the headless shell can't run extensions)
+        self._ctx = self._pw.chromium.launch_persistent_context(
+            str(self.profile), channel="chromium", headless=False, args=args, no_viewport=True, locale="ar")
+        return self._ctx
+
+    def _page(self):
+        ctx = self._context()
+        pages = [p for p in ctx.pages if not p.url.startswith("chrome-extension://")]
+        page = pages[0] if pages else ctx.new_page()
+        page.set_default_timeout(UA_TIMEOUT)
+        return page
+
+    def _window(self, page, state: str) -> None:
+        """Show ("normal") or minimize ("minimized") the browser window."""
+        try:
+            s = page.context.new_cdp_session(page)
+            wid = s.send("Browser.getWindowForTarget")["windowId"]
+            s.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": state}})
+            if state == "normal":
+                page.bring_to_front()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _human_check(self, page, is_blocked: Callable, site: str, wait: float = 180) -> None:
+        """A site asks "are you a robot": show the window for the user to answer, wait for it.
+        Muarrib never answers these checks itself."""
+        if not is_blocked(page):
+            return
+        self.notify(f"{site} يطلب التحقق أنك لست روبوتاً: أجب عنه في نافذة متصفح مُعرّب التي ظهرت الآن.")
+        self._window(page, "normal")
+        end = time.time() + wait
+        while is_blocked(page) and time.time() < end:
+            page.wait_for_timeout(1000)
+        self._window(page, "minimized")
+        if is_blocked(page):
+            raise RuntimeError(f"لم يكتمل تحقق {site}. جرّب لاحقاً.")
+
+    def close(self) -> None:
+        def _close():
+            if self._ctx is not None:
+                self._ctx.close()
+                self._ctx = None
+            if self._pw is not None:
+                self._pw.stop()
+                self._pw = None
+        if self._thread and self._thread.is_alive():
+            try:
+                self._run(_close, timeout=30)
+                self._q.put((None, (), Future()))
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ------------------------------------------------------------------ tools
+    def search(self, query: str, n: int = 6) -> list[dict]:
+        """DuckDuckGo results: [{title, url, snippet}]."""
+        def _do():
+            page = self._page()
+            # the main page (the html/lite pages answer a hidden browser with a bot challenge)
+            page.goto("https://duckduckgo.com/?ia=web&kl=wt-wt&q=" + quote_plus(query), wait_until="domcontentloaded")
+            try:
+                page.wait_for_selector("article[data-testid=result], [data-testid=anomaly-modal]", timeout=15_000)
+            except Exception:  # noqa: BLE001
+                pass
+            self._human_check(page, lambda p: p.query_selector("[data-testid=anomaly-modal]") is not None,
+                              "DuckDuckGo")
+            try:
+                page.wait_for_selector("article[data-testid=result]", timeout=15_000)
+            except Exception:  # noqa: BLE001
+                return []
+            out = []
+            for r in page.query_selector_all("article[data-testid=result]"):
+                a = r.query_selector("a[data-testid=result-title-a]")
+                if not a:
+                    continue
+                url = a.get_attribute("href") or ""
+                qs = parse_qs(urlparse(url).query)  # a wrapped link: /l/?uddg=<real url>
+                url = unquote(qs["uddg"][0]) if "uddg" in qs else url
+                if not url.startswith("http") or "duckduckgo.com/y.js" in url:  # ads
+                    continue
+                sn = r.query_selector("[data-result=snippet]")
+                out.append({"title": a.inner_text().strip(), "url": url,
+                            "snippet": sn.inner_text().strip() if sn else ""})
+                if len(out) >= n:
+                    break
+            return out
+        return self._run(_do)
+
+    def read(self, url: str, limit: int | None = PAGE_CHARS) -> str:
+        """The readable text of a page (main content first), cut to PAGE_CHARS."""
+        if urlparse(url).scheme not in ("http", "https"):
+            return "عنوان غير صالح"
+        if ".fandom.com/wiki/" in url:  # wikis show a hidden browser a bot check: use their API
+            text = wiki_page(url, limit)
+            if text:
+                return text
+
+        def _do():
+            page = self._page()
+            page.goto(url, wait_until="domcontentloaded")
+            page.wait_for_timeout(1200)
+            text = page.evaluate("""() => {
+                const el = document.querySelector('main article, article, main, [role=main], #mw-content-text, .mw-parser-output') || document.body;
+                return el.innerText;
+            }""")
+            text = re.sub(r"\n{3,}", "\n\n", text or "").strip()
+            return _cut(text, limit)
+        return self._run(_do)
+
+    def google_ai(self, query: str, wait_human: float = 180, limit: int | None = PAGE_CHARS) -> str:
+        """Google's AI Mode answer. If Google shows its robot check, the window opens for the user
+        to answer it (wait_human seconds); Muarrib never answers it itself."""
+        url = "https://www.google.com/search?udm=50&hl=ar&q=" + quote_plus(query)
+
+        def blocked(page) -> bool:
+            return "/sorry/" in page.url or page.query_selector("iframe[src*='recaptcha']") is not None
+
+        def _do():
+            page = self._page()
+            page.goto(url, wait_until="domcontentloaded")
+            self._human_check(page, blocked, "جوجل", wait_human)
+            if "udm=50" not in page.url:  # after the check Google may land elsewhere
+                page.goto(url, wait_until="domcontentloaded")
+            # the answer streams in: wait until the text stops growing
+            last, still = "", 0
+            for _ in range(40):
+                page.wait_for_timeout(1000)
+                cur = page.evaluate("() => (document.querySelector('[role=main]') || document.body).innerText")
+                still = still + 1 if cur == last and len(cur) > 200 else 0
+                last = cur
+                if still >= 3:
+                    break
+            text = re.sub(r"\n{3,}", "\n\n", last).strip()
+            return _cut(text, limit) or "لم يصل رد من جوجل."
+        return self._run(_do, timeout=wait_human + 120)
+
+    def open_window(self) -> None:
+        """Show the browser to the user (e.g. to accept Google's consent page once)."""
+        def _do():
+            page = self._page()
+            page.goto("https://www.google.com/search?udm=50", wait_until="domcontentloaded")
+            self._window(page, "normal")
+        self._run(_do)
+
+
+# ---------------------------------------------------------------------- game wikis
+def wiki_page(url: str, limit: int | None = PAGE_CHARS) -> str:
+    """The text of a Fandom wiki page through the MediaWiki API (parse -> HTML -> plain text)."""
+    u = urlparse(url)
+    title = unquote(u.path.split("/wiki/", 1)[1]).replace("+", " ") if "/wiki/" in u.path else ""
+    if not title:
+        return ""
+    try:
+        r = requests.get(f"https://{u.netloc}/api.php", params={
+            "action": "parse", "page": title, "prop": "text", "format": "json", "redirects": 1,
+            "disableeditsection": 1}, timeout=15, headers={"User-Agent": "Muarrib/1.0"})
+        html = r.json()["parse"]["text"]["*"]
+    except (requests.RequestException, ValueError, KeyError):
+        return ""
+    html = re.sub(r"(?is)<(script|style|table[^>]*class=\"[^\"]*navbox).*?</\1>", " ", html)
+    html = re.sub(r"(?i)<br\s*/?>|</p>|</li>|</h\d>|</tr>", "\n", html)
+    text = re.sub(r"<[^>]+>", "", html)
+    text = re.sub(r"&nbsp;", " ", text)
+    text = re.sub(r"&amp;", "&", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    return _cut(f"{title}\n\n{text}", limit)
+
+
+def wiki_search(game: str, query: str, n: int = 4) -> list[dict]:
+    """Search the game's Fandom wiki (MediaWiki API, plain JSON: no browser needed)."""
+    slugs = []
+    base = re.sub(r"[^a-z0-9 ]", "", game.lower())
+    for s in (base.replace(" ", ""), base.replace(" ", "-"), base.split(" ")[0] if base else ""):
+        if s and s not in slugs:
+            slugs.append(s)
+    for slug in slugs:
+        api = f"https://{slug}.fandom.com/api.php"
+        try:
+            r = requests.get(api, params={"action": "query", "list": "search", "srsearch": query,
+                                          "srlimit": n, "format": "json"}, timeout=10,
+                             headers={"User-Agent": "Muarrib/1.0"})
+            if not r.ok or "application/json" not in r.headers.get("content-type", ""):
+                continue
+            hits = r.json().get("query", {}).get("search", [])
+        except (requests.RequestException, ValueError):
+            continue
+        return [{"title": h["title"], "url": f"https://{slug}.fandom.com/wiki/{quote_plus(h['title'].replace(' ', '_'))}",
+                 "snippet": re.sub(r"<[^>]+>", "", h.get("snippet", ""))} for h in hits]
+    return []
