@@ -59,7 +59,7 @@ def _add_tree(mf: ModFiles, p: Path, game_dir: Path) -> None:
 
 def collect(detection) -> ModFiles:
     """What the Arabization added or changed, per engine."""
-    from ..adapters import celeste, klei, langfolder, unreal
+    from ..adapters import celeste, klei, langfolder, renpy, unreal
     d = detection
     g = Path(d.root)
     mf = ModFiles()
@@ -78,6 +78,8 @@ def collect(detection) -> ModFiles:
         adds += [g / "Mods" / langfolder.FONT_MOD_ID, g / "Mods" / "enabled_mods.txt"]
     elif d.engine == "klei":
         adds += [klei.mod_dir(g), klei.font_mod_dir(g)]
+    elif d.engine == "renpy":
+        adds += renpy.added_paths(g)
     elif d.engine == "unreal":
         adds.append(unreal.mod_path(Path(d.extra["paks_dir"])))
     for p in adds:

@@ -1,0 +1,343 @@
+"""Ren'Py: a new language written as Ren'Py's own translation files.
+
+Ren'Py translates by identifier: every dialogue block of the game has an id, and a language
+gives each id its own text (`translate <lang> <id>:`), plus `translate <lang> strings:` for menus
+and interface text (old -> new). Muarrib reads the game's compiled scripts (inside the .rpa
+archives) without running them, writes `game/tl/muarrib/*.rpy` as loose files (Ren'Py loads them
+next to the archives and compiles them at start), and `game/muarrib_arabic.rpy`, which makes this
+language the one the game starts in, turns on right-to-left layout and gives every game font
+Changa's Arabic letters. Ren'Py 8 shapes Arabic itself (HarfBuzz), so the text stays as written
+(mode "none").
+
+Where the dialogue comes from:
+- a game written in English: its own script;
+- a game written in another language (Russian, Chinese...) that ships an English translation:
+  that English translation, because the local model translates English best;
+- an official Arabic translation already in the game (often unfinished) is kept: its lines go
+  into the memory first, so only the missing ones go to the model, and its character names
+  become the glossary.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .renpy_files import GameFiles, Node, load_rpyc, walk
+
+LANG = "muarrib"                 # our language's name inside Ren'Py
+SETUP_FILE = "muarrib_arabic.rpy"
+FONT_FILE = "muarrib_changa.ttf"
+FONTS = Path(__file__).resolve().parents[2] / "fonts"
+_NON_LATIN = re.compile(r"[\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+_FONT_EXT = (".ttf", ".otf", ".ttc")
+
+
+@dataclass
+class Block:
+    """One `translate <lang> <id>:` block: its statements, with the dialogue to translate."""
+    file: str                      # tl-relative path, e.g. scripts/scene/day_1.rpy
+    identifier: str
+    stmts: list = field(default_factory=list)   # Node (Say / other) in order
+    texts: list[str] = field(default_factory=list)  # source text of each Say, in order
+
+
+@dataclass
+class Source:
+    blocks: list[Block]
+    strings: dict[str, str]        # original old string -> source text to translate
+    strings_file: dict[str, str]   # old string -> tl-relative file it belongs to
+    base: str | None               # "english" when the English translation is the source
+    official: dict[str, str]       # source text -> official Arabic already in the game
+    names: dict[str, str]          # short names (characters, places): source -> official Arabic
+
+
+def game_dir(root: Path) -> Path:
+    return Path(root) / "game"
+
+
+def _rpyc_names(gf: GameFiles, prefix: str) -> list[str]:
+    """Compiled scripts under a folder of game/ (loose .rpy without .rpyc are compiled by the game
+    itself, so they're read from their .rpyc once the game has run)."""
+    return sorted(n for n in gf.names() if n.endswith(".rpyc") and n.startswith(prefix))
+
+
+def languages(gf: GameFiles) -> set[str]:
+    return {n.split("/")[1] for n in gf.names() if n.startswith("tl/") and n.count("/") >= 2} - {"None", LANG}
+
+
+def _original_is_english(gf: GameFiles, log) -> bool:
+    """Look at the dialogue of the game's own script: Cyrillic/CJK letters mean it isn't English."""
+    seen = foreign = 0
+    for n in _rpyc_names(gf, ""):
+        if n.startswith(("tl/", "renpy/")) or seen > 400:
+            continue
+        try:
+            stmts = load_rpyc(gf.read(n))
+        except Exception:  # noqa: BLE001 - an unreadable file only means one sample fewer
+            continue
+        for s in walk(stmts):
+            if s._cls.endswith(".Say") and s.get("what"):
+                seen += 1
+                foreign += bool(_NON_LATIN.search(s.get("what")))
+    log(f"عينة من نص اللعبة الأصلي: {seen} سطراً، منها {foreign} بغير الحروف اللاتينية")
+    return seen == 0 or foreign < seen * 0.3
+
+
+def _read_language(gf: GameFiles, lang: str):
+    """Every dialogue block and string of one translation language in the game."""
+    blocks: dict[str, Block] = {}
+    strings: dict[str, str] = {}
+    files: dict[str, str] = {}
+    prefix = f"tl/{lang}/"
+    for n in _rpyc_names(gf, prefix):
+        rel = n[len(prefix):-1]  # .rpyc -> .rpy
+        for s in walk(load_rpyc(gf.read(n))):
+            if s._cls.endswith(".Translate") and s.get("language") == lang:
+                b = Block(rel, s.get("identifier"))
+                for st in s.get("block") or []:
+                    b.stmts.append(st)
+                    if st._cls.endswith(".Say"):
+                        b.texts.append(st.get("what") or "")
+                blocks[b.identifier] = b
+            elif s._cls.endswith(".TranslateString") and s.get("language") == lang:
+                strings[s.get("old")] = s.get("new") or ""
+                files[s.get("old")] = rel
+    return blocks, strings, files
+
+
+def _official_arabic(gf: GameFiles) -> str | None:
+    langs = languages(gf)
+    for lang in sorted(langs):
+        if "arab" in lang.lower() or lang.lower() in ("ar", "arabic"):
+            return lang
+    return None
+
+
+_PUNCT = r"[.!?…,:;\-—~\"'“”«»*]"
+_EDGES = re.compile(rf"^(\s*{_PUNCT}*\s*)(.*?)(\s*{_PUNCT}*\s*)$", re.S)
+
+
+def unflip_punctuation(text: str) -> str:
+    """Arabic written for a game without right-to-left layout often has its end punctuation moved
+    to the start (".مرحبا" so it shows at the left end). With right-to-left on, swap the edge
+    punctuation back: ".و تجادل..." -> "...و تجادل." """
+    m = _EDGES.match(text)
+    if not m or not _ARABIC.search(m.group(2)):
+        return text
+    lead, core, trail = m.groups()
+    return trail.strip()[::-1] + core + lead.strip()[::-1] if (lead.strip() or trail.strip()) else text
+
+
+def _punctuation_flipped(pairs: list[tuple[str, str]]) -> bool:
+    """Does this translation put end punctuation at the start? Compared with its source lines."""
+    starts = ends = 0
+    for en, ar in pairs:
+        if re.search(rf"{_PUNCT}\s*$", en):
+            ends += 1
+            starts += bool(re.match(rf"\s*{_PUNCT}", ar)) and not re.match(rf"\s*{_PUNCT}", en)
+    return ends >= 20 and starts > ends * 0.5
+
+
+def read_source(root: Path, log=print) -> Source:
+    gf = GameFiles(game_dir(root))
+    langs = languages(gf)
+    log(f"لغات الترجمة الموجودة في اللعبة: {', '.join(sorted(langs)) or 'لا شيء'}")
+    if _original_is_english(gf, log):
+        raise RuntimeError("هذه لعبة Ren'Py نصها الأصلي بالإنجليزية بلا ملفات ترجمة: "
+                           "هذا النوع لم يُدعم بعد في مُعرّب.")
+    base = next((lang for lang in langs if lang.lower() in ("english", "en", "eng")), None)
+    if not base:
+        raise RuntimeError("نص اللعبة الأصلي ليس بالإنجليزية ولا توجد فيها ترجمة إنجليزية نترجم منها.")
+    log(f"المصدر: الترجمة الإنجليزية الموجودة في اللعبة ({base})")
+    blocks, strings, sfiles = _read_language(gf, base)
+    src = Source(list(blocks.values()), {o: n for o, n in strings.items() if n}, sfiles, base, {}, {})
+
+    ar = _official_arabic(gf)
+    if ar:
+        ab, astr, _ = _read_language(gf, ar)
+        lines = 0
+        for b in src.blocks:
+            o = ab.get(b.identifier)
+            if not o or len(o.texts) != len(b.texts):
+                continue
+            for en, a in zip(b.texts, o.texts):
+                if en and a and _ARABIC.search(a):
+                    src.official[en] = a
+                    lines += 1
+        dialogue = "\n".join(t for b in src.blocks for t in b.texts)
+        for old, en in src.strings.items():
+            a = astr.get(old, "")
+            if en and a and a != old and _ARABIC.search(a):
+                src.official[en] = a
+                # names: one or two capitalized words (Anton, Old Forest; not menu words like SAVE)
+                # that the dialogue itself uses, so the model writes them the official way
+                name = en.strip()
+                if (re.fullmatch(r"[A-Z][a-z'’-]+( [A-Z][a-z'’-]+)?", name)
+                        and len(re.findall(rf"\b{re.escape(name)}\b", dialogue)) >= 2):
+                    src.names[name] = a.strip()
+        if _punctuation_flipped(list(src.official.items())):
+            src.official = {en: unflip_punctuation(a) for en, a in src.official.items()}
+            log("الترجمة الرسمية تضع علامات الترقيم في أول السطر (لأن اللعبة بلا اتجاه يمين-يسار): أُعيدت لمكانها")
+        log(f"ترجمة عربية رسمية ({ar}): {lines} سطر حوار و{len(src.official) - lines} نصاً للواجهة، "
+            f"تُحفظ ويُترجم الناقص فقط")
+    log(f"للترجمة: {len(src.blocks)} مقطع حوار و{len(src.strings)} نصاً للواجهة والقوائم")
+    return src
+
+
+# ---------------------------------------------------------------------------------------- writing
+def quote(s: str) -> str:
+    """A Ren'Py string literal (the parser collapses runs of spaces and reads \\n as a new line)."""
+    s = s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    s = re.sub(r"  +", lambda m: "\\ " * len(m.group(0)), s)  # keep intended double spaces
+    return f'"{s}"'
+
+
+def _say_code(st: Node, text: str) -> str:
+    parts = []
+    if st.get("who"):
+        parts.append(str(st.get("who")))
+    parts += [str(a) for a in (st.get("attributes") or ())]
+    if st.get("temporary_attributes"):
+        parts.append("@ " + " ".join(str(a) for a in st.get("temporary_attributes")))
+    parts.append(quote(text))
+    if st.get("interact") is False:
+        parts.append("nointeract")
+    if st.get("with_"):
+        parts.append(f"with {st.get('with_')}")
+    return " ".join(parts)
+
+
+def _stmt_code(st: Node) -> str | None:
+    line = st.get("line")
+    return str(line) if line else None
+
+
+def write_language(gdir: Path, src: Source, tr: dict[str, str], log=print) -> tuple[int, int]:
+    """game/tl/muarrib/*.rpy: every block and string, Arabic where there is one, else the source."""
+    out_dir = gdir / "tl" / LANG
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    files: dict[str, list[str]] = {}
+    done = 0
+    for b in src.blocks:
+        lines = files.setdefault(b.file, [])
+        lines.append(f"translate {LANG} {b.identifier}:")
+        body = []
+        texts = iter(b.texts)
+        for st in b.stmts:
+            if st._cls.endswith(".Say"):
+                en = next(texts)
+                ar = tr.get(en) or src.official.get(en)
+                done += bool(ar)
+                body.append(_say_code(st, ar or en))
+            else:
+                code = _stmt_code(st)
+                if code:
+                    body.append(code)
+        lines += [f"    {c}" for c in body or ["pass"]]
+        lines.append("")
+    by_file: dict[str, list[tuple[str, str]]] = {}
+    sdone = 0
+    for old, en in src.strings.items():
+        ar = tr.get(en) or src.official.get(en)
+        sdone += bool(ar)
+        by_file.setdefault(src.strings_file.get(old, "common.rpy"), []).append((old, ar or en))
+    for f, pairs in by_file.items():
+        lines = files.setdefault(f, [])
+        lines.append(f"translate {LANG} strings:")
+        for old, new in pairs:
+            lines += [f"    old {quote(old)}", f"    new {quote(new)}", ""]
+    for f, lines in files.items():
+        p = out_dir / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# Muarrib: Arabic translation (generated)\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    log(f"كُتبت اللغة العربية في {out_dir}: {done} سطر حوار و{sdone} نصاً بالعربية")
+    return done, sdone
+
+
+def write_setup(gdir: Path, gf_names: list[str], font: Path, log=print) -> None:
+    """Start in our language, lay text out right to left, and show every game font as Changa."""
+    shutil.copy2(font, gdir / FONT_FILE)
+    fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
+    maps = "\n".join(f"        ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False)," for f in fonts if f != FONT_FILE)
+    (gdir / SETUP_FILE).write_text(f'''# Muarrib: makes the Arabic translation (game/tl/{LANG}) the game's language.
+# Delete this file and game/tl/{LANG} to go back to the original.
+
+init -1 python:
+    config.language = "{LANG}"
+    config.rtl = True
+
+init 1500 python:
+    for b in (False, True):
+        for i in (False, True):
+            config.font_replacement_map.update({{
+{maps}
+            }})
+''', encoding="utf-8")
+    log(f"الخط: {font.name} لكل خطوط اللعبة ({len(fonts)})، واتجاه النص من اليمين لليسار")
+
+
+# ---------------------------------------------------------------------------------------- run
+def _font(font_dir: Path | None) -> Path:
+    for d in (font_dir, FONTS):
+        if d and (Path(d) / "Changa_Bold.ttf").is_file():
+            return Path(d) / "Changa_Bold.ttf"
+    raise RuntimeError("لم أجد خط Changa_Bold.ttf في مجلد الخطوط")
+
+
+def seed_official(cache, glossary_file: Path, src: Source, log=print) -> None:
+    """Put the game's official Arabic into the memory (without overwriting the user's own edits),
+    and its character names into the game's glossary."""
+    have = cache.get_many(list(src.official))
+    new = {k: v for k, v in src.official.items() if k not in have}
+    cache.put_many(new)
+    if new:
+        log(f"أُضيف {len(new)} نصاً من الترجمة الرسمية إلى الذاكرة")
+    if src.names:
+        import json
+        g = json.loads(glossary_file.read_text(encoding="utf-8")) if glossary_file.exists() else {}
+        added = {k: v for k, v in src.names.items() if k not in g}
+        if added:
+            g.update(added)
+            glossary_file.parent.mkdir(parents=True, exist_ok=True)
+            glossary_file.write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
+            log(f"أُضيف {len(added)} اسماً من الترجمة الرسمية إلى قاموس اللعبة")
+            return
+    return
+
+
+def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False,
+        font_dir: Path | None = None, glossary_file: Path | None = None) -> None:
+    root = Path(root)
+    gdir = game_dir(root)
+    src = read_source(root, log)
+    if glossary_file is not None:
+        seed_official(tr.cache, glossary_file, src, log)
+        if src.names:  # the glossary the translator already holds was read before the names were added
+            for k, v in src.names.items():
+                tr.s.glossary.setdefault(k, v)
+    texts = [t for b in src.blocks for t in b.texts] + list(src.strings.values())
+    result = tr.translate_all(texts, progress, stop, cache_only=cache_only)
+    if stop():
+        log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
+        return
+    write_language(gdir, src, result, log)
+    write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), log)
+    log("شغّل اللعبة: ستبدأ بالعربية. أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
+
+
+def added_paths(root: Path) -> list[Path]:
+    g = game_dir(root)
+    return [g / "tl" / LANG, g / SETUP_FILE, g / (SETUP_FILE + "c"), g / FONT_FILE]
+
+
+def remove(root: Path, log=print) -> None:
+    for p in added_paths(root):
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.is_file():
+            p.unlink()
+    log("حُذفت لغة مُعرّب من اللعبة. إن ظهر النص بلغة اللعبة الأصلية، اختر لغتك من إعدادات اللعبة.")

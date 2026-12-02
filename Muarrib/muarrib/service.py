@@ -13,7 +13,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from .adapters import (celeste, cuphead, klei, langfolder, rpgmaker, textfiles, unity, unity_fonts,
+from .adapters import (celeste, cuphead, klei, langfolder, renpy, rpgmaker, textfiles, unity, unity_fonts,
                        unity_setup, unreal)
 from .core import arabic, lmstudio, packager, review, steam, integrity
 from .core.cache import TranslationCache
@@ -40,8 +40,8 @@ PROVIDERS = {"local": "LM Studio على جهازك (مجاني، بدون إنت
 DIALECT_LABELS = {"msa": "فصحى", "gulf": "خليجي", "egyptian": "مصري", "levantine": "شامي"}
 # Text processing each engine needs: Unreal shapes Arabic itself (HarfBuzz); most others don't
 ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste": "full_rtl",
-               "unity_mono": "rtl", "unity_il2cpp": "rtl"}
-SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp"}
+               "unity_mono": "rtl", "unity_il2cpp": "rtl", "renpy": "none"}
+SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp", "renpy"}
 
 
 def load_settings() -> dict:
@@ -310,6 +310,9 @@ class Service:
                 celeste.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir)
             elif d.engine == "rpgmaker_mvmz":
                 rpgmaker.run(Path(d.extra["data_dir"]), tr, mode, self.log, self.progress, stop)
+            elif d.engine == "renpy":
+                renpy.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir,
+                          glossary_file=work / "glossary.json")
             elif d.engine.startswith("unity"):
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
                 self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
@@ -356,6 +359,8 @@ class Service:
                 celeste.remove(root)
             elif d.engine == "klei":
                 klei.remove_mod(root)
+            elif d.engine == "renpy":
+                renpy.remove(root, self.log)
             elif d.engine.startswith("unity"):
                 unity_fonts.restore(root, self.log)
                 for p in ("BepInEx",):

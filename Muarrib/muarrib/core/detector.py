@@ -28,7 +28,7 @@ METHODS = {
     "unity_il2cpp": "ترجمة حية: BepInEx (نسخة IL2CPP) + XUnity.AutoTranslator موصول بخادم مُعرّب المحلي",
     "rpgmaker_mvmz": "ترجمة ملفات data/*.json مباشرة (الحوار، الخيارات، الأسماء، الأوصاف)",
     "rpgmaker_old": "أرشيف مشفّر: فكّه أولاً (RPG Maker Decrypter) ثم استخدم أداة الملفات النصية",
-    "renpy": "ملفات .rpy: غير مدعومة بعد، استخدم أداة الملفات النصية العامة",
+    "renpy": "لغة عربية جديدة بملفات الترجمة الرسمية لـ Ren'Py (tl)، مع خط Changa واتجاه من اليمين لليسار",
     "godot": "فك ملف .pck (GDRE Tools) ثم ترجم ملفات .csv بأداة الملفات النصية",
     "gamemaker": "data.win: صدّر النصوص بـ UndertaleModTool ثم استخدم أداة الملفات النصية",
     "unknown": "ابحث عن ملفات نصية (json/csv/po/txt) داخل اللعبة وترجمها بالأداة العامة",

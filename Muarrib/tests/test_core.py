@@ -1,5 +1,4 @@
 """Core checks that must keep passing for every game: run with `run_tests.bat` (no model, no game needed)."""
-import json
 import sys
 import tempfile
 import unittest

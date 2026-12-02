@@ -47,6 +47,16 @@
 | RPG Maker MV/MZ | `rpgmaker.py` | `full` | ترجمة `data/*.json` مع نسخة احتياطية |
 | Unity Mono/IL2CPP | `unity.py`, `unity_setup.py`, `unity_fonts.py` | `rtl` | BepInEx 5 + XUnity (تنزيل تلقائي) + إضافتنا MuarribTMP، وخادم ترجمة حي |
 | Cuphead (Unity خاص) | `cuphead.py` | `rtl` | ترجمة مسبقة داخل `LocalizationAsset` في `resources.assets` + `_Muarrib.txt`، بلا خادم |
+| Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` + `game/muarrib_arabic.rpy` (`config.language`، `config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
+
+## Ren'Py: ما تعلمناه
+- `.rpa` و`.rpyc` مخللات pickle: تُقرأ في `renpy_files.py` بفئات بديلة خاملة فقط (لا تشغّل كود اللعبة أبداً).
+- الترجمة بالمعرّف (`translate <lang> <id>`): نأخذ المعرّفات والنص من الترجمة الإنجليزية في اللعبة إن كانت لغتها الأصلية
+  غير إنجليزية. لعبة نصها الأصلي إنجليزي بلا مجلد `tl` **لم تُدعم بعد** (تحتاج حساب المعرّفات كما يفعل Ren'Py).
+- الترجمة العربية الرسمية إن وُجدت: سطورها الصالحة تدخل الذاكرة، وأسماء الشخصيات تدخل القاموس. كثيراً ما تضع علامات
+  الترقيم في أول السطر (لعبة بلا RTL): `unflip_punctuation` يعيدها، لأننا نشغّل `config.rtl`.
+- Ren'Py يرفض تكرار المعرّف أو `old` في نفس اللغة: لذلك لغة مستقلة `muarrib` بدل الكتابة فوق `arabic` الموجودة.
+- بعد إزالة التعريب قد تبقى اللعبة على لغة `muarrib` المحفوظة: يختار اللاعب لغته من إعدادات اللعبة.
 
 ## Unity: ما تعلمناه (مهم لأي لعبة Unity قادمة)
 - **إضافة MuarribTMP** (`mods_src/MuarribTMP/Plugin.cs`، تُبنى بـ `dotnet build -c Release -o out` وتُنسخ إلى
@@ -81,6 +91,7 @@
 | Risk of Rain 2 (langfolder) | معتمدة |
 | Celeste | معتمدة |
 | Cuphead (Unity) | قيد العمل، انظر الأسفل |
+| Tiny Bunny (Ren'Py 8.4، أصلها روسي) | المحوّل جاهز ومختبر، لم يُطبّق على اللعبة بعد. ترجمة عربية رسمية ناقصة (1156 سطراً صالحاً من 15032) |
 
 ## ملاحظات عمل
 - **Git** في `E:\Muarrib AI` (بيانات المستخدم والأدوات الضخمة مستثناة في `.gitignore`). احفظ commit بعد كل تغيير مكتمل.
