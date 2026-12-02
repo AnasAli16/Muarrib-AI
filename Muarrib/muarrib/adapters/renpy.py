@@ -269,9 +269,12 @@ def write_language(gdir: Path, src: Source, tr: dict[str, str], log=print) -> tu
     return done, sdone
 
 
-def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str, log=print) -> None:
+def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str, log=print,
+                text_scale: float = 1.0) -> None:
     """Our translation takes the place of `base` (the language it was made from), text is laid
-    out right to left, and every game font shows as Changa."""
+    out right to left, and every game font shows as Changa. text_scale: the user's text size for
+    this game (1.0 = Muarrib's default); lines grow with the letters."""
+    scale = round(FONT_SCALE * text_scale, 3)
     shutil.copy2(font, gdir / FONT_FILE)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
     maps = "\n".join(f"                ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False),"
@@ -292,8 +295,9 @@ init 1500 python:
 
     _muarrib_take_over()
 
-    # Changa's lines are 1.84 em tall (games' fonts ~1.1): smaller letters, normal line height
-    config.ftfont_scale[{quote(FONT_FILE)}] = {FONT_SCALE}
+    # Changa's lines are 1.84 em tall (games' fonts ~1.1): smaller letters, normal line height.
+    # Text size chosen in Muarrib: {round(text_scale * 100)}%
+    config.ftfont_scale[{quote(FONT_FILE)}] = {scale}
     config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {LINE_SCALE}
 
     # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
@@ -307,7 +311,7 @@ init 1500 python:
             }})
 ''', encoding="utf-8")
     log(f"العربية تحل محل «{base}»: اختر {base} من قائمة لغات اللعبة. الخط {font.name} لكل خطوط اللعبة "
-        f"({len(fonts)})، واتجاه النص من اليمين لليسار")
+        f"({len(fonts)}) بحجم {round(text_scale * 100)}%، واتجاه النص من اليمين لليسار")
 
 
 # ---------------------------------------------------------------------------------------- run
@@ -340,7 +344,7 @@ def seed_official(cache, glossary_file: Path, src: Source, log=print) -> None:
 
 
 def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False,
-        font_dir: Path | None = None, glossary_file: Path | None = None) -> None:
+        font_dir: Path | None = None, glossary_file: Path | None = None, text_scale: float = 1.0) -> None:
     root = Path(root)
     gdir = game_dir(root)
     src = read_source(root, log)
@@ -355,7 +359,7 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
         log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
         return
     write_language(gdir, src, result, log)
-    write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), src.base, log)
+    write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), src.base, log, text_scale)
     log(f"شغّل اللعبة واختر «{src.base}» من قائمة لغاتها: سيظهر النص بالعربية. "
         "أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
 

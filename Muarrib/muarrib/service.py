@@ -42,6 +42,9 @@ DIALECT_LABELS = {"msa": "فصحى", "gulf": "خليجي", "egyptian": "مصري
 ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste": "full_rtl",
                "unity_mono": "rtl", "unity_il2cpp": "rtl", "renpy": "none"}
 SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp", "renpy"}
+# Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
+FONT_SIZE_ENGINES = {"renpy"}
+FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
 
 
 def load_settings() -> dict:
@@ -184,7 +187,8 @@ class Service:
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
                 "unity_pretranslate": d.engine.startswith("unity") and cuphead.is_cuphead(Path(d.root)),
-                "needs_aes": d.engine == "unreal"}
+                "needs_aes": d.engine == "unreal",
+                "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
@@ -312,7 +316,7 @@ class Service:
                 rpgmaker.run(Path(d.extra["data_dir"]), tr, mode, self.log, self.progress, stop)
             elif d.engine == "renpy":
                 renpy.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir,
-                          glossary_file=work / "glossary.json")
+                          glossary_file=work / "glossary.json", text_scale=self._font_size() / 100)
             elif d.engine.startswith("unity"):
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
                 self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
@@ -468,6 +472,29 @@ class Service:
         except OSError as e:
             self.server = None
             return {"ok": False, "error": f"تعذر تشغيل الخادم: {e}"}
+
+    # ------------------------------------------------------------------ Arabic text size (per game)
+    def _font_size(self) -> int:
+        """The Arabic text size for the selected game, in percent of Muarrib's default."""
+        try:
+            return int((self.cfg.get("game_font_sizes") or {}).get(self._game_name(), 100))
+        except (TypeError, ValueError):
+            return 100
+
+    def set_font_size(self, percent) -> dict:
+        """Save the Arabic text size of the selected game; «apply saved translations» writes it to the game."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        if self.detection.engine not in FONT_SIZE_ENGINES:
+            return {"ok": False, "error": "تغيير حجم النص غير متاح لهذا المحرك بعد"}
+        try:
+            pct = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, int(round(float(percent) / 5) * 5)))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "قيمة غير صالحة"}
+        sizes = dict(self.cfg.get("game_font_sizes") or {})
+        sizes[self._game_name()] = pct
+        self.save_settings({"game_font_sizes": sizes})
+        return {"ok": True, "font_size": pct}
 
     def find_aes(self) -> dict:
         d = self.detection

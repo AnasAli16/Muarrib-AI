@@ -185,6 +185,8 @@ function setGame(g) {
   }
   $("#btnServer").classList.toggle("hidden", !(g.is_unity && !g.unity_pretranslate));
   $("#btnArabize").disabled = busy || !g.supported;
+  $("#gSizeCard").classList.toggle("hidden", !g.font_size_supported);
+  showSize(g.font_size || 100, false);
   const sg = $("#sideGame");
   sg.classList.add("show");
   sg.innerHTML = `<b>${esc(g.name)}</b><span class="muted">${esc(g.engine_name)}</span>`;
@@ -198,6 +200,31 @@ async function quickSave() {
 ["#qDialect", "#qTashkeel", "#qProvider"].forEach(s => ($(s).onchange = quickSave));
 $("#btnArabize").onclick = () => call("arabize", false, $("#optExport").checked);
 $("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
+// Arabic text size per game: saved at once, written to the game by «apply saved translations»
+function showSize(pct, changed) {
+  $("#gSize").value = pct;
+  $("#gSizeVal").textContent = `${pct}%`;
+  // the button only matters once the game has the Arabization in it
+  $("#btnSizeApply").classList.toggle("hidden", !(changed && game && game.installed));
+}
+let sizeTimer = null;
+async function saveSize(pct) {
+  const r = await call("set_font_size", pct);
+  if (!r || r.ok === false) return;  // call() already showed the error
+  if (game) game.font_size = r.font_size;
+  showSize(r.font_size, true);
+  if (!game.installed) toast(`سيُستعمل حجم ${r.font_size}% عند التعريب`);
+}
+$("#gSize").oninput = e => {
+  $("#gSizeVal").textContent = `${e.target.value}%`;
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(() => saveSize(+e.target.value), 350);
+};
+$("#btnSizeReset").onclick = () => saveSize(100);
+$("#btnSizeApply").onclick = async () => {
+  const r = await call("arabize", true, false);
+  if (r && r.ok !== false) $("#btnSizeApply").classList.add("hidden");
+};
 $("#btnRemove").onclick = () => { if (confirm("إزالة التعريب وإعادة ملفات اللعبة الأصلية؟ الترجمات تبقى محفوظة.")) call("remove_arabization"); };
 // ------------------------------------------------------------------ assistant page
 let chatImage = null;  // data: URL of the attached screenshot

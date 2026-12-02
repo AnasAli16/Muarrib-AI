@@ -194,6 +194,36 @@ class RenpyRun(unittest.TestCase):
         line = config.ftfont_scale[renpy.FONT_FILE] * config.ftfont_vertical_extent_scale[renpy.FONT_FILE] * 1.84
         self.assertAlmostEqual(line, 1.1, delta=0.05)  # Changa's lines as tall as a usual game font's
 
+    def test_text_size_from_muarrib(self):
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d)
+            font = g / "f.ttf"
+            font.write_bytes(b"x")
+            renpy.write_setup(g, [], font, "english", lambda m: None, text_scale=1.2)
+            setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
+            self.assertIn(f'config.ftfont_scale["{renpy.FONT_FILE}"] = {round(renpy.FONT_SCALE * 1.2, 3)}', setup)
+            self.assertIn(f'config.ftfont_vertical_extent_scale["{renpy.FONT_FILE}"] = {renpy.LINE_SCALE}', setup)
+
+    def test_service_font_size_setting(self):
+        import muarrib.service as service
+        with tempfile.TemporaryDirectory() as d:
+            old = service.SETTINGS_FILE
+            service.SETTINGS_FILE = Path(d) / "settings.json"
+            try:
+                s = service.Service()
+                s.cfg = {}
+                self.assertFalse(s.set_font_size(120)["ok"])  # no game yet
+                s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "My Game")
+                self.assertEqual(s._font_size(), 100)
+                self.assertEqual(s.set_font_size(123)["font_size"], 125)  # steps of 5
+                self.assertEqual(s.set_font_size(999)["font_size"], service.FONT_SIZE_MAX)
+                self.assertEqual(s._font_size(), service.FONT_SIZE_MAX)
+                self.assertEqual(s.cfg["game_font_sizes"], {"My Game": service.FONT_SIZE_MAX})
+                s.detection.engine = "klei"
+                self.assertFalse(s.set_font_size(90)["ok"])  # not supported there yet
+            finally:
+                service.SETTINGS_FILE = old
+
     def test_english_original_is_refused_clearly(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / "G"

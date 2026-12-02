@@ -67,6 +67,18 @@
           <button class="ghost small" id="btnSaveGloss">حفظ القاموس</button>
         </div>
       </div>
+      <div class="card hidden" id="gSizeCard">
+        <h2>حجم النص العربي في اللعبة</h2>
+        <div class="row gap size-row">
+          <span class="muted small">أصغر</span>
+          <input type="range" id="gSize" min="50" max="200" step="5" value="100">
+          <span class="muted small">أكبر</span>
+          <b id="gSizeVal" class="size-val">100%</b>
+          <button class="ghost small" id="btnSizeReset" title="الحجم الذي يختاره مُعرّب">افتراضي</button>
+        </div>
+        <p class="muted small" id="gSizeHint">إن خرج النص من مربع الحوار صغّره، وإن صعبت قراءته كبّره. 100% يناسب أغلب الألعاب.</p>
+        <button class="ghost small hidden" id="btnSizeApply">تطبيق الحجم على اللعبة الآن</button>
+      </div>
       <div class="actions">
         <button class="primary big" id="btnArabize">✨ ابدأ التعريب</button>
         <button class="ghost" id="btnApply" title="بناء التعريب من الترجمات المحفوظة بدون تشغيل النموذج">تطبيق الترجمات المحفوظة</button>
