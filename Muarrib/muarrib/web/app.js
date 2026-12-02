@@ -440,7 +440,7 @@ async function loadReview(reset) {
 }
 function renderReview() {
   const t = $("#rvTable");
-  t.innerHTML = `<div class="tr head"><span></span><span>النص الأصلي</span><span>الترجمة (انقر للتعديل)</span></div>`;
+  t.innerHTML = `<div class="tr head"><span></span><span>النص الأصلي</span><span>الترجمة (انقر للتعديل${game && game.size_tag ? "، وحدّد كلمات لتكبيرها أو تصغيرها" : ""})</span></div>`;
   rvRows.forEach((row, i) => {
     const d = document.createElement("div");
     d.className = "tr";
@@ -449,10 +449,11 @@ function renderReview() {
       ${row.issues.length ? `<div class="issues">${row.issues.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
       <div class="note hidden"><input placeholder="ما الخطأ في هذه الترجمة؟ (مثال: المعنى خطأ، الاسم يجب أن يكون …)"></div>`;
     const ar = d.querySelector(".ar");
-    ar.onblur = async () => {
+    ar._save = async () => {
       const v = ar.innerText.replace(/\n$/, "");
       if (v !== row.ar) { row.ar = v; await call("review_save", row.src, v); toast("حُفظ التعديل"); }
     };
+    ar.onblur = () => { hideSizeBar(); ar._save(); };
     const cb = d.querySelector("input[type=checkbox]");
     cb.onchange = () => d.querySelector(".note").classList.toggle("hidden", !cb.checked);
     if (S.settings.review_web === "manual") {
@@ -467,6 +468,81 @@ function renderReview() {
     t.appendChild(d);
   });
 }
+// Resize part of a translation: select words in a translation cell and a small bar offers sizes.
+// The markup depends on the engine (game.size_tag): TMP/UI.Text "<size=120%>" or Ren'Py "{size=*1.2}".
+const SIZE_STEPS = [80, 120, 150, 200];
+const SIZE_ANY = /<size=[^<>\n]{1,20}>|<\/size>|\{size=[^{}\n]{1,20}\}|\{\/size\}/g;
+function sizeTags(pct) {
+  if (game && game.size_tag === "renpy") return [`{size=*${+(pct / 100).toFixed(2)}}`, "{/size}"];
+  return [`<size=${pct}%>`, "</size>"];
+}
+// Offsets of the selection inside the cell's plain text (cells hold text only, no elements)
+function selOffsets(cell) {
+  const sel = window.getSelection();
+  if (!sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!cell.contains(r.startContainer) || !cell.contains(r.endContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(cell);
+  pre.setEnd(r.startContainer, r.startOffset);
+  const start = pre.toString().length;
+  return { start, end: start + r.toString().length };
+}
+// Wrap text[start:end] in a size tag. Size tags already inside the selection, or wrapping exactly
+// that selection, are replaced instead of nested; pct = 0 only removes them.
+function applySize(text, start, end, pct) {
+  let before = text.slice(0, start), mid = text.slice(start, end), after = text.slice(end);
+  // the selection usually leaves out the tags around it: take them in when they wrap it exactly
+  const open = before.match(/(<size=[^<>\n]{1,20}>|\{size=[^{}\n]{1,20}\})$/);
+  const close = after.match(/^(<\/size>|\{\/size\})/);
+  if (open && close) { before = before.slice(0, -open[0].length); after = after.slice(close[0].length); }
+  // keep the spaces at the edges of the selection outside the tag
+  const lead = mid.match(/^\s*/)[0], trail = mid.slice(lead.length).match(/\s*$/)[0];
+  mid = mid.slice(lead.length, mid.length - trail.length).replace(SIZE_ANY, "");
+  if (!mid) return text;
+  const [o, c] = pct ? sizeTags(pct) : ["", ""];
+  return before + lead + o + mid + c + trail + after;
+}
+function sizeBar() {
+  let bar = $("#sizeBar");
+  if (bar) return bar;
+  bar = document.createElement("div");
+  bar.id = "sizeBar";
+  bar.className = "size-bar hidden";
+  bar.innerHTML = SIZE_STEPS.map(p => `<button class="ghost small" data-p="${p}" title="حجم ${p}% من النص العادي">${p < 100 ? "أصغر" : "أكبر"} ${p}%</button>`).join("")
+    + `<button class="ghost small" data-p="0" title="أزل وسم الحجم من الجزء المحدد">الحجم العادي</button>`;
+  // keep the selection and the cell's focus while clicking the bar
+  bar.onmousedown = e => e.preventDefault();
+  bar.onclick = e => {
+    const b = e.target.closest("button");
+    const cell = bar._cell;
+    if (!b || !cell) return;
+    const o = selOffsets(cell);
+    if (!o || o.start === o.end) return;
+    const text = cell.textContent;
+    const out = applySize(text, o.start, o.end, +b.dataset.p);
+    if (out === text) return;
+    cell.textContent = out;
+    hideSizeBar();
+    cell._save();
+  };
+  document.body.appendChild(bar);
+  return bar;
+}
+function hideSizeBar() { const b = $("#sizeBar"); if (b) b.classList.add("hidden"); }
+document.addEventListener("selectionchange", () => {
+  if (!game || !game.size_tag) return hideSizeBar();
+  const sel = window.getSelection();
+  const node = sel.rangeCount && sel.getRangeAt(0).commonAncestorContainer;
+  const cell = node && (node.nodeType === 1 ? node : node.parentElement).closest("#rvTable .ar[contenteditable]");
+  if (!cell || sel.isCollapsed) return hideSizeBar();
+  const bar = sizeBar(), rect = sel.getRangeAt(0).getBoundingClientRect();
+  bar._cell = cell;
+  bar.classList.remove("hidden");
+  bar.style.top = Math.max(8, rect.top - bar.offsetHeight - 8) + "px";
+  bar.style.left = Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, rect.left + rect.width / 2 - bar.offsetWidth / 2)) + "px";
+});
+
 // Review's internet search: off / the model decides / every flagged line / only from the 🔎 button
 function fillReviewWeb() {
   const sel = $("#rvWeb");

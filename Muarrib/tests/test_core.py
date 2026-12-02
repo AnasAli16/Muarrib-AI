@@ -140,6 +140,27 @@ class TranslatorFlow(unittest.TestCase):
             tr.cache.close()
 
 
+class ReviewSizeTags(unittest.TestCase):
+    """Size tags added in the reviewer to enlarge or shrink words aren't broken codes."""
+
+    def test_added_size_tags_are_fine(self):
+        from muarrib.core.review import find_issues
+        self.assertNotIn("codes", find_issues("Welcome to the forest", "مرحباً بك في <size=150%>الغابة</size>"))
+        self.assertNotIn("codes", find_issues("Welcome to the forest", "مرحباً {size=*1.2}بك{/size} في الغابة"))
+
+    def test_lost_codes_still_flagged(self):
+        from muarrib.core.review import find_issues
+        # a source size tag dropped from the Arabic, or another code lost, is still an issue
+        self.assertIn("codes", find_issues("Press <size=80%>any key</size> now", "اضغط أي مفتاح الآن"))
+        self.assertIn("codes", find_issues("Hello {name}, welcome", "<size=120%>مرحباً</size> بك"))
+
+    def test_service_size_tag_per_engine(self):
+        from muarrib import service
+        self.assertEqual(service.SIZE_TAG["unity_mono"], "tmp")
+        self.assertEqual(service.SIZE_TAG["renpy"], "renpy")
+        self.assertNotIn("unreal", service.SIZE_TAG)
+
+
 class XUnity(unittest.TestCase):
     def test_escape(self):
         self.assertEqual(unity._xunity_escape("a=b\nc\\d"), "a\\=b\\nc\\\\d")

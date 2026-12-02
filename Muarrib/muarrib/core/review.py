@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -31,6 +32,8 @@ ISSUES = {
 
 _CODE_RE = re.compile(r"\{[^{}\n]{0,40}\}|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifuxXeEgGc]|<[^<>\n]{1,80}>"
                       r"|\[[A-Za-z_][^\[\]\n]{0,40}\]|\\[nrt]")
+# Size markup the reviewer's resize button writes: <size=120%>…</size> or {size=*1.2}…{/size}
+SIZE_TAG_RE = re.compile(r"<size=[^<>\n]{1,20}>|</size>|\{size=[^{}\n]{1,20}\}|\{/size\}")
 _LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
 # Phrases a model uses when it talks instead of translating ("إليك" alone is a normal "here's")
 _CHATTER = re.compile(r"(ترجمة النص|إليك الترجمة|الترجمة هي|بالتأكيد|لا أستطيع|كنموذج)")
@@ -53,6 +56,18 @@ class Item:
                 "note": self.note, "fix": self.fix, "why": self.why}
 
 
+def _codes(s: str, extra_size_ok: Counter | None = None) -> Counter:
+    """The codes in a line. With extra_size_ok (the source's codes), size tags the user added in
+    the reviewer to enlarge or shrink part of the Arabic don't count as broken codes."""
+    got = Counter(_CODE_RE.findall(s))
+    if extra_size_ok is not None:
+        for code in list(got):
+            if SIZE_TAG_RE.fullmatch(code):
+                got[code] = min(got[code], extra_size_ok[code])
+        got = +got
+    return got
+
+
 def _strip_codes(s: str) -> str:
     return _CODE_RE.sub(" ", s)
 
@@ -70,7 +85,7 @@ def find_issues(src: str, ar: str, glossary: dict[str, str] | None = None) -> li
     latin = [w for w in _LATIN_WORD.findall(plain_ar) if w.lower() not in allowed]
     if latin:
         out.append("latin")
-    if sorted(_CODE_RE.findall(src)) != sorted(_CODE_RE.findall(ar)):
+    if _codes(src) != _codes(ar, extra_size_ok=_codes(src)):
         out.append("codes")
     ls, la = len(plain_src.strip()), len(plain_ar.strip())
     if ls >= 8 and la > ls * 2.2 + 10:

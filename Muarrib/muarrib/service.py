@@ -45,6 +45,10 @@ SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_
 # Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
 FONT_SIZE_ENGINES = {"renpy"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
+# Markup the reviewer uses to resize part of one line: TMP/UI.Text (MuarribTMP converts % to px
+# for UI.Text) or Ren'Py text tags. Engines missing here have no size markup Muarrib can rely on.
+SIZE_TAG = {"unity_mono": "tmp", "unity_il2cpp": "tmp", "klei": "tmp", "langfolder": "tmp",
+            "renpy": "renpy"}
 
 
 def load_settings() -> dict:
@@ -188,7 +192,8 @@ class Service:
                 "is_unity": d.engine.startswith("unity"),
                 "unity_pretranslate": d.engine.startswith("unity") and cuphead.is_cuphead(Path(d.root)),
                 "needs_aes": d.engine == "unreal",
-                "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES}
+                "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES,
+                "size_tag": SIZE_TAG.get(d.engine)}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
