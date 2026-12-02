@@ -195,7 +195,14 @@ class RenpyRun(unittest.TestCase):
                                        ftfont_vertical_extent_scale={})
         fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
         prefs = types.SimpleNamespace(language="muarrib")
-        exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs})
+        # a game from Ren'Py's template: dialogue aligned left, choices centered
+        gui = types.SimpleNamespace(dialogue_text_xalign=0.0, choice_button_text_xalign=0.5)
+        style = types.SimpleNamespace(say_dialogue=types.SimpleNamespace(), nvl_dialogue=types.SimpleNamespace(),
+                                      history_text=types.SimpleNamespace(),
+                                      choice_button_text=types.SimpleNamespace())
+        exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs, "gui": gui, "style": style})
+        self.assertEqual(style.say_dialogue.text_align, 1.0)             # left paragraphs go right
+        self.assertFalse(hasattr(style.choice_button_text, "xalign"))    # centered stays centered
         self.assertEqual(tl.language_translates["a_1", "english"], "AR")
         self.assertEqual(tl.language_translates["b_2", "english"], "EN2")  # untranslated stays English
         self.assertEqual(tl.strings["english"].translations, {"Начать": "ابدأ", "Выход": "Exit"})
@@ -345,7 +352,8 @@ class RenpyRun(unittest.TestCase):
                                            ftfont_vertical_extent_scale={})
             fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
             exec(code, {"renpy": fake_renpy, "config": config,
-                        "_preferences": types.SimpleNamespace(language=None)})
+                        "_preferences": types.SimpleNamespace(language=None),
+                        "gui": types.SimpleNamespace(), "style": types.SimpleNamespace()})
             self.assertEqual(tl.default_translates, {"start_1a2b3c4d": "AR"})  # no new ids added
             self.assertEqual(tl.strings[None].translations, {"Start": "ابدأ"})
             self.assertIsNone(config.language)

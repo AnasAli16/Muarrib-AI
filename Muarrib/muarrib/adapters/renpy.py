@@ -401,6 +401,25 @@ init 1500 python:
 
     _muarrib_take_over()
 
+    # Right-to-left only reverses the words of each line: paragraphs laid out to the left stay
+    # there, so their second line started at the left edge. Text the game aligns left (the
+    # gui.*_xalign of Ren'Py's template, 0.0) is aligned right; centered text is left alone.
+    def _muarrib_align_right():
+        for gui_name, style_name, prop in (
+                ("dialogue_text_xalign", "say_dialogue", "text_align"),
+                ("nvl_text_xalign", "nvl_dialogue", "text_align"),
+                ("history_text_xalign", "history_text", "text_align"),
+                ("choice_button_text_xalign", "choice_button_text", "xalign"),
+                ("choice_button_text_xalign", "choice_button_text", "text_align")):
+            if getattr(gui, gui_name, 0.0) != 0.0:
+                continue
+            try:
+                setattr(getattr(style, style_name), prop, 1.0)
+            except Exception:
+                pass
+
+    _muarrib_align_right()
+
     # {font.stem}'s lines are {em} em tall (games' fonts ~1.1): smaller letters, normal line height.
     # Text size chosen in Muarrib: {round(text_scale * 100)}%
     config.ftfont_scale[{quote(FONT_FILE)}] = {scale}
