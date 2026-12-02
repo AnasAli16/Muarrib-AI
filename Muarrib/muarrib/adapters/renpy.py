@@ -16,8 +16,14 @@ So once the scripts are loaded, our translation takes the place of the language 
 English-only code keeps working. Ren'Py chains both versions of a line to the same next statement,
 so swapping them in its table is safe.
 
+A game written in English with no translations at all has no language to take the place of:
+its own lines are "translate None <id>" blocks (Ren'Py computes the ids when it compiles the
+script and keeps them in slot 2 of each .rpyc). There our blocks replace the default ones in
+Ren'Py's table, and our strings fill the default language's string table, so the game shows
+Arabic with nothing to choose.
+
 Where the dialogue comes from:
-- a game written in English: its own script;
+- a game written in English: its own script (dialogue, menu choices, and _("...") strings);
 - a game written in another language (Russian, Chinese...) that ships an English translation:
   that English translation, because the local model translates English best;
 - an official Arabic translation already in the game (often unfinished) is kept: its lines go
@@ -120,6 +126,52 @@ def _read_language(gf: GameFiles, lang: str):
     return blocks, strings, files
 
 
+# _("..."), __("...") in a script (Ren'Py's scanstrings.STRING_RE, without _p which reflows text)
+_STRING_RE = re.compile(r"""\b__?\s*\(\s*[uU]?("(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*')\s*\)""")
+
+
+def _read_default(gf: GameFiles):
+    """A game's own script (no translation): its dialogue blocks, menu choices and _() strings."""
+    import ast as _pyast
+    blocks: dict[str, Block] = {}
+    strings: dict[str, str] = {}
+    files: dict[str, str] = {}
+    for n in _rpyc_names(gf, ""):
+        if n.startswith(("tl/", "renpy/")) or n.startswith("muarrib"):
+            continue
+        rel = n[:-1]
+        for s in walk(load_rpyc(gf.read(n))):
+            if s._cls.endswith(".Translate") and s.get("language") is None:
+                b = Block(rel, s.get("identifier"))
+                for st in s.get("block") or []:
+                    b.stmts.append(st)
+                    if st._cls.endswith(".Say"):
+                        b.texts.append(st.get("what") or "")
+                blocks.setdefault(b.identifier, b)
+            elif s._cls.endswith(".Menu"):
+                for item in s.get("items") or []:
+                    label = item[0] if isinstance(item, (tuple, list)) and item else None
+                    if isinstance(label, str) and label.strip():
+                        strings.setdefault(str(label), str(label))
+                        files.setdefault(str(label), rel)
+    for n in sorted(x for x in gf.names() if x.endswith(".rpy") and not x.startswith(("tl/", "renpy/"))):
+        if n == SETUP_FILE:
+            continue
+        try:
+            text = gf.read(n).decode("utf-8-sig", "replace")
+        except Exception:  # noqa: BLE001 - one unreadable script means a few strings fewer
+            continue
+        for m in _STRING_RE.finditer(text):
+            try:
+                val = _pyast.literal_eval(m.group(1))  # a string literal only, never code
+            except (ValueError, SyntaxError):
+                continue
+            if isinstance(val, str) and val.strip():
+                strings.setdefault(val, val)
+                files.setdefault(val, n)
+    return blocks, strings, files
+
+
 def _official_arabic(gf: GameFiles) -> str | None:
     langs = languages(gf)
     for lang in sorted(langs):
@@ -158,13 +210,18 @@ def read_source(root: Path, log=print) -> Source:
     langs = languages(gf)
     log(f"لغات الترجمة الموجودة في اللعبة: {', '.join(sorted(langs)) or 'لا شيء'}")
     if _original_is_english(gf, log):
-        raise RuntimeError("هذه لعبة Ren'Py نصها الأصلي بالإنجليزية بلا ملفات ترجمة: "
-                           "هذا النوع لم يُدعم بعد في مُعرّب.")
-    base = next((lang for lang in langs if lang.lower() in ("english", "en", "eng")), None)
-    if not base:
-        raise RuntimeError("نص اللعبة الأصلي ليس بالإنجليزية ولا توجد فيها ترجمة إنجليزية نترجم منها.")
-    log(f"المصدر: الترجمة الإنجليزية الموجودة في اللعبة ({base})")
-    blocks, strings, sfiles = _read_language(gf, base)
+        base = None
+        log("المصدر: نص اللعبة الأصلي (إنجليزي)")
+        blocks, strings, sfiles = _read_default(gf)
+        if not blocks:
+            raise RuntimeError("لم أجد أسطر الحوار بمعرّفاتها في ملفات اللعبة (.rpyc). "
+                               "شغّل اللعبة مرة واحدة ثم أعد المحاولة.")
+    else:
+        base = next((lang for lang in langs if lang.lower() in ("english", "en", "eng")), None)
+        if not base:
+            raise RuntimeError("نص اللعبة الأصلي ليس بالإنجليزية ولا توجد فيها ترجمة إنجليزية نترجم منها.")
+        log(f"المصدر: الترجمة الإنجليزية الموجودة في اللعبة ({base})")
+        blocks, strings, sfiles = _read_language(gf, base)
     src = Source(list(blocks.values()), {o: n for o, n in strings.items() if n}, sfiles, base, {}, {})
 
     ar = _official_arabic(gf)
@@ -283,12 +340,13 @@ def install_font(src: Path, dst: Path) -> None:
     f.save(str(dst))
 
 
-def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str, log=print,
+def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, log=print,
                 text_scale: float = 1.0) -> None:
     """Our translation takes the place of `base` (the language it was made from), text is laid
     out right to left, and every game font shows as Changa. text_scale: the user's text size for
     this game (1.0 = Muarrib's default); lines grow with the letters."""
     scale = round(FONT_SCALE * text_scale, 3)
+    base_py = "None" if base is None else quote(base)
     install_font(font, gdir / FONT_FILE)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
     maps = "\n".join(f"                ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False),"
@@ -300,11 +358,15 @@ init -1 python:
     config.rtl = True
 
 init 1500 python:
-    def _muarrib_take_over(base={quote(base)}, ours={quote(LANG)}):
+    def _muarrib_take_over(base={base_py}, ours={quote(LANG)}):
         tl = renpy.game.script.translator
         for (ident, lang), node in list(tl.language_translates.items()):
             if lang == ours:
-                tl.language_translates[ident, base] = node
+                if base is None:  # the game's own lines: ours replace them in the default table
+                    if ident in tl.default_translates:
+                        tl.default_translates[ident] = node
+                else:
+                    tl.language_translates[ident, base] = node
         tl.strings[base].translations.update(tl.strings[ours].translations)
 
     _muarrib_take_over()
@@ -316,7 +378,7 @@ init 1500 python:
 
     # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
     if _preferences.language == {quote(LANG)}:
-        config.language = {quote(base)}
+        config.language = {base_py}
 
     for b in (False, True):
         for i in (False, True):
@@ -324,7 +386,8 @@ init 1500 python:
 {maps}
             }})
 ''', encoding="utf-8")
-    log(f"العربية تحل محل «{base}»: اختر {base} من قائمة لغات اللعبة. الخط {font.name} لكل خطوط اللعبة "
+    log((f"العربية تحل محل «{base}»: اختر {base} من قائمة لغات اللعبة. " if base else
+         "العربية تحل محل نص اللعبة الأصلي: تظهر مباشرة بلا اختيار لغة. ") + f"الخط {font.name} لكل خطوط اللعبة "
         f"({len(fonts)}) بحجم {round(text_scale * 100)}%، واتجاه النص من اليمين لليسار")
 
 
@@ -365,7 +428,8 @@ def speaker_notes(src: Source) -> dict[str, str]:
         says = [st for st in b.stmts if st._cls.endswith(".Say")]
         for st, text in zip(says, b.texts):
             who = str(st.get("who") or "")
-            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{1,30}", who) and text not in notes:
+            if (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{1,30}", who) and who not in ("extend", "narrator")
+                    and text not in notes):
                 notes[text] = f"spoken by the character '{who}'"
     return notes
 
@@ -387,8 +451,9 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
         return
     write_language(gdir, src, result, log)
     write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), src.base, log, text_scale)
-    log(f"شغّل اللعبة واختر «{src.base}» من قائمة لغاتها: سيظهر النص بالعربية. "
-        "أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
+    log((f"شغّل اللعبة واختر «{src.base}» من قائمة لغاتها: سيظهر النص بالعربية. " if src.base else
+         "شغّل اللعبة: سيظهر النص بالعربية مباشرة. ")
+        + "أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
 
 
 def added_paths(root: Path) -> list[Path]:

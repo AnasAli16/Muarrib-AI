@@ -195,7 +195,9 @@ class GameFiles:
 
 # ---------------------------------------------------------------------------------------- RPYC
 def load_rpyc(data: bytes) -> list:
-    """The top-level statements of a compiled script."""
+    """The top-level statements of a compiled script. Like Ren'Py, slot 2 first: the script after
+    its static transforms, where every dialogue line sits in a `translate None <id>` block with
+    the identifier translations use (English-original games have no other source for it)."""
     if data.startswith(b"RENPY RPC2"):
         pos, slots = 10, {}
         while True:
@@ -204,7 +206,15 @@ def load_rpyc(data: bytes) -> list:
                 break
             slots[slot] = data[start:start + length]
             pos += 12
-        payload = slots[1]
+        for n in (2, 1):
+            if n in slots:
+                try:
+                    _, stmts = safe_loads(zlib.decompress(slots[n]))
+                    return stmts
+                except Exception:  # noqa: BLE001 - a damaged slot 2: Ren'Py falls back to 1 too
+                    if n == 1:
+                        raise
+        raise ValueError("compiled script without data")
     else:  # very old Ren'Py: the whole file is the compressed pickle
         payload = data
     _, stmts = safe_loads(zlib.decompress(payload))
@@ -223,7 +233,9 @@ def walk(stmts):
         block = n.get("block")
         if isinstance(block, list):
             kids += block
-        for entry in n.get("entries") or []:  # if/elif/else and menu items
+        if isinstance(n.get("code_block"), list):  # user statements with a block
+            kids += n.get("code_block")
+        for entry in list(n.get("entries") or []) + list(n.get("items") or []):  # if/elif/else, menu items
             if isinstance(entry, (tuple, list)):
                 for part in entry:
                     if isinstance(part, list):

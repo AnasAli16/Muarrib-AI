@@ -28,8 +28,9 @@ def _cls(name):
     return c
 
 
-Say, Translate, EndTranslate, TranslateString, UserStatement, Init, Label = (
-    _cls(n) for n in ("Say", "Translate", "EndTranslate", "TranslateString", "UserStatement", "Init", "Label"))
+Say, Translate, EndTranslate, TranslateString, UserStatement, Init, Label, Menu = (
+    _cls(n) for n in ("Say", "Translate", "EndTranslate", "TranslateString", "UserStatement", "Init", "Label",
+                      "Menu"))
 
 
 def node(cls, **kw):
@@ -38,10 +39,16 @@ def node(cls, **kw):
     return o
 
 
-def rpyc(stmts) -> bytes:
-    payload = zlib.compress(pickle.dumps(({"version": 5}, stmts), protocol=2))
-    start = 10 + 12 * 2
-    return b"RENPY RPC2" + struct.pack("<III", 1, start, len(payload)) + struct.pack("<III", 0, 0, 0) + payload
+def rpyc(stmts, slot2=None) -> bytes:
+    """A compiled script; slot2: the script after Ren'Py's static transforms (translate blocks)."""
+    payloads = [zlib.compress(pickle.dumps(({"version": 5}, s), protocol=2))
+                for s in ([stmts] + ([slot2] if slot2 is not None else []))]
+    start = 10 + 12 * (len(payloads) + 1)
+    table, body = b"", b""
+    for n, p in enumerate(payloads, 1):
+        table += struct.pack("<III", n, start + len(body), len(p))
+        body += p
+    return b"RENPY RPC2" + table + struct.pack("<III", 0, 0, 0) + body
 
 
 def rpa(files: dict[str, bytes]) -> bytes:
@@ -241,7 +248,7 @@ class RenpyRun(unittest.TestCase):
             finally:
                 service.SETTINGS_FILE = old
 
-    def test_english_original_is_refused_clearly(self):
+    def test_english_original_without_ids_is_refused_clearly(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / "G"
             (root / "renpy").mkdir(parents=True)
@@ -249,6 +256,55 @@ class RenpyRun(unittest.TestCase):
             (root / "game" / "script.rpyc").write_bytes(rpyc([node(Say, who=None, what="Hello there")]))
             with self.assertRaises(RuntimeError):
                 renpy.read_source(root, lambda m: None)
+
+    def test_english_original_game(self):
+        """A game written in English with no tl: its lines (slot 2 of the .rpyc, in translate None
+        blocks), menu choices and _() strings; our blocks replace the default ones."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "G"
+            g = root / "game"
+            (root / "renpy").mkdir(parents=True)
+            g.mkdir()
+            plain = [node(Label, name="start", block=[node(Say, who="mc", what="Hello there.")])]
+            choice = node(Menu, items=[("Run away", "True", [node(Say, who=None, what="You run.")]),
+                                       ("Stay", "True", [])])
+            restructured = [node(Label, name="start", block=(
+                tl_block(None, "start_1a2b3c4d", "Hello there.", who="mc") + [choice]))]
+            # the choice's own line is inside the menu: restructured there too
+            choice.items[0] = ("Run away", "True", tl_block(None, "start_5e6f7a8b", "You run."))
+            (g / "archive.rpa").write_bytes(rpa({"script.rpyc": rpyc(plain, slot2=restructured),
+                                                 "screens.rpy": b'textbutton _("Start") action Start()\n'}))
+            cache = TranslationCache("en", Path(d))
+            tr = Translator(Settings(game_name="en", provider="local"), cache, log=lambda m: None)
+            tr._provider = Fake()
+            renpy.run(root, tr, "none", lambda m: None, lambda a, b: None, lambda: False)
+            cache.close()
+            out = (g / "tl" / renpy.LANG / "script.rpy").read_text(encoding="utf-8")
+            self.assertIn('translate muarrib start_1a2b3c4d:\n    mc "ع:Hello there."', out)
+            self.assertIn('translate muarrib start_5e6f7a8b:\n    "ع:You run."', out)
+            self.assertIn('old "Run away"\n    new "ع:Run away"', out)
+            strings = (g / "tl" / renpy.LANG / "screens.rpy").read_text(encoding="utf-8")
+            self.assertIn('old "Start"\n    new "ع:Start"', strings)
+
+            setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
+            code = "\n".join(line[4:] for line in setup.split("init 1500 python:\n", 1)[1].splitlines())
+
+            class Strings:
+                def __init__(self, d):
+                    self.translations = d
+
+            tl = types.SimpleNamespace(
+                default_translates={"start_1a2b3c4d": "EN"},
+                language_translates={("start_1a2b3c4d", "muarrib"): "AR", ("gone_1", "muarrib"): "AR2"},
+                strings={None: Strings({}), "muarrib": Strings({"Start": "ابدأ"})})
+            config = types.SimpleNamespace(font_replacement_map={}, language=None, ftfont_scale={},
+                                           ftfont_vertical_extent_scale={})
+            fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
+            exec(code, {"renpy": fake_renpy, "config": config,
+                        "_preferences": types.SimpleNamespace(language=None)})
+            self.assertEqual(tl.default_translates, {"start_1a2b3c4d": "AR"})  # no new ids added
+            self.assertEqual(tl.strings[None].translations, {"Start": "ابدأ"})
+            self.assertIsNone(config.language)
 
 
 if __name__ == "__main__":
