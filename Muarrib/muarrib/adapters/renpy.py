@@ -357,6 +357,19 @@ def seed_official(cache, glossary_file: Path, src: Source, log=print) -> None:
     return
 
 
+def speaker_notes(src: Source) -> dict[str, str]:
+    """Who says each dialogue line (the character's variable in the script, e.g. "mom"), so the
+    model gets gender and who is addressed right. Narration (no speaker) gets no note."""
+    notes = {}
+    for b in src.blocks:
+        says = [st for st in b.stmts if st._cls.endswith(".Say")]
+        for st, text in zip(says, b.texts):
+            who = str(st.get("who") or "")
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{1,30}", who) and text not in notes:
+                notes[text] = f"spoken by the character '{who}'"
+    return notes
+
+
 def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False,
         font_dir: Path | None = None, glossary_file: Path | None = None, text_scale: float = 1.0) -> None:
     root = Path(root)
@@ -368,7 +381,7 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
             for k, v in src.names.items():
                 tr.s.glossary.setdefault(k, v)
     texts = [t for b in src.blocks for t in b.texts] + list(src.strings.values())
-    result = tr.translate_all(texts, progress, stop, cache_only=cache_only)
+    result = tr.translate_all(texts, progress, stop, cache_only=cache_only, notes=speaker_notes(src))
     if stop():
         log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
         return

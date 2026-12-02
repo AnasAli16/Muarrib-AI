@@ -111,7 +111,7 @@ class FakeProvider:
     def __init__(self, answers):
         self.answers, self.calls = answers, 0
 
-    def translate_batch(self, texts, ctx):
+    def translate_batch(self, texts, ctx, before=None, notes=None):
         self.calls += 1
         return [self.answers.get(t) for t in texts]
 
@@ -132,6 +132,33 @@ class TranslatorFlow(unittest.TestCase):
             self.assertEqual(tr.translate_all(["Hi {name}"], cache_only=True), {"Hi {name}": "مرحبا {name}"})
             self.assertEqual(tr.provider.calls, calls)  # from the cache, no model call
             tr.cache.close()
+
+    def test_context_lines_and_notes(self):
+        """Each batch gets the game lines before it and per-line notes (speaker) as context."""
+        seen = []
+
+        class Spy(FakeProvider):
+            batch_size = 2
+
+            def translate_batch(self, texts, ctx, before=None, notes=None):
+                seen.append((list(texts), before, notes))
+                return [f"ع {t}" for t in texts]
+
+        with tempfile.TemporaryDirectory() as d:
+            tr = self.make(d, {})
+            tr._provider = Spy({})
+            tr.translate_all(["Line one", "Line two {x}", "Line three"], notes={"Line three": "spoken by 'mom'"})
+            tr.cache.close()
+        self.assertEqual(seen[0], (["Line one", "Line two ⟦0⟧"], None, None))
+        self.assertEqual(seen[1], (["Line three"], ["Line one", "Line two ⟦0⟧"], {0: "spoken by 'mom'"}))
+
+    def test_user_message(self):
+        from muarrib.core.translator import user_message
+        self.assertEqual(user_message({"0": "Hi"}), '{"0": "Hi"}')  # no context: bare JSON as before
+        msg = user_message({"0": "Hi"}, ["Before"], {0: "spoken by 'mom'"})
+        self.assertIn("- Before", msg)
+        self.assertIn("- 0: spoken by 'mom'", msg)
+        self.assertTrue(msg.endswith('{"0": "Hi"}'))
 
     def test_tashkeel_none_strips(self):
         with tempfile.TemporaryDirectory() as d:

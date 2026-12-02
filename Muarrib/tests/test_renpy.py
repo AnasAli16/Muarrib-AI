@@ -94,7 +94,7 @@ def make_game(d: Path) -> Path:
 class Fake:
     name, batch_size, parallel = "fake", 50, 1
 
-    def translate_batch(self, texts, ctx):
+    def translate_batch(self, texts, ctx, before=None, notes=None):
         return [f"ع:{t}" for t in texts]
 
 
@@ -107,6 +107,9 @@ class RenpyFiles(unittest.TestCase):
             self.assertIn("tl/arabic/script.rpyc", gf.names())  # loose file
             stmts = load_rpyc(gf.read("tl/english/script.rpyc"))
             self.assertEqual(stmts[0].get("identifier"), "start_1")
+            # who speaks each line goes to the model as a note
+            notes = renpy.speaker_notes(renpy.read_source(root, lambda m: None))
+            self.assertEqual(notes.get('Hello, "friend"!'), "spoken by the character 'ant'")
 
     def test_untrusted_pickle_runs_nothing(self):
         class Evil:
