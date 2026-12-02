@@ -60,6 +60,13 @@ class _DictNode(dict):
             self.__dict__.update(state)
 
 
+class _DefaultDict(dict):
+    """collections.defaultdict without its factory (the factory would be game code)."""
+
+    def __init__(self, *args, **kw):
+        super().__init__()
+
+
 class _SetNode(set):
     _cls = "?"
 
@@ -111,7 +118,7 @@ class _Unpickler(pickle.Unpickler):
         if module in ("builtins", "__builtin__") and name in _SAFE_BUILTINS:
             return getattr(__import__("builtins"), name)
         if module == "collections" and name in ("OrderedDict", "defaultdict"):
-            return dict if name == "OrderedDict" else _stub(module, name)
+            return dict if name == "OrderedDict" else _DefaultDict
         if module == "copy_reg" and name == "_reconstructor" or module == "copyreg" and name == "_reconstructor":
             return _reconstructor
         return _stub(module, name)

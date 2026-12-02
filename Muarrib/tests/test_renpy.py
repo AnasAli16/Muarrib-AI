@@ -117,6 +117,11 @@ class RenpyFiles(unittest.TestCase):
         self.assertNotEqual(stmts[0], None)
         self.assertNotIsInstance(stmts[0], type(None))
 
+    def test_defaultdict_in_script(self):
+        import collections
+        stmts = load_rpyc(zlib.compress(pickle.dumps(({}, [collections.defaultdict(list, {"a": [1]})]))))
+        self.assertEqual(dict(stmts[0]), {"a": [1]})
+
 
 class RenpyText(unittest.TestCase):
     def test_quote(self):
@@ -152,15 +157,39 @@ class RenpyRun(unittest.TestCase):
             self.assertIn('"Anton": "أنطون"', gloss.read_text(encoding="utf-8"))
 
             setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
-            self.assertIn('config.language = "muarrib"', setup)
             self.assertIn('("font/main.ttf", b, i)', setup)
             self.assertTrue((g / renpy.FONT_FILE).is_file())
+            self.assertNotIn("\\ ", out + setup)  # an invalid Python escape where Ren'Py evals strings
+            self.check_setup_runs(setup)
 
             renpy.remove(root, lambda m: None)
             self.assertFalse((g / "tl" / renpy.LANG).exists())
             self.assertFalse((g / renpy.SETUP_FILE).exists())
             self.assertTrue((g / "archive.rpa").exists())
             cache.close()
+
+    def check_setup_runs(self, setup: str):
+        """Run the setup's init 1500 block as Ren'Py would, against a stand-in translator."""
+        code = setup.split("init 1500 python:\n", 1)[1]
+        code = "\n".join(line[4:] for line in code.splitlines())
+
+        class Strings:
+            def __init__(self, d):
+                self.translations = d
+
+        tl = types.SimpleNamespace(
+            language_translates={("a_1", "english"): "EN", ("a_1", "muarrib"): "AR", ("b_2", "english"): "EN2"},
+            strings={"english": Strings({"Начать": "Start", "Выход": "Exit"}),
+                     "muarrib": Strings({"Начать": "ابدأ"})})
+        config = types.SimpleNamespace(font_replacement_map={}, language=None)
+        fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
+        prefs = types.SimpleNamespace(language="muarrib")
+        exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs})
+        self.assertEqual(tl.language_translates["a_1", "english"], "AR")
+        self.assertEqual(tl.language_translates["b_2", "english"], "EN2")  # untranslated stays English
+        self.assertEqual(tl.strings["english"].translations, {"Начать": "ابدأ", "Выход": "Exit"})
+        self.assertEqual(config.language, "english")  # left over from the old forced language
+        self.assertEqual(config.font_replacement_map["font/main.ttf", True, False][0], renpy.FONT_FILE)
 
     def test_english_original_is_refused_clearly(self):
         with tempfile.TemporaryDirectory() as d:

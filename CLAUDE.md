@@ -47,7 +47,7 @@
 | RPG Maker MV/MZ | `rpgmaker.py` | `full` | ترجمة `data/*.json` مع نسخة احتياطية |
 | Unity Mono/IL2CPP | `unity.py`, `unity_setup.py`, `unity_fonts.py` | `rtl` | BepInEx 5 + XUnity (تنزيل تلقائي) + إضافتنا MuarribTMP، وخادم ترجمة حي |
 | Cuphead (Unity خاص) | `cuphead.py` | `rtl` | ترجمة مسبقة داخل `LocalizationAsset` في `resources.assets` + `_Muarrib.txt`، بلا خادم |
-| Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` + `game/muarrib_arabic.rpy` (`config.language`، `config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
+| Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` تحل محل لغة المصدر (english) عند التشغيل + `game/muarrib_arabic.rpy` (`config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
 
 ## Ren'Py: ما تعلمناه
 - `.rpa` و`.rpyc` مخللات pickle: تُقرأ في `renpy_files.py` بفئات بديلة خاملة فقط (لا تشغّل كود اللعبة أبداً).
@@ -55,8 +55,9 @@
   غير إنجليزية. لعبة نصها الأصلي إنجليزي بلا مجلد `tl` **لم تُدعم بعد** (تحتاج حساب المعرّفات كما يفعل Ren'Py).
 - الترجمة العربية الرسمية إن وُجدت: سطورها الصالحة تدخل الذاكرة، وأسماء الشخصيات تدخل القاموس. كثيراً ما تضع علامات
   الترقيم في أول السطر (لعبة بلا RTL): `unflip_punctuation` يعيدها، لأننا نشغّل `config.rtl`.
-- Ren'Py يرفض تكرار المعرّف أو `old` في نفس اللغة: لذلك لغة مستقلة `muarrib` بدل الكتابة فوق `arabic` الموجودة.
-- بعد إزالة التعريب قد تبقى اللعبة على لغة `muarrib` المحفوظة: يختار اللاعب لغته من إعدادات اللعبة.
+- Ren'Py يرفض تكرار المعرّف أو `old` في نفس اللغة، لذلك نكتب لغة مستقلة `muarrib`، ثم في `init 1500` تأخذ مكان لغة المصدر في جدول `translator.language_translates`. **لا تفرض `config.language`**: ألعاب كثيرة لها قائمة لغات خاصة (Tiny Bunny) وكود يعتمد على اسم اللغة، فلغة جديدة تُتجاوز أو تكسر ذلك الكود. اللاعب يختار English من قائمة اللعبة فيرى العربية.
+- لا تهرّب المسافات بـ ` ` في النصوص: Ren'Py يقيّم بعض النصوص كـ Python فتظهر تحذيرات وشرطات.
+- إزالة التعريب تعيد English إنجليزية كما كانت.
 
 ## Unity: ما تعلمناه (مهم لأي لعبة Unity قادمة)
 - **إضافة MuarribTMP** (`mods_src/MuarribTMP/Plugin.cs`، تُبنى بـ `dotnet build -c Release -o out` وتُنسخ إلى

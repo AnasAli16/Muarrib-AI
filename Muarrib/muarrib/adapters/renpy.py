@@ -4,10 +4,17 @@ Ren'Py translates by identifier: every dialogue block of the game has an id, and
 gives each id its own text (`translate <lang> <id>:`), plus `translate <lang> strings:` for menus
 and interface text (old -> new). Muarrib reads the game's compiled scripts (inside the .rpa
 archives) without running them, writes `game/tl/muarrib/*.rpy` as loose files (Ren'Py loads them
-next to the archives and compiles them at start), and `game/muarrib_arabic.rpy`, which makes this
-language the one the game starts in, turns on right-to-left layout and gives every game font
-Changa's Arabic letters. Ren'Py 8 shapes Arabic itself (HarfBuzz), so the text stays as written
-(mode "none").
+next to the archives and compiles them at start), and `game/muarrib_arabic.rpy`, which turns on
+right-to-left layout and gives every game font Changa's Arabic letters. Ren'Py 8 shapes Arabic
+itself (HarfBuzz), so the text stays as written (mode "none").
+
+Which language shows the Arabic: many games have their own language menu (Tiny Bunny asks on the
+first start) and code that checks the language's name (fonts, pictures, dictionaries per
+language). A language name the game doesn't know is overridden by that menu and breaks that code.
+So once the scripts are loaded, our translation takes the place of the language it was made from
+(English): the player picks "English" in the game's own menu and reads Arabic, and the game's
+English-only code keeps working. Ren'Py chains both versions of a line to the same next statement,
+so swapping them in its table is safe.
 
 Where the dialogue comes from:
 - a game written in English: its own script;
@@ -190,9 +197,8 @@ def read_source(root: Path, log=print) -> Source:
 # ---------------------------------------------------------------------------------------- writing
 def quote(s: str) -> str:
     """A Ren'Py string literal (the parser collapses runs of spaces and reads \\n as a new line)."""
-    s = s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    s = re.sub(r"  +", lambda m: "\\ " * len(m.group(0)), s)  # keep intended double spaces
-    return f'"{s}"'
+    # ("\ " for a kept space would be an invalid escape where Ren'Py reads strings as Python)
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
 def _say_code(st: Node, text: str) -> str:
@@ -258,26 +264,41 @@ def write_language(gdir: Path, src: Source, tr: dict[str, str], log=print) -> tu
     return done, sdone
 
 
-def write_setup(gdir: Path, gf_names: list[str], font: Path, log=print) -> None:
-    """Start in our language, lay text out right to left, and show every game font as Changa."""
+def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str, log=print) -> None:
+    """Our translation takes the place of `base` (the language it was made from), text is laid
+    out right to left, and every game font shows as Changa."""
     shutil.copy2(font, gdir / FONT_FILE)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
-    maps = "\n".join(f"        ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False)," for f in fonts if f != FONT_FILE)
-    (gdir / SETUP_FILE).write_text(f'''# Muarrib: makes the Arabic translation (game/tl/{LANG}) the game's language.
-# Delete this file and game/tl/{LANG} to go back to the original.
+    maps = "\n".join(f"                ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False),"
+                     for f in fonts if f != FONT_FILE)
+    (gdir / SETUP_FILE).write_text(f'''# Muarrib: the Arabic translation in game/tl/{LANG} shows when the game's language is "{base}".
+# Delete this file, {FONT_FILE} and game/tl/{LANG} to go back to the original.
 
 init -1 python:
-    config.language = "{LANG}"
     config.rtl = True
 
 init 1500 python:
+    def _muarrib_take_over(base={quote(base)}, ours={quote(LANG)}):
+        tl = renpy.game.script.translator
+        for (ident, lang), node in list(tl.language_translates.items()):
+            if lang == ours:
+                tl.language_translates[ident, base] = node
+        tl.strings[base].translations.update(tl.strings[ours].translations)
+
+    _muarrib_take_over()
+
+    # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
+    if _preferences.language == {quote(LANG)}:
+        config.language = {quote(base)}
+
     for b in (False, True):
         for i in (False, True):
             config.font_replacement_map.update({{
 {maps}
             }})
 ''', encoding="utf-8")
-    log(f"الخط: {font.name} لكل خطوط اللعبة ({len(fonts)})، واتجاه النص من اليمين لليسار")
+    log(f"العربية تحل محل «{base}»: اختر {base} من قائمة لغات اللعبة. الخط {font.name} لكل خطوط اللعبة "
+        f"({len(fonts)})، واتجاه النص من اليمين لليسار")
 
 
 # ---------------------------------------------------------------------------------------- run
@@ -325,8 +346,9 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
         log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
         return
     write_language(gdir, src, result, log)
-    write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), log)
-    log("شغّل اللعبة: ستبدأ بالعربية. أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
+    write_setup(gdir, GameFiles(gdir).names(), _font(font_dir), src.base, log)
+    log(f"شغّل اللعبة واختر «{src.base}» من قائمة لغاتها: سيظهر النص بالعربية. "
+        "أول تشغيل أبطأ قليلاً لأن Ren'Py يجهّز ملفات الترجمة.")
 
 
 def added_paths(root: Path) -> list[Path]:
