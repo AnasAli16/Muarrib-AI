@@ -270,7 +270,8 @@ class Service:
         c = self.cfg
         return Settings(game_name=self._game_name(), provider="local",
                         dialect=c.get("dialect", "msa"), source_lang=c.get("source_lang", "en"),
-                        glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"))
+                        glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
+                        context=bool(c.get("translate_context", False)))
 
     def game_glossary(self) -> dict:
         f = self._work() / "glossary.json"
@@ -790,7 +791,8 @@ class Service:
 
         def job():
             kept = self._kept()  # lines the user keeps in the original language: not for the model
-            rows = [(s, a) for s, a in TranslationCache(self._game_name()).all() if not (s in kept and a == s)]
+            every = TranslationCache(self._game_name()).ordered()  # in the game's order where known
+            rows = [(s, a) for s, a in every if not (s in kept and a == s)]
             if mode == "auto":
                 todo = review.auto_review(rows, gloss)
             elif mode == "notes":
@@ -801,6 +803,7 @@ class Service:
             if not todo:
                 self.log("لا توجد أسطر تحتاج مراجعة ✓")
                 return {"proposals": []}
+            review.add_context(todo, every)
             self.log(f"مراجعة {len(todo)} سطراً بالنموذج…")
             os.environ.setdefault("MUARRIB_LOCAL_URL", self.cfg.get("local_url") or "http://localhost:1234/v1")
             self._lm_prepare("review")

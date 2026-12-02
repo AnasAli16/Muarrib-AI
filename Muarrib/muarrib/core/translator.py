@@ -385,6 +385,7 @@ class Settings:
     source_lang: str = "en"
     glossary: dict[str, str] = field(default_factory=dict)
     tashkeel: str = "keep"  # "keep" as the model writes it, "none" stripped, "full" fully vowelled
+    context: bool = True    # send earlier lines and speaker notes with each batch (slower, more accurate)
 
 
 TASHKEEL = {"keep": "كما يكتبه النموذج", "none": "بدون تشكيل", "full": "تشكيل كامل"}
@@ -428,6 +429,8 @@ class Translator:
         """Translate unique texts. Returns {source: arabic} for everything that succeeded.
         cache_only=True uses saved translations and the glossary only (rebuild without the model)."""
         unique = list(dict.fromkeys(t for t in texts if should_translate(t)))
+        if len(unique) >= 50:  # a whole game's text (not a live server's single line): keep its order
+            self.cache.set_order(unique)
         result = self.cache.get_many(unique)
         # Glossary entries that match a whole line win over the cache and the provider
         gloss = {k.strip().lower(): v for k, v in self.s.glossary.items()}
@@ -441,8 +444,9 @@ class Translator:
         starts = range(0, len(todo), bs)
         batches = [todo[i:i + bs] for i in starts]
         # the lines just before each batch (in game order), shown to the model as context
-        befores = {i // bs: [protect(t)[0] for t in todo[max(0, i - CONTEXT_LINES):i]] for i in starts}
-        notes = notes or {}
+        befores = ({i // bs: [protect(t)[0] for t in todo[max(0, i - CONTEXT_LINES):i]] for i in starts}
+                   if self.s.context else {})
+        notes = (notes or {}) if self.s.context else {}
 
         def work(job: tuple[int, list[str]]) -> tuple[list[str], dict[str, str], int]:
             n, batch = job

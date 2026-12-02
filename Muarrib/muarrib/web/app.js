@@ -197,9 +197,10 @@ function setGame(g) {
 
 // ------------------------------------------------------------------ arabize page
 async function quickSave() {
-  await call("save_settings", { dialect: $("#qDialect").value, tashkeel: $("#qTashkeel").value, provider: $("#qProvider").value });
+  await call("save_settings", { dialect: $("#qDialect").value, tashkeel: $("#qTashkeel").value, provider: $("#qProvider").value,
+    translate_context: $("#qContext").checked });
 }
-["#qDialect", "#qTashkeel", "#qProvider"].forEach(s => ($(s).onchange = quickSave));
+["#qDialect", "#qTashkeel", "#qProvider", "#qContext"].forEach(s => ($(s).onchange = quickSave));
 $("#btnArabize").onclick = () => call("arabize", false, $("#optExport").checked);
 $("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
 // Arabic text size per game: saved at once, written to the game by «apply saved translations»
@@ -800,6 +801,7 @@ function loadSettingsForm() {
   fill($("#qProvider"), S.providers, s.provider || "local");
   fill($("#qDialect"), S.dialects, s.dialect || "msa");
   fill($("#qTashkeel"), S.tashkeel, s.tashkeel || "keep");
+  $("#qContext").checked = !!s.translate_context;
   $("#sSource").value = s.source_lang || "en";
   $("#sLocalUrl").value = s.local_url || "http://localhost:1234/v1";
   $("#sGlossary").value = s.glossary_text || "";

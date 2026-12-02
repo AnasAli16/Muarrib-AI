@@ -188,6 +188,38 @@ class ReviewSizeTags(unittest.TestCase):
         self.assertNotIn("unreal", service.SIZE_TAG)
 
 
+class ReviewContext(unittest.TestCase):
+    def test_reviewer_gets_lines_before_in_game_order(self):
+        from muarrib.core.review import Item, add_context
+        with tempfile.TemporaryDirectory() as d:
+            c = TranslationCache("G", Path(d))
+            c.put_many({"Zed arrives.": "يصل زيد.", "Alice waves.": "تلوّح أليس.", "Bob leaves.": "يغادر بوب."})
+            c.set_order(["Zed arrives.", "Alice waves.", "Bob leaves."])
+            rows = c.ordered()
+            self.assertEqual([s for s, _ in rows], ["Zed arrives.", "Alice waves.", "Bob leaves."])
+            it = Item("Bob leaves.", "يغادر بوب.")
+            add_context([it], rows)
+            self.assertEqual(it.before, ["Zed arrives. => يصل زيد.", "Alice waves. => تلوّح أليس."])
+            c.close()
+
+    def test_context_setting_off(self):
+        seen = []
+
+        class Spy(FakeProvider):
+            batch_size = 1
+
+            def translate_batch(self, texts, ctx, before=None, notes=None):
+                seen.append((before, notes))
+                return [f"ع {t}" for t in texts]
+
+        with tempfile.TemporaryDirectory() as d:
+            tr = Translator(Settings(game_name="T", context=False), TranslationCache("T", Path(d)), log=lambda m: None)
+            tr._provider = Spy({})
+            tr.translate_all(["One line", "Two line"], notes={"Two line": "spoken by 'mom'"})
+            tr.cache.close()
+        self.assertEqual(seen, [(None, None), (None, None)])
+
+
 class ReviewKeepOriginal(unittest.TestCase):
     """Reviewer: selected lines go back to the original text, and aren't flagged or re-sent."""
 

@@ -57,6 +57,28 @@ class TranslationCache:
         with self._lock:
             return list(self._db.execute("SELECT original_text, translated_text FROM translations"))
 
+    # The game's order of its lines, in a table of its own (the translations table keeps FLTAH's
+    # schema). Used to show the reviewer the lines that come before a line.
+    def set_order(self, texts: list[str]) -> None:
+        with self._lock:
+            self._db.execute("CREATE TABLE IF NOT EXISTS line_order (original_text TEXT PRIMARY KEY, seq INTEGER)"
+                             " WITHOUT ROWID")
+            self._db.execute("DELETE FROM line_order")
+            self._db.executemany("INSERT OR REPLACE INTO line_order VALUES (?, ?)",
+                                 [(t, i) for i, t in enumerate(texts)])
+            self._db.commit()
+
+    def ordered(self) -> list[tuple[str, str]]:
+        """Every translation in the game's order where it is known (the rest after, by text)."""
+        with self._lock:
+            has = self._db.execute("SELECT 1 FROM sqlite_master WHERE name='line_order'").fetchone()
+            if not has:
+                return list(self._db.execute("SELECT original_text, translated_text FROM translations"))
+            return list(self._db.execute(
+                "SELECT t.original_text, t.translated_text FROM translations t "
+                "LEFT JOIN line_order o ON o.original_text = t.original_text "
+                "ORDER BY o.seq IS NULL, o.seq, t.original_text"))
+
     def delete(self, text: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM translations WHERE original_text=?", (text,))

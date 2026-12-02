@@ -138,11 +138,19 @@ def _read_default(gf: GameFiles):
     blocks: dict[str, Block] = {}
     strings: dict[str, str] = {}
     files: dict[str, str] = {}
+    label_file: dict[str, str] = {}   # label -> script it is in
+    goes: dict[str, list[str]] = {}   # script -> labels it jumps to or calls, in order
     for n in _rpyc_names(gf, ""):
         if n.startswith(("tl/", "renpy/")) or n.startswith("muarrib"):
             continue
         rel = n[:-1]
         for s in walk(load_rpyc(gf.read(n))):
+            if s._cls.endswith(".Label") and isinstance(s.get("name"), str):
+                label_file.setdefault(s.get("name"), rel)
+            elif s._cls.endswith((".Jump", ".Call")) and not s.get("expression"):
+                target = s.get("target") if s._cls.endswith(".Jump") else s.get("label")
+                if isinstance(target, str):
+                    goes.setdefault(rel, []).append(target)
             if s._cls.endswith(".Translate") and s.get("language") is None:
                 b = Block(rel, s.get("identifier"))
                 for st in s.get("block") or []:
@@ -171,7 +179,24 @@ def _read_default(gf: GameFiles):
             if isinstance(val, str) and val.strip():
                 strings.setdefault(val, val)
                 files.setdefault(val, n)
-    return blocks, strings, files
+    return dict(play_order(blocks, label_file, goes)), strings, files
+
+
+def play_order(blocks: dict[str, Block], label_file: dict[str, str], goes: dict[str, list[str]]):
+    """The dialogue in about the order a player meets it: the script with `label start` first,
+    then the scripts its jumps and calls lead to (breadth first), then the rest. A stopped or
+    partial translation then covers the game's beginning, not whatever sorts first by name."""
+    order: list[str] = []
+    queue = [label_file["start"]] if "start" in label_file else []
+    while queue:
+        f = queue.pop(0)
+        if f in order:
+            continue
+        order.append(f)
+        queue += [label_file[t] for t in goes.get(f, []) if t in label_file and label_file[t] not in order]
+    rank = {f: i for i, f in enumerate(order)}
+    pos = {ident: i for i, ident in enumerate(blocks)}
+    return sorted(blocks.items(), key=lambda kv: (rank.get(kv[1].file, len(rank)), pos[kv[0]]))
 
 
 def _official_arabic(gf: GameFiles) -> str | None:
@@ -439,6 +464,18 @@ def seed_official(cache, glossary_file: Path, src: Source, log=print) -> None:
     return
 
 
+def ordered_texts(src: Source) -> list[str]:
+    """Everything to translate, script by script in the blocks' order (play order where it is
+    known): each script's dialogue, then its menu choices and interface strings."""
+    rank: dict[str, int] = {}
+    for b in src.blocks:
+        rank.setdefault(b.file, len(rank))
+    items = [(rank[b.file], 0, t) for b in src.blocks for t in b.texts]
+    items += [(rank.get(src.strings_file.get(old, ""), len(rank)), 1, t) for old, t in src.strings.items()]
+    items.sort(key=lambda x: (x[0], x[1]))  # stable: the order inside each script is kept
+    return [t for _, _, t in items]
+
+
 def speaker_notes(src: Source) -> dict[str, str]:
     """Who says each dialogue line (the character's variable in the script, e.g. "mom"), so the
     model gets gender and who is addressed right. Narration (no speaker) gets no note."""
@@ -463,7 +500,7 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
         if src.names:  # the glossary the translator already holds was read before the names were added
             for k, v in src.names.items():
                 tr.s.glossary.setdefault(k, v)
-    texts = [t for b in src.blocks for t in b.texts] + list(src.strings.values())
+    texts = ordered_texts(src)
     result = tr.translate_all(texts, progress, stop, cache_only=cache_only, notes=speaker_notes(src))
     if stop():
         log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
