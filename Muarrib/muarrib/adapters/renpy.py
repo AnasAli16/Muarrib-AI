@@ -354,17 +354,17 @@ def write_language(gdir: Path, src: Source, tr: dict[str, str], log=print) -> tu
 
 
 def install_font(src: Path, dst: Path) -> None:
-    """Copy the Arabic font into the game, with Changa's final yeh fixed: its two dots are stacked
-    and read as one (ب) at game sizes; fontmerge._fix_final_yeh puts them side by side."""
+    """Copy the Arabic font into the game, ready for every Ren'Py version:
+    - every Arabic presentation form mapped: Ren'Py before 8.1 has no HarfBuzz and shapes Arabic
+      itself into presentation forms (U+FExx), which modern fonts like Changa leave empty, so
+      ا د ذ ر ز و and some final letters vanished (Scarlet Hollow, 8.0.3). Newer Ren'Py shapes
+      with the font's own features and never uses these code points;
+    - Changa's final yeh fixed: its two dots are stacked and read as one (ب) at game sizes."""
     try:
-        from fontTools.ttLib import TTFont
-        from ..core.fontmerge import _fix_final_yeh
-        f = TTFont(str(src))
+        from ..core.fontmerge import add_presentation_forms
+        add_presentation_forms(src, dst)  # also fixes the final yeh
     except Exception:  # noqa: BLE001 - not a font fontTools reads (or no fontTools): copy as is
         shutil.copy2(src, dst)
-        return
-    _fix_final_yeh(f)
-    f.save(str(dst))
 
 
 def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, log=print,

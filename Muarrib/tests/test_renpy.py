@@ -227,6 +227,11 @@ class RenpyRun(unittest.TestCase):
             self.assertEqual(len(dots), 2)                  # two dots, not one stacked pair
             self.assertEqual(dots[0].y, dots[1].y)          # on one line
             self.assertGreater(abs(dots[0].x - dots[1].x), 100)
+            # Ren'Py 8.0 shapes into presentation forms itself: isolated alef, dal, reh, waw and
+            # lam-alef must be in the font (they were empty in Changa, so the letters vanished)
+            cmap = f.getBestCmap()
+            for u in (0xFE8D, 0xFEA9, 0xFEAD, 0xFEED, 0xFEE9, 0xFEFB, 0xFEF2):
+                self.assertIn(u, cmap, hex(u))
 
     def test_service_font_size_setting(self):
         import muarrib.service as service
