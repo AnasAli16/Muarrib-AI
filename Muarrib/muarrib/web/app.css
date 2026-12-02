@@ -54,6 +54,7 @@ h2 { margin: 18px 0 10px; font-size: 16px; }
 .row.between { justify-content: space-between; }
 .grow { flex: 1; }
 .size-row { margin-bottom: 8px; }
+.font-sample { margin: 12px 0 6px; padding: 12px 14px; font-size: 24px; line-height: 1.6; background: var(--panel2); border-radius: 8px; }
 .size-row input[type=range] { flex: 1; padding: 0; accent-color: var(--accent); background: transparent; border: 0; }
 .size-val { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

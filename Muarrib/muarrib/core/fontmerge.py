@@ -24,10 +24,23 @@ def arabic_coverage(font: TTFont) -> int:
 
 def has_arabic(path: Path) -> bool:
     try:
-        with TTFont(path, fontNumber=0, lazy=True) as f:  # closes the file (Windows keeps it locked otherwise)
+        with TTFont(io.BytesIO(Path(path).read_bytes()), fontNumber=0, lazy=True) as f:  # no file left locked
             return arabic_coverage(f) > 50
     except Exception:
         return False
+
+
+def arabic_fonts(src: Path | None) -> list[Path]:
+    """The Arabic fonts to choose from: one font file (the one picked for this game), or every
+    .ttf/.otf with Arabic letters in a folder."""
+    if not src:
+        return []
+    src = Path(src)
+    if src.is_file():
+        return [src] if has_arabic(src) else []
+    if not src.is_dir():
+        return []
+    return [p for p in sorted(src.glob("*.ttf")) + sorted(src.glob("*.otf")) if has_arabic(p)]
 
 
 def _subset_arabic(font: TTFont) -> TTFont:

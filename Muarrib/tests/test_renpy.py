@@ -248,6 +248,45 @@ class RenpyRun(unittest.TestCase):
             finally:
                 service.SETTINGS_FILE = old
 
+    def test_game_font_choice(self):
+        """Each game can have its own Arabic font, picked from the fonts folder."""
+        import shutil
+        from unittest import mock
+        import muarrib.service as service
+        from muarrib.core.fontmerge import arabic_fonts
+        black = renpy.FONTS / "Changa_Black.ttf"
+        if not black.is_file():
+            self.skipTest("Changa_Black.ttf غير موجود")
+        with tempfile.TemporaryDirectory() as d:
+            fonts = Path(d) / "fonts"
+            fonts.mkdir()
+            shutil.copy2(renpy.FONTS / "Changa_Bold.ttf", fonts)
+            (fonts / "latin.ttf").write_bytes(b"not a font")
+            other = Path(d) / "Changa_Black.ttf"
+            shutil.copy2(black, other)
+            with mock.patch.object(service, "FONTS_DIR", fonts), \
+                    mock.patch.object(service, "SETTINGS_FILE", Path(d) / "settings.json"):
+                s = service.Service()
+                s.cfg = {}
+                s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "Game")
+                self.assertEqual([f["file"] for f in s.font_list()["fonts"]], ["Changa_Bold.ttf"])
+                self.assertFalse(s.add_font(str(fonts / "latin.ttf"))["ok"])        # no Arabic letters
+                self.assertEqual(s.add_font(str(other))["file"], "Changa_Black.ttf")  # copied in
+                self.assertFalse(s.set_game_font("missing.ttf")["ok"])
+                s.set_game_font("Changa_Black.ttf")
+                self.assertEqual(s._game_font(), fonts / "Changa_Black.ttf")
+                self.assertTrue(s.font_preview("Changa_Black.ttf")["url"].startswith("data:font/ttf;base64,"))
+                s.set_game_font("")
+                self.assertIsNone(s._game_font())                                    # back to Changa Bold
+            self.assertEqual(arabic_fonts(other), [other])                           # one chosen file
+            # Ren'Py: the chosen font goes in, with a line extent for its own line height
+            g = Path(d) / "g"
+            g.mkdir()
+            renpy.write_setup(g, [], renpy._font(other), None, lambda m: None)
+            setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
+            em = renpy.line_em(other)
+            self.assertIn(f"= {round(renpy.LINE_TARGET / (renpy.FONT_SCALE * em), 3)}", setup)
+
     def test_english_original_without_ids_is_refused_clearly(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / "G"

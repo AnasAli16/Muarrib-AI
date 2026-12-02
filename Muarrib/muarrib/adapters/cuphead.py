@@ -136,7 +136,7 @@ def write_localization(game_dir: Path, translations: dict[str, str], mode: str, 
 
 
 def run(game_dir: Path, translator: Translator, mode: str = "rtl", log=print, progress=None,
-        should_stop=None, cache_only: bool = False) -> int:
+        should_stop=None, cache_only: bool = False, font: Path | None = None) -> int:
     texts = collect(game_dir) + EXTRA_TEXTS
     log(f"عدد نصوص Cuphead: {len(texts)}")
     translations = translator.translate_all(texts, progress, should_stop, cache_only)
@@ -151,5 +151,5 @@ def run(game_dir: Path, translator: Translator, mode: str = "rtl", log=print, pr
     write_localization(game_dir, translations, mode, log)
     n = unity.write_translations(game_dir, translations, mode, log)
     unity.install_tmp_plugin(game_dir, log)
-    unity_fonts.patch(game_dir, log=log)
+    unity_fonts.patch(game_dir, unity_fonts.arabic_ttf(font) if font else None, log=log)
     return n

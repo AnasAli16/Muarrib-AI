@@ -67,6 +67,15 @@
           <button class="ghost small" id="btnSaveGloss">حفظ القاموس</button>
         </div>
       </div>
+      <div class="card hidden" id="gFontCard">
+        <h2>خط اللعبة</h2>
+        <div class="row gap wrap">
+          <select id="gFont" class="grow"></select>
+          <button class="ghost small" id="btnFontAdd" title="أضف ملف خط (ttf أو otf) فيه حروف عربية">+ إضافة خط…</button>
+        </div>
+        <div class="font-sample" id="gFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. ٠١٢٣٤٥٦٧٨٩</div>
+        <p class="muted small">لكل لعبة خطها. يُطبَّق في التعريب القادم أو بزر «تطبيق الترجمات المحفوظة». نصوص TextMeshPro في ألعاب Unity تبقى بخط Changa.</p>
+      </div>
       <div class="card hidden" id="gSizeCard">
         <h2>حجم النص العربي في اللعبة</h2>
         <div class="row gap size-row">

@@ -32,6 +32,7 @@ Where the dialogue comes from:
 """
 from __future__ import annotations
 
+import io
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -47,6 +48,7 @@ FONT_FILE = "muarrib_changa.ttf"
 # line extent at 0.7 give 1.84 * 0.85 * 0.7 = 1.1 em.
 FONT_SCALE = 0.85
 LINE_SCALE = 0.7
+LINE_TARGET = 1.1  # em: a usual game font's line height; other fonts get their own line extent
 FONTS = Path(__file__).resolve().parents[2] / "fonts"
 _NON_LATIN = re.compile(r"[\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
 _ARABIC = re.compile(r"[\u0600-\u06FF]")
@@ -346,6 +348,9 @@ def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, l
     out right to left, and every game font shows as Changa. text_scale: the user's text size for
     this game (1.0 = Muarrib's default); lines grow with the letters."""
     scale = round(FONT_SCALE * text_scale, 3)
+    em = line_em(font)
+    # the line extent that makes this font's lines ~1.1 em, as Changa's are with LINE_SCALE
+    line_scale = round(LINE_TARGET / (FONT_SCALE * em), 3) if em else LINE_SCALE
     base_py = "None" if base is None else quote(base)
     install_font(font, gdir / FONT_FILE)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
@@ -371,10 +376,10 @@ init 1500 python:
 
     _muarrib_take_over()
 
-    # Changa's lines are 1.84 em tall (games' fonts ~1.1): smaller letters, normal line height.
+    # {font.stem}'s lines are {em} em tall (games' fonts ~1.1): smaller letters, normal line height.
     # Text size chosen in Muarrib: {round(text_scale * 100)}%
     config.ftfont_scale[{quote(FONT_FILE)}] = {scale}
-    config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {LINE_SCALE}
+    config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {line_scale}
 
     # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
     if _preferences.language == {quote(LANG)}:
@@ -393,10 +398,24 @@ init 1500 python:
 
 # ---------------------------------------------------------------------------------------- run
 def _font(font_dir: Path | None) -> Path:
+    """The font chosen for this game (a file), else Changa Bold from the fonts folder."""
+    if font_dir and Path(font_dir).is_file():
+        return Path(font_dir)
     for d in (font_dir, FONTS):
         if d and (Path(d) / "Changa_Bold.ttf").is_file():
             return Path(d) / "Changa_Bold.ttf"
     raise RuntimeError("لم أجد خط Changa_Bold.ttf في مجلد الخطوط")
+
+
+def line_em(font: Path) -> float | None:
+    """A font's line height in em (ascender + descender, as FreeType lays out lines)."""
+    try:
+        from fontTools.ttLib import TTFont
+        with TTFont(io.BytesIO(Path(font).read_bytes()), lazy=True) as f:  # no file left open on errors
+            h = f["hhea"]
+            return round((h.ascent - h.descent) / f["head"].unitsPerEm, 3)
+    except Exception:  # noqa: BLE001 - not a font fontTools reads: use Changa's numbers
+        return None
 
 
 def seed_official(cache, glossary_file: Path, src: Source, log=print) -> None:

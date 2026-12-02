@@ -205,8 +205,7 @@ def fix_fonts(paks_dir: Path, aes_key: str | None, work_dir: Path, stage_dir: Pa
 
         # The Arabic glyph source: a font the user put in Muarrib/fonts (matched by weight), else the
         # game's own Noto font, else Windows' Segoe UI (has Arabic)
-        local = [p for p in sorted(user_fonts.glob("*.ttf")) + sorted(user_fonts.glob("*.otf"))
-                 if fontmerge.has_arabic(p)] if user_fonts.is_dir() else []
+        local = fontmerge.arabic_fonts(user_fonts)
         if local:
             fallback = None
         elif arabic_src:

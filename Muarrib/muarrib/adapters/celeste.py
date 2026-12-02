@@ -258,8 +258,7 @@ def run(game_dir: Path, translator: Translator, mode: str = "full_rtl", log=prin
     # Font: every character the Arabic text needs, shaped, plus ASCII
     from .unreal import pick_by_weight
     src_dir = Path(font_dir) if font_dir else DEFAULT_FONTS
-    fonts = [p for p in sorted(src_dir.glob("*.ttf")) + sorted(src_dir.glob("*.otf"))
-             if fontmerge.has_arabic(p)] if src_dir.is_dir() else []
+    fonts = fontmerge.arabic_fonts(src_dir)
     if not fonts:
         raise RuntimeError("لا يوجد خط عربي في مجلد الخطوط")
     ttf_src = pick_by_weight(FONT_WEIGHT, fonts)

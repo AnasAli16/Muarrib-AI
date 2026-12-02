@@ -186,6 +186,8 @@ function setGame(g) {
   $("#btnServer").classList.toggle("hidden", !(g.is_unity && !g.unity_pretranslate));
   $("#btnArabize").disabled = busy || !g.supported;
   $("#gSizeCard").classList.toggle("hidden", !g.font_size_supported);
+  $("#gFontCard").classList.toggle("hidden", !g.font_engines);
+  if (g.font_engines) loadFonts();
   showSize(g.font_size || 100, false);
   const sg = $("#sideGame");
   sg.classList.add("show");
@@ -545,6 +547,45 @@ document.addEventListener("selectionchange", () => {
   bar.style.top = Math.max(8, rect.top - bar.offsetHeight - 8) + "px";
   bar.style.left = Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, rect.left + rect.width / 2 - bar.offsetWidth / 2)) + "px";
 });
+
+// Per-game Arabic font: a list of the fonts folder's Arabic fonts, with a sample in the chosen one
+const fontFaces = {};
+async function loadFonts(selected) {
+  const r = await call("font_list");
+  if (!r) return;
+  const sel = $("#gFont");
+  sel.innerHTML = `<option value="">الافتراضي (Changa Bold)</option>`
+    + r.fonts.filter(f => f.file !== r.default).map(f => `<option value="${esc(f.file)}">${esc(f.name)}</option>`).join("");
+  sel.value = selected !== undefined ? selected : r.current;
+  showFontSample(sel.value || r.default);
+}
+async function showFontSample(file) {
+  const box = $("#gFontSample");
+  if (!fontFaces[file]) {
+    const r = await call("font_preview", file);
+    if (!r || !r.ok) return;
+    const face = new FontFace("muarrib-sample-" + Object.keys(fontFaces).length, `url(${r.url})`);
+    try { await face.load(); } catch (e) { return toast("تعذر عرض هذا الخط", true); }
+    document.fonts.add(face);
+    fontFaces[file] = face.family;
+  }
+  box.style.fontFamily = `"${fontFaces[file]}"`;
+}
+$("#gFont").onchange = async () => {
+  const v = $("#gFont").value;
+  const r = await call("set_game_font", v);
+  if (r && r.ok) { toast("حُفظ خط هذه اللعبة. اضغط «تطبيق الترجمات المحفوظة» ليظهر فيها"); showFontSample(v || "Changa_Bold.ttf"); }
+};
+$("#btnFontAdd").onclick = async () => {
+  const p = await call("pick_file", "ملفات الخطوط (*.ttf;*.otf)");
+  if (!p) return;
+  const r = await call("add_font", p);
+  if (r && r.ok) {
+    await call("set_game_font", r.file);
+    loadFonts(r.file);
+    toast("أُضيف الخط واختير لهذه اللعبة");
+  }
+};
 
 // Review's internet search: off / the model decides / every flagged line / only from the 🔎 button
 function fillReviewWeb() {

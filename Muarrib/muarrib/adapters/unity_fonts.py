@@ -56,11 +56,14 @@ def _bundles(data: Path) -> list[Path]:
 APP_DIR = Path(__file__).resolve().parents[2]
 
 
-def arabic_ttf() -> Path:
-    """Changa Bold with every Arabic presentation form mapped (text arrives pre-shaped)."""
-    out = APP_DIR / "work" / "_fonts" / "changa_bold_forms.ttf"
-    if not out.is_file():
-        fontmerge.add_presentation_forms(APP_DIR / "fonts" / "Changa_Bold.ttf", out)
+def arabic_ttf(src: Path | None = None) -> Path:
+    """The game's Arabic font (Changa Bold unless one was chosen for this game) with every Arabic
+    presentation form mapped (text arrives pre-shaped)."""
+    src = Path(src) if src else APP_DIR / "fonts" / "Changa_Bold.ttf"
+    out = APP_DIR / "work" / "_fonts" / ("changa_bold_forms.ttf" if src.name == "Changa_Bold.ttf"
+                                         else f"{src.stem}_forms.ttf")
+    if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
+        fontmerge.add_presentation_forms(src, out)
     return out
 
 

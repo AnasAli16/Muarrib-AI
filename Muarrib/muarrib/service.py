@@ -45,6 +45,9 @@ SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_
 # Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
 FONT_SIZE_ENGINES = {"renpy"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
+# Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts; TextMeshPro keeps
+# Muarrib's prebuilt Changa atlas). Unreal merges the chosen font into the game's fonts.
+FONT_ENGINES = {"unreal", "klei", "langfolder", "celeste", "renpy", "unity_mono", "unity_il2cpp"}
 # Lines the user chose to keep in the game's own language (reviewer's "back to the original")
 KEPT_FILE = "kept_original.json"
 # Markup the reviewer uses to resize part of one line: TMP/UI.Text (MuarribTMP converts % to px
@@ -58,6 +61,19 @@ def load_settings() -> dict:
         return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+def _font_name(p: Path) -> str:
+    """A font's family and style as the font names them ("Changa Bold"), else its file name."""
+    try:
+        from fontTools.ttLib import TTFont
+        with TTFont(str(p), lazy=True) as f:
+            names = f["name"]
+            fam = names.getDebugName(16) or names.getDebugName(1) or p.stem
+            sub = names.getDebugName(17) or names.getDebugName(2) or ""
+            return f"{fam} {sub}".strip() if sub.lower() != "regular" else fam
+    except Exception:  # noqa: BLE001 - an unreadable name table: the file name is enough
+        return p.stem
 
 
 class Service:
@@ -195,6 +211,8 @@ class Service:
                 "unity_pretranslate": d.engine.startswith("unity") and cuphead.is_cuphead(Path(d.root)),
                 "needs_aes": d.engine == "unreal",
                 "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES,
+                "font": self._game_font().name if self._game_font() else "",
+                "font_engines": d.engine in FONT_ENGINES,
                 "size_tag": SIZE_TAG.get(d.engine)}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
@@ -283,7 +301,11 @@ class Service:
         mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
         root = Path(d.root)
         work = self._work()
-        font_dir = Path(c["font_dir"]) if c.get("font_dir") else None
+        game_font = self._game_font()
+        # the font chosen for this game (one file), else the fonts folder (Changa by weight)
+        font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else None)
+        if game_font:
+            self.log(f"خط هذه اللعبة: {game_font.stem}")
         exp = None
         if export:
             exp = Path(c.get("export_dir") or OUTPUT_DIR) / self._game_name()
@@ -328,7 +350,7 @@ class Service:
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
                 self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
                 if cuphead.is_cuphead(root):
-                    cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only)
+                    cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font)
                     self.log("تم. شغّل اللعبة مباشرة، لا حاجة لخادم الترجمة.")
                 else:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
@@ -351,7 +373,8 @@ class Service:
         if not kind.il2cpp:
             unity.install_tmp_plugin(root, self.log)
             if fonts:
-                unity_fonts.patch(root, log=self.log)
+                gf = self._game_font()
+                unity_fonts.patch(root, unity_fonts.arabic_ttf(gf) if gf else None, log=self.log)
         else:
             self.log("أول تشغيل للعبة IL2CPP مع BepInEx 6 يأخذ عدة دقائق (يجهّز ملفاته مرة واحدة).")
 
@@ -487,6 +510,63 @@ class Service:
             return int((self.cfg.get("game_font_sizes") or {}).get(self._game_name(), 100))
         except (TypeError, ValueError):
             return 100
+
+    # ------------------------------------------------------------------ per-game font
+    def _game_font(self) -> Path | None:
+        """The font file chosen for the selected game (in the fonts folder), or None for the default."""
+        if not self.detection:
+            return None
+        name = (self.cfg.get("game_fonts") or {}).get(self._game_name())
+        p = FONTS_DIR / name if name else None
+        return p if p and p.is_file() else None
+
+    def font_list(self) -> dict:
+        """Every font with Arabic letters in Muarrib's fonts folder, for the per-game font choice."""
+        from .core.fontmerge import arabic_fonts
+        out = []
+        for p in arabic_fonts(FONTS_DIR):
+            out.append({"file": p.name, "name": _font_name(p)})
+        return {"fonts": out, "current": self._game_font().name if self._game_font() else "",
+                "default": "Changa_Bold.ttf"}
+
+    def set_game_font(self, file: str) -> dict:
+        """Choose this game's Arabic font ("" = Muarrib's default, Changa Bold). Applies on the next
+        arabize or «تطبيق الترجمات المحفوظة»."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        fonts = dict(self.cfg.get("game_fonts") or {})
+        if file:
+            p = FONTS_DIR / Path(file).name
+            from .core.fontmerge import has_arabic
+            if not p.is_file() or not has_arabic(p):
+                return {"ok": False, "error": "هذا الخط غير موجود أو لا يحتوي حروفاً عربية"}
+            fonts[self._game_name()] = p.name
+        else:
+            fonts.pop(self._game_name(), None)
+        self.save_settings({"game_fonts": fonts})
+        return {"ok": True, "font": file and Path(file).name}
+
+    def add_font(self, path: str) -> dict:
+        """Copy a font file the user picked into the fonts folder (it must have Arabic letters)."""
+        from .core.fontmerge import has_arabic
+        src = Path(path or "")
+        if src.suffix.lower() not in (".ttf", ".otf") or not src.is_file():
+            return {"ok": False, "error": "اختر ملف خط بصيغة ttf أو otf"}
+        if not has_arabic(src):
+            return {"ok": False, "error": "هذا الخط لا يحتوي حروفاً عربية"}
+        dst = FONTS_DIR / src.name
+        if src.resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        return {"ok": True, "file": dst.name, **self.font_list()}
+
+    def font_preview(self, file: str) -> dict:
+        """The font as a data URL, so the page can show a sample in it."""
+        p = FONTS_DIR / Path(file or "Changa_Bold.ttf").name
+        if not p.is_file():
+            return {"ok": False, "error": "الخط غير موجود"}
+        import base64
+        kind = "otf" if p.suffix.lower() == ".otf" else "ttf"
+        return {"ok": True, "url": f"data:font/{kind};base64," + base64.b64encode(p.read_bytes()).decode()}
 
     def set_font_size(self, percent) -> dict:
         """Save the Arabic text size of the selected game; «apply saved translations» writes it to the game."""

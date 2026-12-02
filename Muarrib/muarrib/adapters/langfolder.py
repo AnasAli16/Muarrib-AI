@@ -232,8 +232,7 @@ def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Pat
         log("الخط: هذه اللعبة لا تدعم مود الخط بعد، ستظهر الحروف العربية فقط إن كان خط اللعبة يحتويها")
         return None
     src_dir = Path(font_dir) if font_dir else DEFAULT_FONTS
-    fonts = [p for p in sorted(src_dir.glob("*.ttf")) + sorted(src_dir.glob("*.otf"))
-             if fontmerge.has_arabic(p)] if src_dir.is_dir() else []
+    fonts = fontmerge.arabic_fonts(src_dir)
     font = pick_by_weight(FONT_WEIGHT, fonts) if fonts else Path(r"C:\Windows\Fonts\arial.ttf")
     mods = (Path(export_dir) / "Mods") if export_dir else Path(game_dir) / "Mods"
     folder = mods / FONT_MOD_ID

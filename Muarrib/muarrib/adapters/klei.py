@@ -157,8 +157,7 @@ def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Pat
     from .unreal import pick_by_weight
     dll = TOOLS_DIR / "oni_font" / "MuarribArabicFont.dll"
     src_dir = Path(font_dir) if font_dir else DEFAULT_FONTS
-    fonts = [p for p in sorted(src_dir.glob("*.ttf")) + sorted(src_dir.glob("*.otf"))
-             if fontmerge.has_arabic(p)] if src_dir.is_dir() else []
+    fonts = fontmerge.arabic_fonts(src_dir)
     if not dll.exists() or not fonts:
         log("الخط: سيُستخدم خط اللعبة العربي (لا يوجد خط في مجلد الخطوط)")
         return None
