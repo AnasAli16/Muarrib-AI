@@ -181,7 +181,8 @@ class RenpyRun(unittest.TestCase):
             language_translates={("a_1", "english"): "EN", ("a_1", "muarrib"): "AR", ("b_2", "english"): "EN2"},
             strings={"english": Strings({"Начать": "Start", "Выход": "Exit"}),
                      "muarrib": Strings({"Начать": "ابدأ"})})
-        config = types.SimpleNamespace(font_replacement_map={}, language=None)
+        config = types.SimpleNamespace(font_replacement_map={}, language=None, ftfont_scale={},
+                                       ftfont_vertical_extent_scale={})
         fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
         prefs = types.SimpleNamespace(language="muarrib")
         exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs})
@@ -190,6 +191,8 @@ class RenpyRun(unittest.TestCase):
         self.assertEqual(tl.strings["english"].translations, {"Начать": "ابدأ", "Выход": "Exit"})
         self.assertEqual(config.language, "english")  # left over from the old forced language
         self.assertEqual(config.font_replacement_map["font/main.ttf", True, False][0], renpy.FONT_FILE)
+        line = config.ftfont_scale[renpy.FONT_FILE] * config.ftfont_vertical_extent_scale[renpy.FONT_FILE] * 1.84
+        self.assertAlmostEqual(line, 1.1, delta=0.05)  # Changa's lines as tall as a usual game font's
 
     def test_english_original_is_refused_clearly(self):
         with tempfile.TemporaryDirectory() as d:

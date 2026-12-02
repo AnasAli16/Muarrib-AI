@@ -36,6 +36,11 @@ from .renpy_files import GameFiles, Node, load_rpyc, walk
 LANG = "muarrib"                 # our language's name inside Ren'Py
 SETUP_FILE = "muarrib_arabic.rpy"
 FONT_FILE = "muarrib_changa.ttf"
+# Changa Bold: ascent 1.227 + descent 0.613 em = 1.84 em per line, against ~1.1 em in most game
+# fonts, so Arabic overflowed dialogue boxes. Letters at 0.85 (as for Unity UI fonts) and the
+# line extent at 0.7 give 1.84 * 0.85 * 0.7 = 1.1 em.
+FONT_SCALE = 0.85
+LINE_SCALE = 0.7
 FONTS = Path(__file__).resolve().parents[2] / "fonts"
 _NON_LATIN = re.compile(r"[\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]")
 _ARABIC = re.compile(r"[\u0600-\u06FF]")
@@ -286,6 +291,10 @@ init 1500 python:
         tl.strings[base].translations.update(tl.strings[ours].translations)
 
     _muarrib_take_over()
+
+    # Changa's lines are 1.84 em tall (games' fonts ~1.1): smaller letters, normal line height
+    config.ftfont_scale[{quote(FONT_FILE)}] = {FONT_SCALE}
+    config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {LINE_SCALE}
 
     # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
     if _preferences.language == {quote(LANG)}:
