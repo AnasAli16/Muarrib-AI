@@ -269,13 +269,27 @@ def write_language(gdir: Path, src: Source, tr: dict[str, str], log=print) -> tu
     return done, sdone
 
 
+def install_font(src: Path, dst: Path) -> None:
+    """Copy the Arabic font into the game, with Changa's final yeh fixed: its two dots are stacked
+    and read as one (ب) at game sizes; fontmerge._fix_final_yeh puts them side by side."""
+    try:
+        from fontTools.ttLib import TTFont
+        from ..core.fontmerge import _fix_final_yeh
+        f = TTFont(str(src))
+    except Exception:  # noqa: BLE001 - not a font fontTools reads (or no fontTools): copy as is
+        shutil.copy2(src, dst)
+        return
+    _fix_final_yeh(f)
+    f.save(str(dst))
+
+
 def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str, log=print,
                 text_scale: float = 1.0) -> None:
     """Our translation takes the place of `base` (the language it was made from), text is laid
     out right to left, and every game font shows as Changa. text_scale: the user's text size for
     this game (1.0 = Muarrib's default); lines grow with the letters."""
     scale = round(FONT_SCALE * text_scale, 3)
-    shutil.copy2(font, gdir / FONT_FILE)
+    install_font(font, gdir / FONT_FILE)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
     maps = "\n".join(f"                ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False),"
                      for f in fonts if f != FONT_FILE)

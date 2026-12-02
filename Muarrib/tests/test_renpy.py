@@ -204,6 +204,20 @@ class RenpyRun(unittest.TestCase):
             self.assertIn(f'config.ftfont_scale["{renpy.FONT_FILE}"] = {round(renpy.FONT_SCALE * 1.2, 3)}', setup)
             self.assertIn(f'config.ftfont_vertical_extent_scale["{renpy.FONT_FILE}"] = {renpy.LINE_SCALE}', setup)
 
+    def test_final_yeh_has_two_dots_side_by_side(self):
+        from fontTools.ttLib import TTFont
+        src = renpy.FONTS / "Changa_Bold.ttf"
+        if not src.is_file():
+            self.skipTest("Changa_Bold.ttf غير موجود")
+        with tempfile.TemporaryDirectory() as d:
+            renpy.install_font(src, Path(d) / "f.ttf")
+            f = TTFont(str(Path(d) / "f.ttf"))
+            comps = f["glyf"][f.getBestCmap()[0xFEF2]].components
+            dots = comps[1:]
+            self.assertEqual(len(dots), 2)                  # two dots, not one stacked pair
+            self.assertEqual(dots[0].y, dots[1].y)          # on one line
+            self.assertGreater(abs(dots[0].x - dots[1].x), 100)
+
     def test_service_font_size_setting(self):
         import muarrib.service as service
         with tempfile.TemporaryDirectory() as d:
