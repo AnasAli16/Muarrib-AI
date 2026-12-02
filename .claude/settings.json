@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:/Users/ANAS PC/AppData/Local/Programs/Python/Python312/python.exe\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_tests.py\"",
+            "timeout": 300,
+            "statusMessage": "Running Muarrib tests..."
+          }
+        ]
+      }
+    ]
+  }
+}
