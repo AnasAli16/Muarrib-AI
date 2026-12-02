@@ -119,6 +119,7 @@ body:not(.has-game) [data-game-only] { display: none; }
 .tr .ar[contenteditable]:focus { background: var(--panel2); box-shadow: 0 0 0 1px var(--accent); }
 .size-bar { position: fixed; z-index: 50; display: flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .size-bar.hidden { display: none; }
+.tag.kept { background: var(--panel2); color: var(--muted); }
 .tr .issues { grid-column: 2 / 4; display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #3a2e12; color: var(--warn); }
 .tr .note { grid-column: 2 / 4; }

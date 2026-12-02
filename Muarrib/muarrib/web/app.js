@@ -440,12 +440,13 @@ async function loadReview(reset) {
 }
 function renderReview() {
   const t = $("#rvTable");
-  t.innerHTML = `<div class="tr head"><span></span><span>النص الأصلي</span><span>الترجمة (انقر للتعديل${game && game.size_tag ? "، وحدّد كلمات لتكبيرها أو تصغيرها" : ""})</span></div>`;
+  t.innerHTML = `<div class="tr head"><input type="checkbox" id="rvAll" title="تحديد كل الأسطر المعروضة"><span>النص الأصلي</span><span>الترجمة (انقر للتعديل${game && game.size_tag ? "، وحدّد كلمات لتكبيرها أو تصغيرها" : ""})</span></div>`;
   rvRows.forEach((row, i) => {
     const d = document.createElement("div");
     d.className = "tr";
     d.innerHTML = `<input type="checkbox" data-i="${i}"><div class="src">${esc(row.src)}</div>
       <div class="ar" contenteditable="true" dir="rtl">${esc(row.ar)}</div>
+      ${row.kept ? `<div class="issues"><span class="tag kept">بالنص الأصلي</span></div>` : ""}
       ${row.issues.length ? `<div class="issues">${row.issues.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
       <div class="note hidden"><input placeholder="ما الخطأ في هذه الترجمة؟ (مثال: المعنى خطأ، الاسم يجب أن يكون …)"></div>`;
     const ar = d.querySelector(".ar");
@@ -467,6 +468,8 @@ function renderReview() {
     }
     t.appendChild(d);
   });
+  // select every shown row (without opening each row's note box)
+  $("#rvAll").onchange = e => $$("#rvTable .tr:not(.head) input[type=checkbox]").forEach(cb => (cb.checked = e.target.checked));
 }
 // Resize part of a translation: select words in a translation cell and a small bar offers sizes.
 // The markup depends on the engine (game.size_tag): TMP/UI.Text "<size=120%>" or Ren'Py "{size=*1.2}".
@@ -573,6 +576,13 @@ $("#btnRvDelete").onclick = async () => {
   if (!confirm(`حذف ${sel.length} ترجمة لتُعاد ترجمتها في التعريب القادم؟`)) return;
   await call("review_delete", sel.map(s => s.src));
   loadReview(true);
+};
+$("#btnRvKeep").onclick = async () => {
+  const sel = selectedRows();
+  if (!sel.length) return toast("حدد أسطراً أولاً", true);
+  if (!confirm(`إرجاع ${sel.length} سطراً للنص الأصلي؟ ستظهر في اللعبة بلغتها الأصلية بعد «تطبيق على اللعبة».`)) return;
+  const r = await call("review_keep_original", sel.map(x => x.src));
+  if (r && r.ok) { toast(`أُرجع ${r.count} سطراً للنص الأصلي`); loadReview(true); }
 };
 $("#btnRvApply").onclick = () => call("arabize", true, false);
 $("#btnNotesSend").onclick = () => {

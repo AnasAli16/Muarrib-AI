@@ -45,6 +45,8 @@ SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_
 # Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
 FONT_SIZE_ENGINES = {"renpy"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
+# Lines the user chose to keep in the game's own language (reviewer's "back to the original")
+KEPT_FILE = "kept_original.json"
 # Markup the reviewer uses to resize part of one line: TMP/UI.Text (MuarribTMP converts % to px
 # for UI.Text) or Ren'Py text tags. Engines missing here have no size markup Muarrib can rely on.
 SIZE_TAG = {"unity_mono": "tmp", "unity_il2cpp": "tmp", "klei": "tmp", "langfolder": "tmp",
@@ -390,9 +392,9 @@ class Service:
         name = _safe_name(self._game_name())
         work = self._work()
         parts = {
-            "translations": [p for p in (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db")
-                             if p.exists()],
-            "work": [p for p in work.iterdir() if p.name != "glossary.json"] if work.is_dir() else [],
+            "translations": [p for p in (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db",
+                                         work / KEPT_FILE) if p.exists()],
+            "work": [p for p in work.iterdir() if p.name not in ("glossary.json", KEPT_FILE)] if work.is_dir() else [],
             "glossary": [p for p in (work / "glossary.json",) if p.exists()],
             "tools": [],
         }
@@ -650,25 +652,54 @@ class Service:
             return {"rows": [], "total": 0, "shown": 0}
         rows = TranslationCache(self._game_name()).all()
         gloss = self._glossary()
+        kept = self._kept()
         q = (query or "").strip().lower()
         out = []
         for src, ar in rows:
             if q and q not in src.lower() and q not in ar:
                 continue
-            iss = review.find_issues(src, ar, gloss)
+            is_kept = src in kept and ar == src
+            iss = [] if is_kept else review.find_issues(src, ar, gloss)
             if only_issues and not iss:
                 continue
-            out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss]})
+            out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss], "kept": is_kept})
         return {"rows": out[offset:offset + limit], "total": len(rows), "matched": len(out)}
 
     def review_save(self, src: str, ar: str) -> dict:
         TranslationCache(self._game_name()).put_many({src: ar})
+        if ar != src and src in self._kept():
+            self._set_kept(self._kept() - {src})  # translated again by hand
         return {"ok": True}
+
+    def review_keep_original(self, srcs: list[str]) -> dict:
+        """Show these lines in the game's own language: the memory gets the source text itself
+        (so arabize doesn't send them to the model again), marked as the user's choice so the
+        reviewer doesn't count them as untranslated."""
+        srcs = [s for s in srcs if isinstance(s, str) and s]
+        if not srcs:
+            return {"ok": False, "error": "حدد أسطراً أولاً"}
+        TranslationCache(self._game_name()).put_many({s: s for s in srcs})
+        self._set_kept(self._kept() | set(srcs))
+        return {"ok": True, "count": len(srcs)}
+
+    def _kept(self) -> set[str]:
+        f = self._work() / KEPT_FILE
+        try:
+            return set(json.loads(f.read_text(encoding="utf-8"))) if f.exists() else set()
+        except Exception:  # noqa: BLE001 - a damaged list only loses the marks, not translations
+            return set()
+
+    def _set_kept(self, kept: set[str]) -> None:
+        f = self._work() / KEPT_FILE
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(sorted(kept), ensure_ascii=False, indent=1), encoding="utf-8")
 
     def review_delete(self, srcs: list[str]) -> dict:
         c = TranslationCache(self._game_name())
         for s in srcs:
             c.delete(s)
+        if self._kept() & set(srcs):
+            self._set_kept(self._kept() - set(srcs))
         return {"ok": True, "count": len(srcs)}
 
     def review_model(self, mode: str, items: list[dict] | None = None) -> dict:
@@ -678,7 +709,8 @@ class Service:
         gloss = self._glossary()
 
         def job():
-            rows = TranslationCache(self._game_name()).all()
+            kept = self._kept()  # lines the user keeps in the original language: not for the model
+            rows = [(s, a) for s, a in TranslationCache(self._game_name()).all() if not (s in kept and a == s)]
             if mode == "auto":
                 todo = review.auto_review(rows, gloss)
             elif mode == "notes":

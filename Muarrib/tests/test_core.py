@@ -188,6 +188,41 @@ class ReviewSizeTags(unittest.TestCase):
         self.assertNotIn("unreal", service.SIZE_TAG)
 
 
+class ReviewKeepOriginal(unittest.TestCase):
+    """Reviewer: selected lines go back to the original text, and aren't flagged or re-sent."""
+
+    def test_keep_original(self):
+        import types
+        from unittest import mock
+        from muarrib import service
+        with tempfile.TemporaryDirectory() as d:
+            caches = []
+
+            def cache(name):
+                caches.append(TranslationCache(name, Path(d) / "cache"))
+                return caches[-1]
+
+            with mock.patch.object(service, "TranslationCache", cache), \
+                    mock.patch.object(service, "WORK_DIR", Path(d) / "work"), \
+                    mock.patch.object(service, "SETTINGS_FILE", Path(d) / "settings.json"):
+                s = service.Service()
+                s.cfg = {}
+                s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "Game")
+                cache("Game").put_many({"Open the door": "افتح الباب", "Quit game": "اخرج", "Save": "احفظ"})
+                self.assertEqual(s.review_keep_original(["Open the door", "Quit game"])["count"], 2)
+                rows = {r["src"]: r for r in s.review_rows()["rows"]}
+                self.assertEqual(rows["Open the door"]["ar"], "Open the door")
+                self.assertTrue(rows["Open the door"]["kept"])
+                self.assertEqual(rows["Open the door"]["issues"], [])      # not "untranslated"
+                self.assertFalse(rows["Save"]["kept"])
+                self.assertFalse(s.review_keep_original([])["ok"])
+                s.review_save("Open the door", "افتح الباب")               # translated again by hand
+                s.review_delete(["Quit game"])
+                self.assertEqual(s._kept(), set())
+            for c in caches:
+                c.close()
+
+
 class XUnity(unittest.TestCase):
     def test_escape(self):
         self.assertEqual(unity._xunity_escape("a=b\nc\\d"), "a\\=b\\nc\\\\d")
