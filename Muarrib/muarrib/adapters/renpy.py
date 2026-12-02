@@ -419,6 +419,46 @@ init 1500 python:
                 pass
 
     _muarrib_align_right()
+    # Games made from Ren'Py's template defer their style statements to each language change
+    # (game start included), after this code: align again once they have run.
+    _muarrib_cbs = getattr(config, "change_language_callbacks", None)
+    if _muarrib_cbs is not None and _muarrib_align_right not in _muarrib_cbs:
+        _muarrib_cbs.append(_muarrib_align_right)
+
+    # Ren'Py before 8.1 lays the pieces of a right-to-left paragraph (text split by tags such as
+    # {{color}} or {{b}}) out left to right, so a colored name at the end of a sentence showed at
+    # its start. Reverse their order in RTL paragraphs; typing ({{w}}, slow text) keeps reading order.
+    def _muarrib_rtl_segments():
+        import __future__, inspect, textwrap
+        mod = renpy.text.text
+        L = mod.Layout
+        if getattr(L, "_muarrib_rtl", False) or not hasattr(L, "rtl_paragraph"):
+            return
+        loop = "for ts, glyphs in seg_glyphs:"
+        src = textwrap.dedent(inspect.getsource(L.__init__))
+        if src.count(loop) != 2 or "self.rtl_paragraph(p)" not in src or "self.__" in src:
+            return
+        src = src.replace(loop, "for ts, glyphs in (seg_glyphs[::-1] if rtl else seg_glyphs):")
+        flags = 0
+        for v in vars(mod).values():
+            if isinstance(v, __future__._Feature):
+                flags |= v.compiler_flag
+        ns = {{}}
+        exec(compile(src, mod.__file__, "exec", flags, True), vars(mod), ns)
+        old = L.rtl_paragraph
+
+        def rtl_paragraph(self, p):
+            l, rtl = old(self, p)
+            return (l[::-1] if rtl else l), rtl
+
+        L.__init__ = ns["__init__"]
+        L.rtl_paragraph = rtl_paragraph
+        L._muarrib_rtl = True
+
+    try:
+        _muarrib_rtl_segments()
+    except Exception:
+        pass
 
     # {font.stem}'s lines are {em} em tall (games' fonts ~1.1): smaller letters, normal line height.
     # Text size chosen in Muarrib: {round(text_scale * 100)}%

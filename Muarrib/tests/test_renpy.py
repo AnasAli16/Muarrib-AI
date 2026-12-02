@@ -178,8 +178,9 @@ class RenpyRun(unittest.TestCase):
             self.assertTrue((g / "archive.rpa").exists())
             cache.close()
 
-    def check_setup_runs(self, setup: str):
-        """Run the setup's init 1500 block as Ren'Py would, against a stand-in translator."""
+    def check_setup_runs(self, setup: str, text_mod=None):
+        """Run the setup's init 1500 block as Ren'Py would, against a stand-in translator.
+        text_mod: a stand-in for renpy.text.text (its Layout gets the RTL patch)."""
         code = setup.split("init 1500 python:\n", 1)[1]
         code = "\n".join(line[4:] for line in code.splitlines())
 
@@ -192,8 +193,10 @@ class RenpyRun(unittest.TestCase):
             strings={"english": Strings({"Начать": "Start", "Выход": "Exit"}),
                      "muarrib": Strings({"Начать": "ابدأ"})})
         config = types.SimpleNamespace(font_replacement_map={}, language=None, ftfont_scale={},
-                                       ftfont_vertical_extent_scale={})
+                                       ftfont_vertical_extent_scale={}, change_language_callbacks=[])
         fake_renpy = types.SimpleNamespace(game=types.SimpleNamespace(script=types.SimpleNamespace(translator=tl)))
+        if text_mod is not None:
+            fake_renpy.text = types.SimpleNamespace(text=text_mod)
         prefs = types.SimpleNamespace(language="muarrib")
         # a game from Ren'Py's template: dialogue aligned left, choices centered
         gui = types.SimpleNamespace(dialogue_text_xalign=0.0, choice_button_text_xalign=0.5)
@@ -203,6 +206,11 @@ class RenpyRun(unittest.TestCase):
         exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs, "gui": gui, "style": style})
         self.assertEqual(style.say_dialogue.text_align, 1.0)             # left paragraphs go right
         self.assertFalse(hasattr(style.choice_button_text, "xalign"))    # centered stays centered
+        # the template's deferred style statements run at each language change, after our code
+        style.say_dialogue.text_align = 0.0
+        for cb in config.change_language_callbacks:
+            cb()
+        self.assertEqual(style.say_dialogue.text_align, 1.0)
         self.assertEqual(tl.language_translates["a_1", "english"], "AR")
         self.assertEqual(tl.language_translates["b_2", "english"], "EN2")  # untranslated stays English
         self.assertEqual(tl.strings["english"].translations, {"Начать": "ابدأ", "Выход": "Exit"})
@@ -210,6 +218,42 @@ class RenpyRun(unittest.TestCase):
         self.assertEqual(config.font_replacement_map["font/main.ttf", True, False][0], renpy.FONT_FILE)
         line = config.ftfont_scale[renpy.FONT_FILE] * config.ftfont_vertical_extent_scale[renpy.FONT_FILE] * 1.84
         self.assertAlmostEqual(line, 1.1, delta=0.05)  # Changa's lines as tall as a usual game font's
+
+    def test_rtl_tagged_pieces_keep_their_place(self):
+        """Ren'Py 8.0 laid the pieces of an RTL paragraph (split by {color} etc.) out left to right:
+        "...من {color}Scarlet Hollow{/color}." showed the name at the start of the line."""
+        import importlib.util
+        layout_src = (
+            "from __future__ import division\n"
+            "class Layout(object):\n"
+            "    def __init__(self, paragraphs):\n"
+            "        self.order, self.typed = [], []\n"
+            "        for p in paragraphs:\n"
+            "            p, rtl = self.rtl_paragraph(p)\n"
+            "            seg_glyphs = [(ts, list(s)) for ts, s in p]\n"
+            "            if rtl:\n"
+            "                for ts, glyphs in seg_glyphs:\n"
+            "                    glyphs.reverse()\n"
+            "            self.order.append([ts for ts, s in p])\n"
+            "            for ts, glyphs in seg_glyphs:\n"
+            "                self.typed.append(ts)\n"
+            "    def rtl_paragraph(self, p):\n"
+            "        return list(p), any(ord(c) > 0x5ff for ts, s in p for c in s)\n")
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d)
+            (g / "fake_text.py").write_text(layout_src, encoding="utf-8")
+            spec = importlib.util.spec_from_file_location("fake_text", g / "fake_text.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            font = g / "f.ttf"
+            font.write_bytes(b"x")
+            renpy.write_setup(g, ["font/main.ttf"], font, "english", lambda m: None)
+            self.check_setup_runs((g / renpy.SETUP_FILE).read_text(encoding="utf-8"), text_mod=mod)
+            lay = mod.Layout([[("ar", "لقد اقتربت من "), ("name", "Scarlet Hollow"), ("dot", ".")],
+                              [("en", "Hello "), ("b", "you")]])
+            self.assertEqual(lay.order, [["dot", "name", "ar"], ["en", "b"]])  # placed right to left
+            self.assertEqual(lay.typed, ["ar", "name", "dot", "en", "b"])     # typed in reading order
+            self.assertTrue(mod.Layout._muarrib_rtl)
 
     def test_text_size_from_muarrib(self):
         with tempfile.TemporaryDirectory() as d:
