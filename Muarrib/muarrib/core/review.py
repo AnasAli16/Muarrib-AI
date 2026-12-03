@@ -201,7 +201,9 @@ class Reviewer:
         """Short results for one search: the game's wiki, then DuckDuckGo snippets."""
         from . import browser
         try:
-            hits = browser.wiki_search(self.s.game_name, query, 2) + self.web.search(query, 3)
+            hits = browser.wiki_search(self.s.game_name, query, 2)
+            if not getattr(self.web, "headless", False):  # without a window: the wiki only
+                hits += self.web.search(query, 3)
         except Exception as e:  # noqa: BLE001
             self.log(f"تعذّر البحث في الإنترنت: {e}")
             return ""

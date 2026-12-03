@@ -311,6 +311,58 @@ class BrowserMode(unittest.TestCase):
         self.assertEqual(starts, [True, False, True])
 
 
+class HeadlessSearchBlocked(unittest.TestCase):
+    """Without a window the model gets no search engine at all: the game's wiki and page reading."""
+
+    class Web:
+        def __init__(self, headless):
+            self.headless = headless
+            self.calls = []
+
+        def search(self, q, n):
+            self.calls.append("search")
+            return [{"title": "T", "url": "https://x", "snippet": "s"}]
+
+        def google_ai(self, q):
+            self.calls.append("google")
+            return "answer"
+
+    def make(self, headless):
+        import types
+        from muarrib.core import assistant
+        a = assistant.Assistant(assistant.Context("G", None, "", info=dict, glossary=dict), "http://x", "m")
+        a.web = self.Web(headless)
+        return a
+
+    def test_assistant_tools(self):
+        from unittest import mock
+        on, off = self.make(True), self.make(False)
+        names = lambda a: [t["name"] for t in a._web_tools()]  # noqa: E731
+        self.assertEqual(names(on), ["web_search", "read_web_page"])            # no Google
+        self.assertEqual(names(off), ["web_search", "read_web_page", "ask_google_ai"])
+        with mock.patch("muarrib.core.browser.wiki_search", return_value=[]):
+            on._tool("web_search", {"query": "Stella"})
+            on._tool("ask_google_ai", {"question": "who"})                     # a model that tries anyway
+            off._tool("web_search", {"query": "Stella"})
+        self.assertEqual(on.web.calls, [])                                     # no engine touched
+        self.assertEqual(off.web.calls, ["search"])
+        on.web.headless = False                                                # the user switched it off
+        self.assertIn("ask_google_ai", names(on))
+
+    def test_reviewer_lookup(self):
+        from unittest import mock
+        from muarrib.core.review import Reviewer
+        r = Reviewer.__new__(Reviewer)
+        r.s, r.log = Settings(game_name="G"), lambda m: None
+        r.web = self.Web(True)
+        with mock.patch("muarrib.core.browser.wiki_search", return_value=[]):
+            r._lookup("Stella")
+            self.assertEqual(r.web.calls, [])
+            r.web.headless = False
+            r._lookup("Stella")
+        self.assertEqual(r.web.calls, ["search"])
+
+
 class XUnity(unittest.TestCase):
     def test_escape(self):
         self.assertEqual(unity._xunity_escape("a=b\nc\\d"), "a\\=b\\nc\\\\d")

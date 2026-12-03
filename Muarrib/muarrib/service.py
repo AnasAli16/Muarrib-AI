@@ -444,6 +444,9 @@ class Service:
             if h["url"] not in seen:
                 seen.add(h["url"])
                 pages.append((h["url"], browser.wiki_page(h["url"])))
+        if self.cfg.get("browser_headless", True):
+            self.log(f"🔎 صفحات عن شخصيات {title}: {len(pages)} (من ويكي اللعبة فقط: المتصفح بلا نافذة)")
+            return pages
         try:
             b = self._get_browser()
             for h in b.search(f"{title} game characters", 5):
