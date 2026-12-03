@@ -83,6 +83,30 @@ class TmpAtlas(unittest.TestCase):
 
 
 @unittest.skipUnless(CHANGA.is_file(), "Changa_Bold.ttf not in Muarrib/fonts")
+class MergeScale(unittest.TestCase):
+    def test_scale_multiplies(self):
+        """merge_arabic's scale makes the Arabic that many times its size (it used to divide)."""
+        from PIL import ImageFont
+        from fontTools.ttLib import TTFont
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / "base.ttf"
+            f = TTFont(str(CHANGA))
+            del f["cmap"].tables[1:]  # a "Latin" base: keep only what merges cleanly
+            f["cmap"].tables[0].cmap = {c: g for c, g in f.getBestCmap().items() if c < 0x80}
+            for t in ("GSUB", "GPOS", "GDEF"):
+                if t in f:
+                    del f[t]
+            f.save(str(base))
+            widths = {}
+            for s in (0.85, 1.2):
+                out = Path(d) / f"m{s}.ttf"
+                fontmerge.merge_arabic(base, CHANGA, out, scale=s)
+                b = ImageFont.truetype(str(out), 40).getbbox("بسم")
+                widths[s] = b[2] - b[0]
+            self.assertAlmostEqual(widths[1.2] / widths[0.85], 1.2 / 0.85, delta=0.06)
+
+
+@unittest.skipUnless(CHANGA.is_file(), "Changa_Bold.ttf not in Muarrib/fonts")
 class UnityRefonts(unittest.TestCase):
     """Fonts that already have Arabic aren't merged again: a new font or size puts them back first."""
 
@@ -97,16 +121,18 @@ class UnityRefonts(unittest.TestCase):
             s.cfg = {}
             s.log = lambda m: None
             s.detection = types.SimpleNamespace(engine="unity_mono", extra={}, root=Path(d) / "G")
-            ttf, a, size = s._unity_fonts(Path(d) / "G")         # Changa at 100%: as patched before
+            ttf, a, size = s._unity_fonts(Path(d) / "G")         # merged before the fix: merged again
             self.assertEqual((a, size), (None, 1.0))
-            restore.assert_not_called()
-            atlas.assert_not_called()
+            self.assertEqual(restore.call_count, 1)
+            atlas.assert_not_called()                              # Changa at 100%: the prebuilt atlas
+            s._unity_fonts(Path(d) / "G")                          # same again: nothing to redo
+            self.assertEqual(restore.call_count, 1)
             s.cfg["game_font_sizes"] = {"G": 120}
             ttf, a, size = s._unity_fonts(Path(d) / "G")
             self.assertEqual((a, size), (Path(d) / "atlas", 1.2))
-            self.assertEqual(restore.call_count, 1)
-            s._unity_fonts(Path(d) / "G")                          # same again: nothing to redo
-            self.assertEqual(restore.call_count, 1)
+            self.assertEqual(restore.call_count, 2)
+            s._unity_fonts(Path(d) / "G")
+            self.assertEqual(restore.call_count, 2)
 
 
 if __name__ == "__main__":

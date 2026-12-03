@@ -222,8 +222,9 @@ def fix_fonts(paks_dir: Path, aes_key: str | None, work_dir: Path, stage_dir: Pa
             dst = stage_dir / e
             dst.parent.mkdir(parents=True, exist_ok=True)
             try:
-                # merge_arabic's scale divides: the default 1.15, over the user's size
-                fontmerge.merge_arabic(src, ar_path, dst, scale=1.15 / text_scale)
+                # Arabic 15% bigger than its own em by default (reads small next to Latin UI
+                # fonts), times the user's text size
+                fontmerge.merge_arabic(src, ar_path, dst, scale=1.15 * text_scale)
                 staged.append((dst, e))
                 log(f"خط: أضيفت العربية إلى {Path(e).name}")
             except Exception as ex:

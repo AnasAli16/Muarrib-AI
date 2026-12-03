@@ -47,6 +47,8 @@ SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_
 # (Unity IL2CPP: XUnity's own font, no Muarrib plugin or font patching there)
 FONT_SIZE_ENGINES = {"renpy", "unity_mono", "klei", "langfolder", "celeste", "unreal"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
+# How Unity fonts get their Arabic merged; a new version merges every game's fonts again
+MERGE_VERSION = 2
 # Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts and a TextMeshPro
 # atlas built from it). Unreal merges the chosen font into the game's fonts.
 FONT_ENGINES = {"unreal", "klei", "langfolder", "celeste", "renpy", "unity_mono", "unity_il2cpp"}
@@ -631,11 +633,11 @@ class Service:
         size = self._font_size() / 100
         default = self._game_font() is None and abs(size - 1) < 0.005
         atlas = None if default else tmpfont.build_for_game(ttf, self._work() / "tmp_atlas", size, self.log)
-        key = hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}"
+        # v2: merge_arabic's scale multiplies (it divided before): fonts merged then are merged again
+        key = f"v{MERGE_VERSION}:" + hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}"
         stamp = self._work() / "unity_fonts.key"
-        # no stamp: patched before Muarrib kept one, with Changa at the default size
-        before = stamp.read_text(encoding="utf-8") if stamp.is_file() else \
-            hashlib.sha1(unity_fonts.arabic_ttf().read_bytes()).hexdigest()[:16] + "@1.000"
+        # no stamp: patched before Muarrib kept one (so with the old merge): merge again
+        before = stamp.read_text(encoding="utf-8") if stamp.is_file() else ""
         if before != key and unity_fonts.restore(root, self.log):
             self.log("تغيّر الخط أو الحجم: تُدمج الحروف العربية في خطوط اللعبة من جديد.")
         self._work().mkdir(parents=True, exist_ok=True)

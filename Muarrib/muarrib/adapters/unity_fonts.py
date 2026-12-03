@@ -105,7 +105,7 @@ def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print, size: float
                 if fontmerge.has_arabic(base):
                     continue
                 try:
-                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE / size)
+                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE * size)
                 except Exception as e:
                     log(f"تعذر دمج الخط {d.m_Name}: {e}")
                     continue

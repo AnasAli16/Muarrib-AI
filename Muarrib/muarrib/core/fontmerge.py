@@ -105,10 +105,10 @@ def _cff_to_glyf(font: TTFont) -> None:
 
 
 def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15) -> None:
-    """Write base font + Arabic glyphs to out_path. The Arabic glyphs end up 1/scale times their
-    own size against the base font's em (scale_upem scales by new/old em): scale=0.85 draws them
-    ~1.18x, 1.15 ~0.87x. Games were tuned with these values; to make the Arabic s times bigger,
-    pass scale / s."""
+    """Write base font + Arabic glyphs to out_path, the Arabic glyphs `scale` times their own size
+    against the base font's em (1.2: 20% bigger, 0.85: 15% smaller).
+    (Before 2026-12-04 this divided by scale, so 0.85 drew them bigger; games tuned then were
+    re-tuned with the text size setting.)"""
     base = TTFont(base_path, fontNumber=0)
     if "CFF " in base:
         _cff_to_glyf(base)
@@ -120,8 +120,9 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     }
     upm = base["head"].unitsPerEm
     _subset_arabic(arab)
-    # Scaling to upm/scale makes Arabic glyphs `scale` times bigger once both share base's upm
-    scale_upem(arab, round(upm / scale))
+    # scale_upem multiplies coordinates by new/old em: to upm*scale, then given base's em (upm),
+    # the Arabic glyphs are `scale` times their size against base's em
+    scale_upem(arab, round(upm * scale))
     arab["head"].unitsPerEm = upm
     _strip(base)
     _strip(arab)
