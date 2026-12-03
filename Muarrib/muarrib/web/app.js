@@ -835,6 +835,11 @@ async function loadLm() {
 }
 $("#btnLmRefresh").onclick = loadLm;
 $("#btnBrowser").onclick = () => call("browser_open");
+$("#sHeadless").onchange = async () => {
+  const on = $("#sHeadless").checked;
+  const r = await call("set_browser_headless", on);
+  if (r && r.ok) { S.settings.browser_headless = on; toast(on ? "المتصفح بلا نافذة" : "المتصفح بنافذة مصغّرة"); }
+};
 $("#btnLmPrepare").onclick = async () => { await saveSettings(true); call("lm_prepare"); };
 $("#btnLmDownload").onclick = () => { if (confirm("تنزيل النموذج الموصى به؟ الحجم عدة غيغابايت.")) call("lm_download"); };
 $("#btnFindAes").onclick = () => call("find_aes");
@@ -912,6 +917,7 @@ function loadSettingsForm() {
   $("#qContext").checked = !!s.translate_context;
   $("#sSource").value = s.source_lang || "en";
   $("#sLocalUrl").value = s.local_url || "http://localhost:1234/v1";
+  $("#sHeadless").checked = s.browser_headless !== false;
   $("#sGlossary").value = s.glossary_text || "";
   $("#sFontDir").value = s.font_dir || "";
   $("#sExportDir").value = s.export_dir || "";

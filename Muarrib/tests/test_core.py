@@ -275,6 +275,42 @@ class ReviewKeepOriginal(unittest.TestCase):
                 c.close()
 
 
+class BrowserMode(unittest.TestCase):
+    """The headless switch: the browser restarts the new way at its next page, not mid-check."""
+
+    def test_follows_the_setting(self):
+        import types
+        from muarrib.core import browser
+        b = browser.Browser(log=lambda m: None, headless=True)
+        starts = []
+        page = types.SimpleNamespace(url="", set_default_timeout=lambda t: None)
+        ctx = types.SimpleNamespace(pages=[page], new_page=lambda: page)
+
+        def start(headless=None):
+            if b._ctx is None:
+                h = b.headless if headless is None else headless
+                starts.append(h)
+                b._ctx, b._headed = ctx, not h
+            return b._ctx
+
+        def relaunch(headless):
+            b._ctx = None
+            return start(headless)
+        b._context, b._relaunch = start, relaunch
+        b._page()
+        b._page()
+        self.assertEqual(starts, [True])            # headless, started once
+        b.headless = False
+        b._page()
+        self.assertEqual(starts, [True, False])     # the user turned it off: a window
+        b.headless, b._showing = True, True
+        b._page()
+        self.assertEqual(starts, [True, False])     # the user is answering a check: keep the window
+        b._showing = False
+        b._page()
+        self.assertEqual(starts, [True, False, True])
+
+
 class XUnity(unittest.TestCase):
     def test_escape(self):
         self.assertEqual(unity._xunity_escape("a=b\nc\\d"), "a\\=b\\nc\\\\d")

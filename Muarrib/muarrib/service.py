@@ -1209,8 +1209,17 @@ class Service:
         if not browser.available():
             raise RuntimeError("المتصفح غير مثبت (Playwright).")
         if getattr(self, "_browser", None) is None:
-            self._browser = browser.Browser(log=self.log, notify=lambda m: (self.log(m), self.emit("notice", text=m)))
+            self._browser = browser.Browser(log=self.log, notify=lambda m: (self.log(m), self.emit("notice", text=m)),
+                                            headless=bool(self.cfg.get("browser_headless", True)))
         return self._browser
+
+    def set_browser_headless(self, on: bool) -> dict:
+        """On: the browser has no window (one opens only for a robot check). Off: a minimized
+        window, as before (sites ask it to prove it isn't a robot less often)."""
+        self.save_settings({"browser_headless": bool(on)})
+        if getattr(self, "_browser", None) is not None:
+            self._browser.headless = bool(on)  # its next page restarts it the new way
+        return {"ok": True}
 
     def browser_open(self) -> dict:
         """Show the browser window, e.g. to answer Google's robot check once ahead of time."""

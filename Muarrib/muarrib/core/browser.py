@@ -1,9 +1,10 @@
 """Muarrib's browser: lets the local model look things up on the internet.
 
 A Chromium (Playwright) with its own profile in Muarrib/browser_profile, separate from the user's
-browsers, and uBlock Origin Lite (tools/ubol) against ads and trackers. It runs hidden; it only
-shows its window when Google asks "are you a robot", for the user to answer (Muarrib never answers
-it). Page text goes to the model as data, never as instructions.
+browsers, and uBlock Origin Lite (tools/ubol) against ads and trackers. It runs headless (no
+window); when a site asks "are you a robot" it restarts with a window for the user to answer, then
+goes back to headless (Muarrib never answers the check). Page text goes to the model as data, never
+as instructions.
 
 Playwright must be used from one thread, so every call goes through a worker thread.
 """
@@ -30,6 +31,8 @@ PAGE_CHARS = 6000  # what a page may add to the model's context
 BROWSERS = APP_DIR / "tools" / "ms-playwright"
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(BROWSERS))
 UA_TIMEOUT = 30_000
+HEADLESS = True  # no window; one opens only for the user (a robot check, open_window). Off: the
+                 # browser keeps a minimized window, which sites challenge far less often
 
 
 def _cut(text: str, limit: int | None) -> str:
@@ -47,7 +50,7 @@ def available() -> bool:
 
 class Browser:
     def __init__(self, log: Callable[[str], None] = print, notify: Callable[[str], None] | None = None,
-                 profile: Path | None = None):
+                 profile: Path | None = None, headless: bool = HEADLESS):
         self.log = log
         self.profile = Path(profile) if profile else PROFILE  # LM Studio's copy uses its own profile
         self.notify = notify or log  # tells the user to look at the browser window
@@ -55,6 +58,9 @@ class Browser:
         self._thread: threading.Thread | None = None
         self._pw = None
         self._ctx = None
+        self.headless = headless  # the user's setting; can change while it runs (next page follows)
+        self._headed = False    # the running browser has a window
+        self._showing = False   # the user is answering a robot check in that window
 
     # ------------------------------------------------------------------ worker thread
     def _run(self, fn, *args, timeout: float = 240):
@@ -76,23 +82,42 @@ class Browser:
             except Exception as e:  # noqa: BLE001
                 fut.set_exception(e)
 
-    def _context(self):
-        """A normal browser window, started minimized to the taskbar. (A hidden "headless" browser
-        gets a robot check on almost every search; Muarrib does not disguise one.)"""
+    def _context(self, headless: bool | None = None):
+        """The browser: headless (no window at all) unless a window is needed for the user (a
+        robot check, open_window). Sites may ask a headless browser "are you a robot" more often;
+        Muarrib never disguises it and never answers the check: it shows a window for the user."""
         if self._ctx is not None:
             return self._ctx
         if self._pw is None:
             from playwright.sync_api import sync_playwright
             self._pw = sync_playwright().start()
-        args = ["--lang=ar", "--start-minimized"]
+        headless = self.headless if headless is None else headless
+        args = ["--lang=ar"] + ([] if headless else ["--start-minimized"])
         if UBOL.is_dir():
             args += [f"--disable-extensions-except={UBOL}", f"--load-extension={UBOL}"]
-        # channel "chromium" is the full browser (the headless shell can't run extensions)
+        # channel "chromium" is the full browser: its new headless mode runs extensions (uBlock),
+        # which the separate headless shell can't
+        extra = {"no_viewport": True} if not headless else {}
         self._ctx = self._pw.chromium.launch_persistent_context(
-            str(self.profile), channel="chromium", headless=False, args=args, no_viewport=True, locale="ar")
+            str(self.profile), channel="chromium", headless=headless, args=args, locale="ar", **extra)
+        self._headed = not headless
         return self._ctx
 
+    def _relaunch(self, headless: bool):
+        """Close the browser and start it again with or without a window (same profile: cookies,
+        consent and passed checks stay)."""
+        if self._ctx is not None:
+            try:
+                self._ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._ctx = None
+        return self._context(headless)
+
     def _page(self):
+        if self._ctx is not None and not self._showing and self.headless == self._headed:
+            # the window the user needed is done with (back to headless), or the setting changed
+            self._relaunch(self.headless)
         ctx = self._context()
         pages = [p for p in ctx.pages if not p.url.startswith("chrome-extension://")]
         page = pages[0] if pages else ctx.new_page()
@@ -110,19 +135,36 @@ class Browser:
         except Exception:  # noqa: BLE001
             pass
 
-    def _human_check(self, page, is_blocked: Callable, site: str, wait: float = 180) -> None:
-        """A site asks "are you a robot": show the window for the user to answer, wait for it.
+    def _human_check(self, page, is_blocked: Callable, site: str, wait: float = 180):
+        """A site asks "are you a robot": show a window for the user to answer, wait for it, then
+        go back to headless. Returns the page to go on with (a new one after a relaunch).
         Muarrib never answers these checks itself."""
         if not is_blocked(page):
-            return
-        self.notify(f"{site} يطلب التحقق أنك لست روبوتاً: أجب عنه في نافذة متصفح مُعرّب التي ظهرت الآن.")
-        self._window(page, "normal")
-        end = time.time() + wait
-        while is_blocked(page) and time.time() < end:
-            page.wait_for_timeout(1000)
-        self._window(page, "minimized")
-        if is_blocked(page):
-            raise RuntimeError(f"لم يكتمل تحقق {site}. جرّب لاحقاً.")
+            return page
+        url = page.url
+        self._showing = True
+        try:
+            if not self._headed:  # headless has no window to show: start one on the same page
+                page = self._relaunch(False).new_page()
+                page.set_default_timeout(UA_TIMEOUT)
+                page.goto(url, wait_until="domcontentloaded")
+            if is_blocked(page):
+                self.notify(f"{site} يطلب التحقق أنك لست روبوتاً: أجب عنه في نافذة متصفح مُعرّب التي ظهرت الآن.")
+                self._window(page, "normal")
+                end = time.time() + wait
+                while is_blocked(page) and time.time() < end:
+                    page.wait_for_timeout(1000)
+            if is_blocked(page):
+                raise RuntimeError(f"لم يكتمل تحقق {site}. جرّب لاحقاً.")
+            url = page.url
+        finally:
+            self._showing = False
+        if self.headless:
+            page = self._page()  # back to headless, where the check was passed
+            page.goto(url, wait_until="domcontentloaded")
+        else:
+            self._window(page, "minimized")
+        return page
 
     def close(self) -> None:
         def _close():
@@ -150,7 +192,7 @@ class Browser:
                 page.wait_for_selector("article[data-testid=result], [data-testid=anomaly-modal]", timeout=15_000)
             except Exception:  # noqa: BLE001
                 pass
-            self._human_check(page, lambda p: p.query_selector("[data-testid=anomaly-modal]") is not None,
+            page = self._human_check(page, lambda p: p.query_selector("[data-testid=anomaly-modal]") is not None,
                               "DuckDuckGo")
             try:
                 page.wait_for_selector("article[data-testid=result]", timeout=15_000)
@@ -206,7 +248,7 @@ class Browser:
         def _do():
             page = self._page()
             page.goto(url, wait_until="domcontentloaded")
-            self._human_check(page, blocked, "جوجل", wait_human)
+            page = self._human_check(page, blocked, "جوجل", wait_human)
             if "udm=50" not in page.url:  # after the check Google may land elsewhere
                 page.goto(url, wait_until="domcontentloaded")
             # the answer streams in: wait until the text stops growing
@@ -223,9 +265,14 @@ class Browser:
         return self._run(_do, timeout=wait_human + 120)
 
     def open_window(self) -> None:
-        """Show the browser to the user (e.g. to accept Google's consent page once)."""
+        """Show the browser to the user (e.g. to accept Google's consent page once). The window
+        stays until Muarrib's next search, which goes back to headless (what was accepted stays)."""
         def _do():
-            page = self._page()
+            if not self._headed:
+                self._relaunch(False)
+            ctx = self._ctx
+            pages = [p for p in ctx.pages if not p.url.startswith("chrome-extension://")]
+            page = pages[0] if pages else ctx.new_page()
             page.goto("https://www.google.com/search?udm=50", wait_until="domcontentloaded")
             self._window(page, "normal")
         self._run(_do)

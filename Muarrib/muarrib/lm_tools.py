@@ -14,6 +14,7 @@ Run: python -m muarrib.lm_tools   (stdio; LM Studio's mcp.json does this)
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -51,7 +52,11 @@ _browser: Browser | None = None
 def browser() -> Browser:
     global _browser
     if _browser is None:
-        _browser = Browser(log=_log, notify=_log, profile=APP_DIR / "browser_profile_lm")
+        try:  # the same headless setting as Muarrib's own browser
+            headless = bool(json.loads((APP_DIR / "settings.json").read_text(encoding="utf-8")).get("browser_headless", True))
+        except (OSError, ValueError):
+            headless = True
+        _browser = Browser(log=_log, notify=_log, profile=APP_DIR / "browser_profile_lm", headless=headless)
     return _browser
 
 
