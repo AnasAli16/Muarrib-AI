@@ -19,7 +19,7 @@ from .adapters import (celeste, cuphead, klei, langfolder, renpy, rpgmaker, text
 from .core import arabic, integrity, lmstudio, names, packager, review, steam
 from .core.cache import TranslationCache
 from .core.detector import detect
-from .core.translator import TASHKEEL, Settings, Translator
+from .core.translator import PLAYER_GENDER, TASHKEEL, Settings, Translator
 
 APP_DIR = Path(__file__).resolve().parents[1]
 SETTINGS_FILE = APP_DIR / "settings.json"
@@ -134,6 +134,7 @@ class Service:
         return {
             "settings": {k: v for k, v in self.cfg.items() if k != "api_key"} | {"has_api_key": bool(self.cfg.get("api_key"))},
             "providers": PROVIDERS, "dialects": DIALECT_LABELS, "tashkeel": TASHKEEL, "modes": arabic.MODES,
+            "player_genders": PLAYER_GENDER,
             "busy": self._busy, "server": bool(self.server),
             "game": self._game_info() if self.detection else None,
             "recent": self.cfg.get("recent", []),
@@ -214,6 +215,7 @@ class Service:
                 "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES,
                 "font": self._game_font().name if self._game_font() else "",
                 "font_engines": d.engine in FONT_ENGINES,
+                "player_gender": self._player_gender(),
                 "size_tag": SIZE_TAG.get(d.engine)}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
@@ -272,7 +274,25 @@ class Service:
         return Settings(game_name=self._game_name(), provider="local",
                         dialect=c.get("dialect", "msa"), source_lang=c.get("source_lang", "en"),
                         glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
-                        context=bool(c.get("translate_context", False)))
+                        context=bool(c.get("translate_context", False)),
+                        player_gender=self._player_gender() if self.detection else "")
+
+    def _player_gender(self) -> str:
+        return self.cfg.get("player_gender", {}).get(self._game_name(), "")
+
+    def set_player_gender(self, value: str) -> dict:
+        """Who "you" is in this game: male / female / neutral ("" unspecified)."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        if value not in PLAYER_GENDER:
+            return {"ok": False, "error": "قيمة غير معروفة"}
+        genders = dict(self.cfg.get("player_gender", {}))
+        if value:
+            genders[self._game_name()] = value
+        else:
+            genders.pop(self._game_name(), None)
+        self.save_settings({"player_gender": genders})
+        return {"ok": True}
 
     def game_glossary(self) -> dict:
         f = self._work() / "glossary.json"
@@ -374,7 +394,7 @@ class Service:
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
         lst = self._names()
-        return {"ok": True, "names": [n.as_dict() for n in lst], "kinds": names.KINDS,
+        return {"ok": True, "names": [n.as_dict() for n in lst], "kinds": names.KINDS, "genders": names.GENDERS,
                 "title": self._game_title(), "extracted": (self._work() / names.NAMES_FILE).exists(),
                 "pending": sum(1 for n in lst if not n.approved)}
 
@@ -492,6 +512,8 @@ class Service:
                 n.ar = str(e.get("ar") or "").strip()
             if e.get("kind") in names.KINDS:
                 n.kind = e["kind"]
+            if e.get("gender") in names.GENDERS:
+                n.gender = e["gender"]
             if "approved" in e:
                 n.approved = bool(e["approved"]) and bool(n.ar)
             if n.approved:

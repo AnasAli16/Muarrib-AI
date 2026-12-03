@@ -38,7 +38,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..core.names import character_names
+from ..core.names import character_names, character_vars
 from .renpy_files import GameFiles, Node, load_rpyc, walk
 
 LANG = "muarrib"                 # our language's name inside Ren'Py
@@ -546,18 +546,51 @@ def ordered_texts(src: Source) -> list[str]:
     return [t for _, _, t in items]
 
 
-def speaker_notes(src: Source) -> dict[str, str]:
-    """Who says each dialogue line (the character's variable in the script, e.g. "mom"), so the
-    model gets gender and who is addressed right. Narration (no speaker) gets no note."""
+def speaker_notes(src: Source, speakers: dict[str, str] | None = None,
+                  genders: dict[str, str] | None = None) -> dict[str, str]:
+    """Who says each dialogue line, so the model gets gender and who is addressed right.
+    speakers: {variable: shown name} from the scripts ("@player" for the player); genders:
+    {shown name: male/female} from the names page. Without them, the variable ("mom").
+    Narration (no speaker) gets no note."""
+    speakers, genders = speakers or {}, genders or {}
     notes = {}
     for b in src.blocks:
         says = [st for st in b.stmts if st._cls.endswith(".Say")]
         for st, text in zip(says, b.texts):
             who = str(st.get("who") or "")
-            if (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{1,30}", who) and who not in ("extend", "narrator")
-                    and text not in notes):
+            if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,30}", who) or who in ("extend", "narrator")
+                    or text in notes):
+                continue
+            name = speakers.get(who)
+            if name == "@player":
+                notes[text] = "spoken by the player"
+            elif name:
+                g = genders.get(name)
+                notes[text] = f"spoken by {name}" + (f" ({g})" if g else "")
+            elif len(who) > 1:
                 notes[text] = f"spoken by the character '{who}'"
     return notes
+
+
+def speakers_of(gf: GameFiles) -> dict[str, str]:
+    """{variable: shown name} of the game's characters, from its .rpy scripts."""
+    out = {}
+    for n in gf.names():
+        if n.endswith(".rpy") and not n.startswith(("tl/", "renpy/")) and n != SETUP_FILE:
+            try:
+                out.update(character_vars(gf.read(n).decode("utf-8-sig", "replace")))
+            except Exception:  # noqa: BLE001 - one unreadable script: fewer speakers known
+                continue
+    return out
+
+
+def name_genders(glossary_file: Path | None) -> dict[str, str]:
+    """{name: gender} the user (or the model) set on the names page, kept next to the glossary."""
+    if glossary_file is None:
+        return {}
+    from ..core import names
+    found, _ignored = names.load(Path(glossary_file).parent)
+    return {n.src: n.gender for n in found if n.gender}
 
 
 def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False,
@@ -571,7 +604,8 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
             for k, v in src.names.items():
                 tr.s.glossary.setdefault(k, v)
     texts = ordered_texts(src)
-    result = tr.translate_all(texts, progress, stop, cache_only=cache_only, notes=speaker_notes(src))
+    notes = speaker_notes(src, speakers_of(GameFiles(gdir)), name_genders(glossary_file))
+    result = tr.translate_all(texts, progress, stop, cache_only=cache_only, notes=notes)
     if stop():
         log("أُوقفت الترجمة قبل الكتابة في اللعبة. ما تُرجم محفوظ في الذاكرة.")
         return

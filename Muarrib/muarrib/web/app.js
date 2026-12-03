@@ -195,7 +195,12 @@ function setGame(g) {
   sg.classList.add("show");
   sg.innerHTML = `<b>${esc(g.name)}</b><span class="muted">${esc(g.engine_name)}</span>`;
   call("game_glossary").then(x => ($("#gGlossary").value = (x && x.text) || ""));
+  if (S && S.player_genders) fill($("#qPlayer"), S.player_genders, g.player_gender || "");
 }
+$("#qPlayer").onchange = async () => {
+  const r = await call("set_player_gender", $("#qPlayer").value);
+  if (r && r.ok) { game.player_gender = $("#qPlayer").value; toast("حُفظ جنس اللاعب لهذه اللعبة"); }
+};
 
 // ------------------------------------------------------------------ arabize page
 async function quickSave() {
@@ -222,12 +227,12 @@ $("#btnNamesGo").onclick = () => { $("#namesDlg").close(); go("names"); };
 $("#btnNamesSkip").onclick = () => { $("#namesDlg").close(); namesSkipped.add(game.path); startArabize(); };
 
 // ------------------------------------------------------------------ names page
-let nmRows = [], nmKinds = {};
+let nmRows = [], nmKinds = {}, nmGenders = {};
 const NM_SOURCES = { engine: "بيانات اللعبة", text: "النصوص", web: "الإنترنت", glossary: "القاموس", user: "أضفته" };
 async function loadNames() {
   const r = await call("names_list");
   if (!r || !r.ok) return;
-  nmRows = r.names; nmKinds = r.kinds;
+  nmRows = r.names; nmKinds = r.kinds; nmGenders = r.genders || {};
   renderNames();
 }
 async function saveNames(entries, quiet) {
@@ -247,7 +252,7 @@ function renderNames() {
     ? `${nmRows.length} اسماً: ${done} معتمد، ${nmRows.length - done} ينتظر قرارك. المعروض ${rows.length}.`
     : "لا أسماء بعد. اضغط «استخراج الأسماء».";
   const t = $("#nmTable");
-  t.innerHTML = `<div class="tr head"><input type="checkbox" id="nmAll" title="تحديد كل المعروض"><span>الاسم في اللعبة</span><span>بالعربية (انقر للتعديل)</span><span>النوع</span><span>الحالة</span></div>`;
+  t.innerHTML = `<div class="tr head"><input type="checkbox" id="nmAll" title="تحديد كل المعروض"><span>الاسم في اللعبة</span><span>بالعربية (انقر للتعديل)</span><span>النوع</span><span title="جنس الشخصية: يُخبَر به النموذج مع كل سطر تقوله (Ren'Py)">الجنس</span><span>الحالة</span></div>`;
   for (const n of rows.slice(0, 600)) {
     const d = document.createElement("div");
     d.className = "tr" + (n.approved ? " approved" : "");
@@ -256,10 +261,12 @@ function renderNames() {
       <div class="src">${esc(n.src)}<div class="meta">${n.count ? `${n.count} مرة · ` : ""}${(n.sources || []).map(s => esc(NM_SOURCES[s] || s)).join("، ")}</div></div>
       <input class="nm-ar" dir="rtl" value="${esc(n.ar || "")}" placeholder="بلا اقتراح بعد">
       <select class="nm-kind">${kinds}</select>
+      <select class="nm-gender">${Object.entries(nmGenders).map(([k, v]) => `<option value="${k}"${k === (n.gender || "") ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
       <button class="ghost small nm-ok">${n.approved ? "✓ معتمد" : "اعتماد"}</button>`;
     const ar = d.querySelector(".nm-ar");
     ar.onchange = async () => { n.ar = ar.value.trim(); await saveNames([{ src: n.src, ar: n.ar, approved: n.approved && !!n.ar }], true); if (!n.ar) n.approved = false; renderNames(); };
     d.querySelector(".nm-kind").onchange = e => { n.kind = e.target.value; saveNames([{ src: n.src, kind: n.kind }], true); };
+    d.querySelector(".nm-gender").onchange = e => { n.gender = e.target.value; saveNames([{ src: n.src, gender: n.gender }], true); };
     d.querySelector(".nm-ok").onclick = async () => {
       n.ar = ar.value.trim();
       if (!n.approved && !n.ar) { toast("اكتب الاسم بالعربية أولاً", true); return; }

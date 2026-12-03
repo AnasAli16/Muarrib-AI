@@ -180,10 +180,36 @@ TASHKEEL_RULE = {
 }
 
 
-def system_prompt(ctx: "Settings") -> str:
+# Who "you" is in the game (the player): Arabic verbs, pronouns and adjectives change with it
+PLAYER_GENDER = {"": "غير محدد", "male": "ذكر", "female": "أنثى", "neutral": "يختاره اللاعب (صياغة محايدة)"}
+PLAYER_RULE = {
+    "male": "\n- The player is male. When a line speaks to the player (\"you\") or the player speaks, use "
+            "masculine Arabic forms.",
+    "female": "\n- The player is female. When a line speaks to the player (\"you\") or the player speaks, use "
+              "feminine Arabic forms.",
+    "neutral": "\n- The player's gender is not known (the player chooses it). When a line speaks to the player "
+               "(\"you\") or the player speaks, prefer Arabic wording that does not show gender (a noun, a "
+               "verbal noun, or a construction without gendered verbs and adjectives); only if that is "
+               "impossible, use the masculine.",
+}
+
+
+def glossary_for(glossary: dict[str, str], texts: Iterable[str] | None) -> dict[str, str]:
+    """The glossary entries a batch needs: those whose English appears in its texts (whole words,
+    any case). A game's glossary can hold hundreds of names; sending all with every batch slows
+    the model down. texts=None: the whole glossary."""
+    if texts is None or not glossary:
+        return dict(glossary)
+    blob = "\n".join(texts).lower()
+    return {k: v for k, v in glossary.items()
+            if k.strip() and re.search(rf"(?<![\w]){re.escape(k.strip().lower())}(?![\w])", blob)}
+
+
+def system_prompt(ctx: "Settings", texts: Iterable[str] | None = None) -> str:
     glossary = ""
-    if ctx.glossary:
-        lines = "\n".join(f"- {k} => {v}" for k, v in ctx.glossary.items())
+    gl = glossary_for(ctx.glossary, texts)
+    if gl:
+        lines = "\n".join(f"- {k} => {v}" for k, v in gl.items())
         glossary = f"\n\nGlossary (always use these renderings):\n{lines}"
     game = f' for the video game "{ctx.game_name}"' if ctx.game_name else ""
     return (
@@ -200,6 +226,7 @@ def system_prompt(ctx: "Settings") -> str:
         "any earlier lines and speaker notes given for context, to get meaning, gender, who is "
         "addressed and tone right. Translate only the JSON inputs, never the context lines.\n"
         "- Return only JSON: an object mapping each input id to its Arabic translation."
+        f"{PLAYER_RULE.get(getattr(ctx, 'player_gender', ''), '')}"
         f"{TASHKEEL_RULE.get(getattr(ctx, 'tashkeel', 'keep'), '')}"
         f"{glossary}"
     )
@@ -244,7 +271,7 @@ class ClaudeProvider(Provider):
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
                 output_config={"effort": "low"},
-                system=system_prompt(ctx),
+                system=system_prompt(ctx, texts),
                 messages=[{"role": "user", "content": user_message(payload, before, notes)}],
             )
         except self._anthropic.APIStatusError as e:
@@ -350,7 +377,7 @@ class LocalLLMProvider(Provider):
         return None
 
     def translate_batch(self, texts, ctx, before=None, notes=None):
-        system = system_prompt(ctx)
+        system = system_prompt(ctx, texts)
         payload = {str(i): t for i, t in enumerate(texts)}
         try:
             data = self._parse(self._chat(system, user_message(payload, before, notes)))
@@ -385,7 +412,8 @@ class Settings:
     source_lang: str = "en"
     glossary: dict[str, str] = field(default_factory=dict)
     tashkeel: str = "keep"  # "keep" as the model writes it, "none" stripped, "full" fully vowelled
-    context: bool = True    # send earlier lines and speaker notes with each batch (slower, more accurate)
+    context: bool = True    # send earlier lines with each batch (slower, more accurate)
+    player_gender: str = ""  # male / female / neutral (see PLAYER_GENDER); "" says nothing
 
 
 TASHKEEL = {"keep": "كما يكتبه النموذج", "none": "بدون تشكيل", "full": "تشكيل كامل"}
@@ -446,7 +474,8 @@ class Translator:
         # the lines just before each batch (in game order), shown to the model as context
         befores = ({i // bs: [protect(t)[0] for t in todo[max(0, i - CONTEXT_LINES):i]] for i in starts}
                    if self.s.context else {})
-        notes = (notes or {}) if self.s.context else {}
+        # speaker notes are a few words a line (who speaks, their gender): sent even without context
+        notes = notes or {}
 
         def work(job: tuple[int, list[str]]) -> tuple[list[str], dict[str, str], int]:
             n, batch = job

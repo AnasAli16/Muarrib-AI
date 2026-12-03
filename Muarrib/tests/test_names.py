@@ -53,6 +53,13 @@ class EngineNames(unittest.TestCase):
         self.assertEqual(names.character_names(rpy), ["Stella", "Enoch", "Kaneeka"])
         self.assertEqual({n.kind for n in names.renpy_names([rpy])}, {"character"})
 
+    def test_renpy_character_variables(self):
+        rpy = ('define s = Character("Stella", color="#fff")\n'
+               'default p = Character("[player_name]")\n'
+               'define n = Character(None, kind=nvl)\n'
+               "define e = Character(_('Enoch'))\n")
+        self.assertEqual(names.character_vars(rpy), {"s": "Stella", "p": "@player", "e": "Enoch"})
+
     def test_rpgmaker_actors(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "Actors.json").write_text(json.dumps(
@@ -69,6 +76,18 @@ class Model(unittest.TestCase):
             return {"names": {"Stella": "ستيلا", "Scarlet Hollow": "Scarlet هولو", "Duke": ""}}
         self.assertEqual(names.arabic_for(lst, ask, "Fake Game"), 1)
         self.assertEqual([n.ar for n in lst], ["ستيلا", "", ""])  # Latin mixed in or empty: no suggestion
+
+    def test_gender_with_the_arabic(self):
+        lst = [names.Name("Stella", kind="character"), names.Name("Sheriff Earl", kind="character"),
+               names.Name("Main Street", kind="place")]
+
+        def ask(system, user):
+            return {"names": {"Stella": {"ar": "ستيلا", "gender": "female"},
+                              "Sheriff Earl": {"ar": "الشريف إيرل", "gender": "male"},
+                              "Main Street": {"ar": "الشارع الرئيسي", "gender": "it"}}}
+        names.arabic_for(lst, ask, "G")
+        self.assertEqual([(n.ar, n.gender) for n in lst],
+                         [("ستيلا", "female"), ("الشريف إيرل", "male"), ("الشارع الرئيسي", "")])
 
     def test_from_web(self):
         def ask(system, user):
@@ -120,10 +139,30 @@ class ServiceNames(unittest.TestCase):
             _lst, ignored = names.load(work)
             self.assertIn("Smart", ignored)
 
-            s.names_save([{"src": "Stella", "ar": "ستيلّا", "approved": True}])  # edited after approval
+            s.names_save([{"src": "Stella", "ar": "ستيلّا", "approved": True, "gender": "female"}])
             s.names_save([{"src": "Bo", "approved": False}])
             gloss = json.loads(work.joinpath("glossary.json").read_text(encoding="utf-8"))
             self.assertEqual(gloss, {"Stranger": "غريب", "Stella": "ستيلّا"})
+            from muarrib.adapters import renpy
+            self.assertEqual(renpy.name_genders(work / "glossary.json"), {"Stella": "female"})
+
+    def test_player_gender_per_game(self):
+        from muarrib import service
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(service, "WORK_DIR", Path(d) / "work"), \
+                mock.patch.object(service, "SETTINGS_FILE", Path(d) / "settings.json"):
+            s = service.Service()
+            s.cfg = {}
+            s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "GameA")
+            self.assertEqual(s._settings().player_gender, "")
+            self.assertTrue(s.set_player_gender("female")["ok"])
+            self.assertFalse(s.set_player_gender("robot")["ok"])
+            self.assertEqual(s._settings().player_gender, "female")
+            s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "GameB")
+            self.assertEqual(s._settings().player_gender, "")         # each game its own
+            s.detection = types.SimpleNamespace(engine="renpy", extra={}, root=Path(d) / "GameA")
+            s.set_player_gender("")
+            self.assertEqual(s.cfg["player_gender"], {})
 
 
 if __name__ == "__main__":

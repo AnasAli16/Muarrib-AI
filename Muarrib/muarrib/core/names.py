@@ -17,6 +17,7 @@ from .arabic import has_arabic
 
 NAMES_FILE = "names.json"
 KINDS = {"character": "شخصية", "place": "مكان", "name": "اسم"}
+GENDERS = {"": "—", "male": "ذكر", "female": "أنثى"}
 
 # Text that isn't words: engine tags {...} [...] <...>, format codes, escaped newlines
 _TAG_RE = re.compile(r"\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>|%[sdif]|\\n")
@@ -45,6 +46,7 @@ class Name:
     sources: list[str] = field(default_factory=list)  # engine / text / web / glossary / user
     count: int = 0              # times it appears in the game's texts
     approved: bool = False
+    gender: str = ""            # a character's: male / female ("" unknown); the translator is told
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -86,6 +88,8 @@ def merge(old: list[Name], found: Iterable[Name], ignored: set[str] = frozenset(
             n.kind = f.kind
         if not n.ar and f.ar:
             n.ar = f.ar
+        if not n.gender and f.gender:
+            n.gender = f.gender
     return sorted(by.values(), key=lambda n: (n.approved, -n.count, n.src))
 
 
@@ -146,6 +150,23 @@ _CHAR_RE = re.compile(r"""^\s*(?:define|default)\s+[\w.]+\s*=\s*(?:Dynamic)?Char
                           (["'])(?P<name>[^"'\n]+?)\1""", re.M | re.X)
 
 
+_CHAR_VAR_RE = re.compile(r"""^\s*(?:define|default)\s+(?P<var>[A-Za-z_]\w*)\s*=\s*(?:Dynamic)?Character\(\s*
+                              (?:_\(\s*)?(?:(["'])(?P<name>[^"'\n]*?)\2|None)""", re.M | re.X)
+
+
+def character_vars(rpy_text: str) -> dict[str, str]:
+    """{variable: shown name} of a Ren'Py script's characters ("s" -> "Stella"). A name made from
+    a variable ("[player_name]") is the player: "@player"."""
+    out = {}
+    for m in _CHAR_VAR_RE.finditer(rpy_text):
+        name = (m.group("name") or "").strip()
+        if "player" in name.lower() and "[" in name:
+            out[m.group("var")] = "@player"
+        elif name and not re.search(r"[\[\]{}%]", name):
+            out[m.group("var")] = name
+    return out
+
+
 def character_names(rpy_text: str) -> list[str]:
     """Speaker names given to Character("Name") in one Ren'Py script (not "[player_name]")."""
     out = []
@@ -197,7 +218,9 @@ AR_SYSTEM = (
     "- Places and groups: transliterate them too; only when a name is ordinary English words whose "
     "meaning the player must understand, give a short natural Arabic rendering of the meaning.\n"
     "- A name of several words keeps its words in the same order.\n"
-    'Return only JSON: {{"names": {{"English name": "الاسم بالعربية"}}}}')
+    "- For a character, also give its gender (male or female) when the name, a title (Mr, Aunt, "
+    "Sheriff...) or what you know of this game makes it clear; otherwise an empty string.\n"
+    'Return only JSON: {{"names": {{"English name": {{"ar": "الاسم بالعربية", "gender": "male|female|"}}}}}}')
 
 
 def good_arabic(ar) -> str:
@@ -222,10 +245,14 @@ def arabic_for(names: list[Name], ask: Callable[[str, str], dict], game: str,
             data = {}
         if isinstance(data, dict):
             for n in part:
-                ar = good_arabic(data.get(n.src))
+                v = data.get(n.src)
+                ar = good_arabic(v.get("ar") if isinstance(v, dict) else v)
                 if ar:
                     n.ar = ar
                     got += 1
+                g = v.get("gender") if isinstance(v, dict) else ""
+                if g in ("male", "female") and not n.gender:
+                    n.gender = g
         if progress:
             progress(min(i + batch, len(names)), len(names))
     return got

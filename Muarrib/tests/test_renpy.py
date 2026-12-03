@@ -115,8 +115,14 @@ class RenpyFiles(unittest.TestCase):
             stmts = load_rpyc(gf.read("tl/english/script.rpyc"))
             self.assertEqual(stmts[0].get("identifier"), "start_1")
             # who speaks each line goes to the model as a note
-            notes = renpy.speaker_notes(renpy.read_source(root, lambda m: None))
+            src = renpy.read_source(root, lambda m: None)
+            notes = renpy.speaker_notes(src)
             self.assertEqual(notes.get('Hello, "friend"!'), "spoken by the character 'ant'")
+            # the shown name and its gender (names page), and the player
+            notes = renpy.speaker_notes(src, {"ant": "Antonia"}, {"Antonia": "female"})
+            self.assertEqual(notes.get('Hello, "friend"!'), "spoken by Antonia (female)")
+            notes = renpy.speaker_notes(src, {"ant": "@player"})
+            self.assertEqual(notes.get('Hello, "friend"!'), "spoken by the player")
 
     def test_untrusted_pickle_runs_nothing(self):
         class Evil:

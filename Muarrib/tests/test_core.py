@@ -160,6 +160,25 @@ class TranslatorFlow(unittest.TestCase):
         self.assertIn("- 0: spoken by 'mom'", msg)
         self.assertTrue(msg.endswith('{"0": "Hi"}'))
 
+    def test_player_gender_in_prompts(self):
+        from muarrib.core.review import TASK_FIX, _system
+        from muarrib.core.translator import system_prompt
+        self.assertIn("The player is female", system_prompt(Settings(player_gender="female")))
+        self.assertIn("does not show gender", system_prompt(Settings(player_gender="neutral")))
+        self.assertNotIn("The player", system_prompt(Settings()))           # unspecified: nothing said
+        self.assertIn("The player is male", _system(Settings(player_gender="male"), TASK_FIX))
+
+    def test_glossary_only_for_the_batch(self):
+        from muarrib.core.translator import glossary_for, system_prompt
+        g = {"Stella": "ستيلا", "Bo": "بو", "Scarlet Hollow": "سكارليت هولو"}
+        self.assertEqual(glossary_for(g, ["Stella met Bob in scarlet hollow."]),
+                         {"Stella": "ستيلا", "Scarlet Hollow": "سكارليت هولو"})  # not "Bo" inside "Bob"
+        self.assertEqual(glossary_for(g, None), g)
+        p = system_prompt(Settings(glossary=g), ["Bo waves."])
+        self.assertIn("Bo => بو", p)
+        self.assertNotIn("Stella", p)
+        self.assertNotIn("Glossary", system_prompt(Settings(glossary=g), ["Nothing here."]))
+
     def test_tashkeel_none_strips(self):
         with tempfile.TemporaryDirectory() as d:
             tr = self.make(d, {"Go": "اِذْهَبْ"}, tashkeel="none")
@@ -217,7 +236,8 @@ class ReviewContext(unittest.TestCase):
             tr._provider = Spy({})
             tr.translate_all(["One line", "Two line"], notes={"Two line": "spoken by 'mom'"})
             tr.cache.close()
-        self.assertEqual(seen, [(None, None), (None, None)])
+        # no earlier lines; the short speaker note (who, and their gender) still goes
+        self.assertEqual(seen, [(None, None), (None, {0: "spoken by 'mom'"})])
 
 
 class ReviewKeepOriginal(unittest.TestCase):
