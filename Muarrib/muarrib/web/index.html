@@ -300,6 +300,23 @@
       <label class="check" title="مفعّل: يعمل المتصفح بلا نافذة، وتظهر نافذة فقط إن طلب موقع التحقق أنك لست روبوتاً (محركات البحث تطلبه كثيراً في هذا الوضع). معطّل: نافذة مصغّرة في شريط المهام طوال البحث، والتحقق أندر.">
         <input type="checkbox" id="sHeadless"> متصفح مُعرّب بلا نافذة (headless)</label>
     </div>
+    <div class="card prompts-card">
+      <div class="row between"><h2>تعليمات النموذج</h2><span id="prEdited" class="pill hidden">معدّلة</span></div>
+      <p class="muted small">ما يُرسل للنموذج المحلي مع كل طلب. عدّل القواعد كما تريد؛ مُعرّب يضيف حولها ما يتغير مع اللعبة
+        (اسمها، اللهجة، جنس اللاعب، التشكيل، القاموس). التعديل يسري فوراً على الدفعات والرسائل القادمة.</p>
+      <div class="row gap wrap">
+        <select id="prKey" class="grow"></select>
+        <button class="ghost small" id="btnPrPreview" title="التعليمات كاملة كما يستلمها النموذج الآن، للعبة المختارة">👁 المعاينة الكاملة</button>
+      </div>
+      <p class="muted small" id="prDesc"></p>
+      <textarea id="prText" rows="12" dir="ltr" spellcheck="false"></textarea>
+      <div class="row gap">
+        <button class="primary small" id="btnPrSave">حفظ</button>
+        <button class="ghost small" id="btnPrReset">استعادة الأصل</button>
+        <span class="muted small" id="prCount"></span>
+      </div>
+      <pre id="prPreview" class="pr-preview hidden" dir="ltr"></pre>
+    </div>
     <div class="cols">
       <div class="card">
         <h2>الترجمة</h2>

@@ -185,6 +185,9 @@ details.adv[open] summary { margin-bottom: 8px; }
 .aprop .done { font-size: 13px; color: var(--muted); }
 .aprop .new-instr { margin: 4px 0; font-weight: 600; }
 .notes-card textarea { width: 100%; margin: 6px 0; }
+.prompts-card textarea { width: 100%; margin: 6px 0; font-family: Consolas, "Segoe UI", monospace; font-size: 13px; }
+.pr-preview { white-space: pre-wrap; max-height: 360px; overflow-y: auto; background: var(--panel2); border-radius: 8px;
+  padding: 10px; font-size: 12px; margin-top: 8px; text-align: left; }
 .pill.over { background: #4a1f1f; color: #ff9b9b; }
 .aprop .batch { max-height: 420px; overflow-y: auto; margin-top: 6px; border-top: 1px solid var(--line); }
 .aprop .brow { display: grid; grid-template-columns: 24px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }

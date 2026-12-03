@@ -55,7 +55,7 @@ function go(page) {
   if (page === "names" && game) loadNames();
   if (page === "assistant" && game) loadNotes();
   if (page === "installer" && game) loadInstaller();
-  if (page === "settings") loadLm();
+  if (page === "settings") { loadLm(); loadPrompts(); }
   if (["arabize", "names", "review", "assistant"].includes(page)) ensureModels();
 }
 $$("nav a").forEach(a => (a.onclick = () => go(a.dataset.page)));
@@ -908,6 +908,51 @@ async function loadLm() {
 }
 $("#btnLmRefresh").onclick = loadLm;
 $("#btnBrowser").onclick = () => call("browser_open");
+
+// ------------------------------------------------------------------ the model's instructions (settings)
+let prList = [];
+function prCurrent() { return prList.find(p => p.key === $("#prKey").value); }
+function prShow() {
+  const p = prCurrent();
+  if (!p) return;
+  $("#prDesc").textContent = p.desc;
+  $("#prText").value = p.text;
+  $("#prEdited").classList.toggle("hidden", !p.edited);
+  $("#prPreview").classList.add("hidden");
+  prCountShow();
+}
+function prCountShow() {
+  const p = prCurrent(), t = $("#prText").value;
+  const changed = p && t.trim() !== p.default.trim();
+  $("#prCount").textContent = `≈ ${estimateTokens(t)} رمز${changed ? " · يختلف عن الأصل" : ""}`;
+}
+async function loadPrompts() {
+  const r = await call("prompts_list");
+  if (!r || !r.ok) return;
+  const keep = $("#prKey").value;
+  prList = r.prompts;
+  fill($("#prKey"), Object.fromEntries(prList.map(p => [p.key, p.label + (p.edited ? " ✎" : "")])), keep || prList[0].key);
+  prShow();
+}
+$("#prKey").onchange = prShow;
+$("#prText").oninput = prCountShow;
+$("#btnPrSave").onclick = async () => {
+  const r = await call("save_prompt", $("#prKey").value, $("#prText").value);
+  if (r && r.ok) { toast(r.edited ? "حُفظت التعليمات المعدّلة" : "التعليمات كالأصل"); loadPrompts(); }
+};
+$("#btnPrReset").onclick = async () => {
+  if (!confirm("إرجاع هذه التعليمات لنصها الأصلي؟")) return;
+  const r = await call("reset_prompt", $("#prKey").value);
+  if (r && r.ok) { toast("أُعيدت التعليمات الأصلية"); loadPrompts(); }
+};
+$("#btnPrPreview").onclick = async () => {
+  const box = $("#prPreview");
+  if (!box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+  const r = await call("prompt_preview", $("#prKey").value);
+  if (!r || !r.ok) return;
+  box.textContent = `≈ ${r.tokens} رمز\n\n${r.text}`;
+  box.classList.remove("hidden");
+};
 $("#sHeadless").onchange = async () => {
   const on = $("#sHeadless").checked;
   const r = await call("set_browser_headless", on);

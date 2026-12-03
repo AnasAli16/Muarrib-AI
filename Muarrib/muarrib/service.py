@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, klei, langfolder, renpy, rpgmaker, textfiles, unity, unity_fonts,
                        unity_setup, unreal)
-from .core import arabic, integrity, lmstudio, names, packager, review, steam
+from .core import arabic, integrity, lmstudio, names, packager, prompts, review, steam
 from .core.cache import TranslationCache
 from .core.detector import detect
 from .core.translator import PLAYER_GENDER, TASHKEEL, Settings, Translator
@@ -84,6 +84,7 @@ class Service:
     def __init__(self):
         self.events: queue.Queue = queue.Queue()
         self.cfg = load_settings()
+        prompts.set_user(self.cfg.get("prompts"))  # the user's edits of the model's instructions
         self.detection = None
         self.server: unity.TranslationServer | None = None
         self._stop = threading.Event()
@@ -159,6 +160,49 @@ class Service:
         self.cfg.update(values)
         SETTINGS_FILE.write_text(json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         return {"ok": True}
+
+    # ------------------------------------------------------------------ the model's instructions
+    def prompts_list(self) -> dict:
+        """Every editable instruction: its current text, the default, and whether it was edited."""
+        return {"ok": True, "prompts": [
+            {"key": k, "label": v["label"], "desc": v["desc"], "text": prompts.get(k),
+             "default": prompts.default(k), "edited": prompts.edited(k)} for k, v in prompts.DEFAULTS.items()]}
+
+    def save_prompt(self, key: str, text: str) -> dict:
+        """The user's version of one instruction ("" or the default text: back to the default)."""
+        if key not in prompts.DEFAULTS:
+            return {"ok": False, "error": "تعليمات غير معروفة"}
+        user = dict(self.cfg.get("prompts") or {})
+        text = str(text or "").replace("\r\n", "\n")
+        if text.strip() and text.strip() != prompts.default(key).strip():
+            user[key] = text
+        else:
+            user.pop(key, None)
+        self.save_settings({"prompts": user})
+        prompts.set_user(user)  # read again at each batch and each assistant message: takes effect now
+        return {"ok": True, "edited": prompts.edited(key)}
+
+    def reset_prompt(self, key: str) -> dict:
+        return self.save_prompt(key, "")
+
+    def prompt_preview(self, key: str) -> dict:
+        """The whole instruction as the model gets it now, for the selected game (or none)."""
+        if key not in prompts.DEFAULTS:
+            return {"ok": False, "error": "تعليمات غير معروفة"}
+        from .core.translator import system_prompt
+        st = self._settings() if self.detection else Settings()
+        gloss = "\n\n[+ أسماء القاموس الموجودة في نصوص كل دفعة]" if st.glossary else ""
+        if key == "translate":
+            text = system_prompt(st, []) + gloss
+        elif key == "review":
+            text = review._system(st, review.TASK_FIX, []) + gloss
+        elif key == "assistant":
+            text = (self._get_assistant()._history()[0]["content"] if self.detection
+                    else prompts.get("assistant"))
+        else:
+            text = prompts.get(key, self._game_title() if self.detection else "اسم اللعبة")
+        from .core.assistant import estimate_tokens
+        return {"ok": True, "text": text, "tokens": estimate_tokens(text)}
 
     def steam_games(self) -> list[dict]:
         try:
