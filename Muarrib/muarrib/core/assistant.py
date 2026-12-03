@@ -36,6 +36,9 @@ You can act only through the tools. Look before you propose:
   both propose_glossary (future translations) and propose_replace_word (lines already translated;
   pass the word without "ال" when it also appears attached to لـ/بـ). Keep every code marker of the English
   ({0}, <b>, %s, \\n ...) exactly. After fixes, offer propose_reapply so they reach the game.
+- To change many lines the same way (a character's gender, the tone of a scene, a renamed term in
+  its context), use propose_retranslate with a short clear instruction and search and/or speaker.
+  Tell the user how many lines it covered; it can take a while.
 - Display problems (lines in the wrong order, reversed or unjoined letters, boxes instead of
   letters, wrong font): these come from how the game draws text, not from the translation. You
   cannot fix them. Describe what you see precisely so the user can pass it to the developer.
@@ -77,6 +80,16 @@ TOOLS = [
      "parameters": {"type": "object", "properties": {
          "old_arabic": {"type": "string"}, "new_arabic": {"type": "string"}},
          "required": ["old_arabic", "new_arabic"]}},
+    {"name": "propose_retranslate", "description": "Rewrite a group of saved translations with one "
+     "instruction, e.g. make a character's lines feminine, a more formal tone, use a new name. Lines are "
+     "picked by a word or phrase they contain (English or Arabic) and/or by the character who speaks them "
+     "(Ren'Py games). The local model rewrites them; the user accepts all or some. Slow for many lines.",
+     "parameters": {"type": "object", "properties": {
+         "instruction": {"type": "string", "description": "what to change, clear and short (English is best)"},
+         "search": {"type": "string", "description": "only lines containing this text (English or Arabic)"},
+         "speaker": {"type": "string", "description": "only lines this character says (its name in the game)"},
+         "limit": {"type": "integer", "description": "at most this many lines (default 40, up to 200)"}},
+         "required": ["instruction"]}},
     {"name": "propose_reapply", "description": "Propose rebuilding the game's Arabization from the saved "
      "translations so accepted fixes appear in the game. The user must accept it.",
      "parameters": {"type": "object", "properties": {}}},
@@ -143,6 +156,13 @@ class Context:
     engine: str
     info: Callable[[], dict]
     glossary: Callable[[], dict]
+    # group retranslation (given by the service): pick saved lines by text and/or speaker, and
+    # have the local model rewrite them with an instruction
+    select_lines: Callable[[str, str, int], "list[tuple[str, str]] | str"] | None = None
+    retranslate: Callable[[list, str], list[dict]] | None = None
+
+
+RETRANSLATE_MAX = 200  # lines one group proposal may hold (the user checks each)
 
 
 _HARAKAT = re.compile("[ً-ْٰـ]")
@@ -280,6 +300,32 @@ class Assistant:
             return self._propose("replace", {"old_arabic": old, "new_arabic": new, "lines": n})
         if name == "propose_reapply":
             return self._propose("reapply", {})
+        if name == "propose_retranslate":
+            instr = str(args.get("instruction") or "").strip()
+            search = str(args.get("search") or "").strip()
+            speaker = str(args.get("speaker") or "").strip()
+            if not instr:
+                return "اكتب التعليمة: ما الذي يتغير في هذه الأسطر؟"
+            if not (search or speaker):
+                return "حدّد الأسطر بكلمة (search) أو بالشخصية المتكلمة (speaker)."
+            if not (c.select_lines and c.retranslate):
+                return "إعادة ترجمة مجموعة غير متاحة هنا."
+            try:
+                limit = max(1, min(RETRANSLATE_MAX, int(args.get("limit") or 40)))
+            except (TypeError, ValueError):
+                limit = 40
+            rows = c.select_lines(search, speaker, limit)
+            if isinstance(rows, str):
+                return rows  # e.g. the speaker isn't known
+            if not rows:
+                return "لم أجد أسطراً مترجمة بهذا البحث أو لهذه الشخصية."
+            self.log(f"إعادة ترجمة {len(rows)} سطراً: {instr}")
+            items = c.retranslate(rows, instr)
+            if not items:
+                return f"قرأ النموذج {len(rows)} سطراً ولم يقترح تغييراً على أي منها."
+            msg = self._propose("batch", {"instruction": instr, "search": search, "speaker": speaker,
+                                          "items": items, "lines": len(items)})
+            return f"{msg} ({len(items)} سطراً تغيّر من {len(rows)})"
         if name in ("web_search", "read_web_page", "ask_google_ai"):
             if not self.web:
                 return "البحث في الإنترنت متوقف. اطلب من المستخدم تفعيله من الصفحة."

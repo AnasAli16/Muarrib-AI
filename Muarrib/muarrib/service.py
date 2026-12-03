@@ -1130,7 +1130,8 @@ class Service:
                 game_name=self._game_name(), game_root=Path(d.root) if d else None,
                 engine=d.engine_name if d else "", glossary=self._glossary,
                 info=lambda: {k: v for k, v in self._game_info().items()
-                              if k in ("name", "engine_name", "installed", "cached", "mode")})
+                              if k in ("name", "engine_name", "installed", "cached", "mode")},
+                select_lines=self._select_lines, retranslate=self._retranslate)
             self._assistant = assistant.Assistant(
                 ctx, self.cfg.get("local_url") or "http://localhost:1234/v1", "", log=self.log)
         return self._assistant
@@ -1281,6 +1282,7 @@ class Service:
                  "search_translations": "يبحث في الترجمات…", "find_problems": "يفحص الترجمات…",
                  "propose_translation_fix": "يقترح تصحيحاً…", "propose_glossary": "يقترح مصطلحاً…",
                  "propose_reapply": "يقترح إعادة التطبيق…", "propose_replace_word": "يقترح استبدالاً…",
+                 "propose_retranslate": "يعيد ترجمة مجموعة أسطر (قد يأخذ وقتاً)…",
                  "web_search": "يبحث في الإنترنت…", "read_web_page": "يقرأ صفحة من الإنترنت…",
                  "ask_google_ai": "يسأل وضع الذكاء الاصطناعي في جوجل…"}
 
@@ -1308,8 +1310,9 @@ class Service:
         a = getattr(self, "_assistant", None)
         return {"proposals": [p.as_dict() for p in a.proposals.values()] if a else []}
 
-    def assistant_decide(self, pid: int, accept: bool, arabic: str | None = None) -> dict:
-        """Accept or reject one proposal. Accepting is the only way an assistant change happens."""
+    def assistant_decide(self, pid: int, accept: bool, arabic=None) -> dict:
+        """Accept or reject one proposal. Accepting is the only way an assistant change happens.
+        arabic: the user's edited text; for a group (batch), the lines kept: [{english, arabic}]."""
         a = getattr(self, "_assistant", None)
         p = a.proposals.get(int(pid)) if a else None
         if not p or p.status != "pending":
@@ -1338,6 +1341,20 @@ class Service:
             changed = {s: a.replace(old, new) for s, a in cache.all() if old in a}
             cache.put_many(changed)
             self.log(f"استُبدلت «{old}» بـ«{new}» في {len(changed)} سطراً")
+        elif p.kind == "batch":
+            # arabic: the lines the user kept checked, possibly edited: [{english, arabic}]
+            chosen = arabic if isinstance(arabic, list) else p.data["items"]
+            own = {it["english"] for it in p.data["items"]}
+            done = {str(it["english"]): str(it["arabic"]).strip() for it in chosen
+                    if isinstance(it, dict) and it.get("english") in own and str(it.get("arabic") or "").strip()}
+            if not done:
+                return {"ok": False, "error": "لم تحدّد أي سطر"}
+            TranslationCache(self._game_name()).put_many(done)
+            for it in p.data["items"]:
+                it["accepted"] = it["english"] in done
+                if it["english"] in done:
+                    it["arabic"] = done[it["english"]]
+            self.log(f"حُفظت {len(done)} ترجمة من {len(p.data['items'])} ({p.data['instruction'][:60]})")
         elif p.kind == "reapply":
             r = self.arabize(cache_only=True)
             if not r.get("ok"):
@@ -1345,6 +1362,68 @@ class Service:
         p.status = "accepted"
         self._save_chat()
         return {"ok": True, "proposal": p.as_dict()}
+
+    # ------------------------------------------------------------------ group retranslation
+    def _speaker_of(self) -> dict[str, str]:
+        """{English line: who says it (shown name)} for a Ren'Py game; {} for other engines.
+        Read once per game (reading the scripts takes a few seconds)."""
+        d = self.detection
+        if not d or d.engine != "renpy":
+            return {}
+        cached = getattr(self, "_speakers", None)
+        if cached and cached[0] == str(d.root):
+            return cached[1]
+        from .adapters.renpy_files import GameFiles
+        root = Path(d.root)
+        src = renpy.read_source(root, lambda m: None)
+        names_of = renpy.speakers_of(GameFiles(renpy.game_dir(root)))
+        out: dict[str, str] = {}
+        for b in src.blocks:
+            says = [st for st in b.stmts if st._cls.endswith(".Say")]
+            for st, text in zip(says, b.texts):
+                who = str(st.get("who") or "")
+                name = names_of.get(who, who)
+                if name and text not in out:
+                    out[text] = "player" if name == "@player" else name
+        self._speakers = (str(d.root), out)
+        return out
+
+    def _select_lines(self, search: str = "", speaker: str = "", limit: int = 40):
+        """Saved translations (in game order) containing `search` (English or Arabic) and/or said
+        by `speaker` (its name in the game, or its Arabic name from the glossary). A message
+        (str) when the speaker isn't known."""
+        from .core.assistant import _norm
+        kept = self._kept()
+        rows = [(s, a) for s, a in TranslationCache(self._game_name()).ordered()
+                if a and a != s and s not in kept]
+        if speaker:
+            said = self._speaker_of()
+            if not said:
+                return "تحديد الأسطر بالمتكلم متاح لألعاب Ren'Py فقط. حدّدها بكلمة (search)."
+            want = speaker.strip().lower()
+            if want in ("اللاعب", "the player", "you", "أنت"):
+                want = "player"
+            for en, ar in self._glossary().items():  # the user may name the character in Arabic
+                if _norm(ar) == _norm(speaker):
+                    want = en.lower()
+            known = {n.lower() for n in said.values()}
+            if want not in known:
+                close = sorted(n for n in set(said.values()) if want[:3] in n.lower())[:8]
+                return f"لا أعرف متكلماً اسمه «{speaker}»." + (f" الأقرب: {', '.join(close)}" if close else "")
+            rows = [(s, a) for s, a in rows if said.get(s, "").lower() == want]
+        if search:
+            q, qn = search.lower(), _norm(search)
+            rows = [(s, a) for s, a in rows if q in s.lower() or qn in _norm(a)]
+        return rows[:max(1, int(limit))]
+
+    def _retranslate(self, rows: list[tuple[str, str]], instruction: str) -> list[dict]:
+        """The local model rewrites these lines following the instruction (with the lines before
+        each for context). Only lines it changed come back: [{english, old, arabic}]."""
+        r = review.Reviewer(self._settings(), self.log)
+        items = [review.Item(s, a, [], instruction) for s, a in rows]
+        review.add_context(items, TranslationCache(self._game_name()).ordered())
+        fixed = r.run(items, should_stop=self._stop.is_set)
+        return [{"english": it.src, "old": it.ar, "arabic": it.fix} for it in fixed]
 
     def assistant_reset(self) -> dict:
         self._assistant = None

@@ -474,7 +474,43 @@ $("#btnChatHistory").onclick = () => { $("#histSearch").value = ""; loadHistory(
 $("#btnHistClose").onclick = () => $("#historyDlg").close();
 $("#btnChatRename").onclick = () => renameChat(chatId, $("#chatTitle").textContent);
 $("#btnChatDelete").onclick = () => deleteChat(chatId, $("#chatTitle").textContent);
-const PROP_KIND = { fix: "تصحيح ترجمة", glossary: "إضافة للقاموس", replace: "استبدال في كل الترجمات", reapply: "تطبيق على اللعبة" };
+const PROP_KIND = { fix: "تصحيح ترجمة", glossary: "إضافة للقاموس", replace: "استبدال في كل الترجمات", reapply: "تطبيق على اللعبة",
+  batch: "إعادة ترجمة مجموعة" };
+// A group retranslation: every line with a checkbox and editable new text; accepting saves the checked ones
+function batchCard(p, d) {
+  const who = [p.speaker && `المتكلم: ${p.speaker}`, p.search && `البحث: ${p.search}`].filter(Boolean).join(" · ");
+  d.insertAdjacentHTML("beforeend", `<div class="new-instr">${esc(p.instruction)}</div>
+    <div class="kind">${p.lines} سطراً${who ? " · " + esc(who) : ""}</div><div class="batch"></div>`);
+  const list = d.querySelector(".batch");
+  const pending = p.status === "pending";
+  for (const it of p.items) {
+    const row = document.createElement("div");
+    row.className = "brow" + (!pending && !it.accepted ? " off" : "");
+    row.innerHTML = `${pending ? `<input type="checkbox" checked>` : `<span>${it.accepted ? "✓" : "✗"}</span>`}
+      <div><div class="en">${esc(it.english)}</div><div class="old">${esc(it.old)}</div>
+      <div class="new"${pending ? ' contenteditable="true"' : ""}>${esc(it.arabic)}</div></div>`;
+    row._item = it;
+    list.appendChild(row);
+  }
+  if (!pending) return;
+  const bar = document.createElement("div");
+  bar.className = "row gap"; bar.style.marginTop = "8px";
+  bar.innerHTML = `<button class="primary small">قبول المحدد</button><button class="ghost small">تحديد الكل</button><button class="ghost small">رفض الكل</button>`;
+  const [ok, all, no] = bar.querySelectorAll("button");
+  all.onclick = () => {
+    const boxes = $$(".brow input", list), on = boxes.some(b => !b.checked);
+    boxes.forEach(b => (b.checked = on));
+  };
+  ok.onclick = async () => {
+    const kept = $$(".brow", list).filter(r => r.querySelector("input").checked)
+      .map(r => ({ english: r._item.english, arabic: r.querySelector(".new").textContent.trim() }));
+    if (!kept.length) { toast("حدّد سطراً واحداً على الأقل", true); return; }
+    const r = await call("assistant_decide", p.id, true, kept);
+    if (r && r.ok) { toast(`حُفظت ${kept.length} ترجمة ✓`); refreshAsstProps(); }
+  };
+  no.onclick = async () => { await call("assistant_decide", p.id, false, null); refreshAsstProps(); };
+  d.appendChild(bar);
+}
 function renderAsstProps(list) {
   const box = $("#asstProps");
   box.innerHTML = "";
@@ -486,9 +522,12 @@ function renderAsstProps(list) {
     if (p.kind === "fix") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>${p.reason ? `<div class="kind">${esc(p.reason)}</div>` : ""}`;
     else if (p.kind === "glossary") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>`;
     else if (p.kind === "replace") body = `<div class="old">${esc(p.old_arabic)}</div><div class="new">${esc(p.new_arabic)}</div><div class="kind">${p.lines} سطراً</div>`;
-    else body = `<div>إعادة بناء التعريب من الترجمات المحفوظة ليظهر ما قبلته في اللعبة.</div>`;
+    else if (p.kind === "reapply") body = `<div>إعادة بناء التعريب من الترجمات المحفوظة ليظهر ما قبلته في اللعبة.</div>`;
     d.innerHTML = `<div class="kind">#${p.id} · ${PROP_KIND[p.kind] || p.kind}</div>${body}`;
-    if (p.status === "pending") {
+    if (p.kind === "batch") {
+      batchCard(p, d);
+      if (p.status !== "pending") d.insertAdjacentHTML("beforeend", `<div class="done">${p.status === "accepted" ? "✓ مقبول" : "✗ مرفوض"}</div>`);
+    } else if (p.status === "pending") {
       const nw = d.querySelector(".new");
       if (nw) nw.contentEditable = "true";  // the user may adjust the text before accepting
       const row = document.createElement("div");
