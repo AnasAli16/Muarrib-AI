@@ -38,6 +38,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..core.names import character_names
 from .renpy_files import GameFiles, Node, load_rpyc, walk
 
 LANG = "muarrib"                 # our language's name inside Ren'Py
@@ -179,6 +180,10 @@ def _read_default(gf: GameFiles):
             if isinstance(val, str) and val.strip():
                 strings.setdefault(val, val)
                 files.setdefault(val, n)
+        # speakers' names: Ren'Py looks the name box's text up in the strings too (translate_string)
+        for name in character_names(text):
+            strings.setdefault(name, name)
+            files.setdefault(name, n)
     return dict(play_order(blocks, label_file, goes)), strings, files
 
 

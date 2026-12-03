@@ -121,6 +121,12 @@ body:not(.has-game) [data-game-only] { display: none; }
 .size-bar { position: fixed; z-index: 50; display: flex; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .size-bar.hidden { display: none; }
 .tag.kept { background: var(--panel2); color: var(--muted); }
+.names-table .tr { grid-template-columns: 34px 1.2fr 1.2fr 110px 96px; align-items: center; }
+.names-table .src .meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.names-table .nm-ar { width: 100%; font-size: 15px; padding: 5px 9px; }
+.names-table .nm-kind { padding: 4px 6px; font-size: 13px; }
+.names-table .tr.approved .nm-ok { color: var(--ok, #6fcf97); border-color: currentColor; }
+.names-table .tr.approved .nm-ar { border-color: var(--ok, #6fcf97); }
 .tr .issues { grid-column: 2 / 4; display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #3a2e12; color: var(--warn); }
 .tr .note { grid-column: 2 / 4; }

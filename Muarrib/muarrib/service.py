@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import shutil
 import threading
 import traceback
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, klei, langfolder, renpy, rpgmaker, textfiles, unity, unity_fonts,
                        unity_setup, unreal)
-from .core import arabic, lmstudio, packager, review, steam, integrity
+from .core import arabic, integrity, lmstudio, names, packager, review, steam
 from .core.cache import TranslationCache
 from .core.detector import detect
 from .core.translator import TASHKEEL, Settings, Translator
@@ -291,6 +292,216 @@ class Service:
         self._work().mkdir(parents=True, exist_ok=True)
         (self._work() / "glossary.json").write_text(json.dumps(g, ensure_ascii=False, indent=1), encoding="utf-8")
         return {"ok": True, "count": len(g)}
+
+    # ------------------------------------------------------------------ names
+    def _game_title(self) -> str:
+        """The game's name as players know it (Steam's), for internet searches."""
+        root = str(self.detection.root).lower().rstrip("\\/")
+        for g in self.steam_games():
+            if g["path"].lower().rstrip("\\/") == root:
+                return g["name"]
+        return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", self._game_name())  # ScarletHollow -> Scarlet Hollow
+
+    def _source_texts(self) -> tuple[list[str], list[names.Name]]:
+        """The game's original texts (without translating), and the names its own data gives.
+        Engines Muarrib can't read without arabizing use the saved translations' originals."""
+        d = self.detection
+        root = Path(d.root)
+        texts: list[str] = []
+        found: list[names.Name] = []
+        try:
+            if d.engine == "renpy":
+                from .adapters.renpy_files import GameFiles
+                src = renpy.read_source(root, self.log)
+                texts = renpy.ordered_texts(src)
+                gf = GameFiles(root / "game")
+                found = names.renpy_names(gf.read(n).decode("utf-8-sig", "replace") for n in gf.names()
+                                          if n.endswith(".rpy") and not n.startswith(("tl/", "renpy/")))
+            elif d.engine == "celeste" and celeste.find_dialog(root):
+                texts = celeste.collect(celeste.find_dialog(root) / "English.txt")
+            elif d.engine == "langfolder" and langfolder.find_language_root(root):
+                texts = langfolder.collect(langfolder.find_language_root(root) / "en")
+            elif d.engine == "klei" and klei.find_template(root):
+                texts = [e["id"] for e in klei.parse_po(klei.find_template(root).read_text(encoding="utf-8-sig"))
+                         if e.get("id")]
+            elif d.engine == "rpgmaker_mvmz":
+                data = Path(d.extra["data_dir"])
+                backup = data.parent / (data.name + "_backup_original")
+                data = backup if backup.exists() else data
+                for f in sorted(data.glob("*.json")):
+                    texts += [c[k] for c, k in rpgmaker._strings(f, json.loads(f.read_text(encoding="utf-8-sig")))]
+                found = names.rpgmaker_names(data)
+            elif d.engine.startswith("unity") and cuphead.is_cuphead(root):
+                texts = cuphead.collect(root)
+            elif d.engine == "unreal":
+                files = unreal.find_locres(self._work() / "extracted", self.cfg.get("source_lang", "en"))
+                texts = unreal.collect_texts(files) if files else []
+        except Exception as e:  # noqa: BLE001 - fall back on the saved translations
+            self.log(f"تعذّرت قراءة نصوص اللعبة: {e}")
+        if not texts:
+            tc = TranslationCache(self._game_name())
+            try:
+                texts = [s for s, _ in tc.all()]
+            finally:
+                tc.close()
+            if texts:
+                self.log("النصوص من الترجمات المحفوظة (عرّب اللعبة مرة ليقرأ مُعرّب نصوصها كاملة).")
+        return [str(t) for t in texts if t], found
+
+    def _names(self) -> list[names.Name]:
+        """Saved names, with the game's glossary as the final word: a name in the glossary is
+        approved with its Arabic there, and glossary entries show as approved names."""
+        found, _ignored = names.load(self._work())
+        gloss = {}
+        f = self._work() / "glossary.json"
+        try:
+            gloss = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        except ValueError:
+            pass
+        by = {n.src: n for n in found}
+        for k, v in gloss.items():
+            n = by.get(k)
+            if n is None:
+                by[k] = names.Name(k, v, sources=["glossary"], approved=True)
+            else:
+                n.ar, n.approved = v, True
+        for n in by.values():
+            if n.approved and n.src not in gloss:
+                n.approved = False  # removed from the glossary by hand
+        return sorted(by.values(), key=lambda n: (n.approved, -n.count, n.src))
+
+    def names_list(self) -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        lst = self._names()
+        return {"ok": True, "names": [n.as_dict() for n in lst], "kinds": names.KINDS,
+                "title": self._game_title(), "extracted": (self._work() / names.NAMES_FILE).exists(),
+                "pending": sum(1 for n in lst if not n.approved)}
+
+    def _ask_json(self, system: str, user: str) -> dict:
+        from .core.translator import LocalLLMProvider
+        llm = getattr(self, "_names_llm", None) or LocalLLMProvider()
+        self._names_llm = llm
+        return llm._parse(llm._chat(system, user))
+
+    def names_extract(self, web: bool = False, min_count: int = 3) -> dict:
+        """Find the game's names (its data, its texts, and the internet if asked), have the local
+        model give the new ones Arabic, and keep them for the user to approve or edit."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+
+        def job():
+            self._names_llm = None
+            title = self._game_title()
+            texts, found = self._source_texts()
+            self.log(f"نصوص اللعبة: {len(texts)} | أسماء من بيانات اللعبة: {len(found)}")
+            from_text = names.from_texts(texts, int(min_count or 3))
+            self.log(f"أسماء من النصوص (تتكرر {int(min_count or 3)} مرات أو أكثر): {len(from_text)}")
+            self._lm_prepare("review")
+            web_names: list[names.Name] = []
+            if web:
+                web_names = names.from_web(title, self._name_pages(title), self._ask_json, self.log, self._stop.is_set)
+                self.log(f"أسماء من الإنترنت: {len(web_names)}")
+            names.count_in(texts, found + web_names)
+            _old, ignored = names.load(self._work())
+            merged = names.merge(self._names(), found + from_text + web_names, ignored)
+            todo = [n for n in merged if not n.ar and not n.approved]
+            if todo and not self._stop.is_set():
+                self.log(f"النموذج يقترح الأسماء بالعربية: {len(todo)}")
+                got = names.arabic_for(todo, self._ask_json, title, should_stop=self._stop.is_set,
+                                       progress=self.progress)
+                self.log(f"اقترح النموذج {got} اسماً بالعربية")
+            names.save(self._work(), merged, ignored)
+            return {"names": len(merged)}
+
+        return self._bg("names", job)
+
+    def _name_pages(self, title: str) -> list[tuple[str, str]]:
+        """Web pages about the game's characters: its Fandom wiki first, then a web search."""
+        from .core import browser
+        pages, seen = [], set()
+        for h in browser.wiki_search(title, "characters", 3)[:2]:
+            if h["url"] not in seen:
+                seen.add(h["url"])
+                pages.append((h["url"], browser.wiki_page(h["url"])))
+        try:
+            b = self._get_browser()
+            for h in b.search(f"{title} game characters", 5):
+                if len(pages) >= 4 or self._stop.is_set():
+                    break
+                if h["url"] not in seen and not re.search(r"youtube|reddit\.com/r/\w+/?$|steampowered", h["url"]):
+                    seen.add(h["url"])
+                    pages.append((h["url"], b.read(h["url"])))
+        except Exception as e:  # noqa: BLE001 - the wiki may be enough
+            self.log(f"تعذّر البحث في الإنترنت: {e}")
+        self.log(f"🔎 صفحات عن شخصيات {title}: {len(pages)}")
+        return pages
+
+    def names_suggest(self, srcs: list[str]) -> dict:
+        """Ask the local model again for the Arabic of these names (not approved ones)."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+
+        def job():
+            self._names_llm = None
+            self._lm_prepare("review")
+            lst = self._names()
+            todo = [n for n in lst if n.src in set(srcs) and not n.approved]
+            for n in todo:
+                n.ar = ""
+            got = names.arabic_for(todo, self._ask_json, self._game_title(), should_stop=self._stop.is_set,
+                                   progress=self.progress)
+            _old, ignored = names.load(self._work())
+            names.save(self._work(), lst, ignored)
+            self.log(f"اقترح النموذج {got} اسماً بالعربية")
+            return {"names": got}
+
+        return self._bg("names", job)
+
+    def names_save(self, entries: list[dict]) -> dict:
+        """The user's decisions: [{src, ar, kind, approved, deleted}]. Approved names (with Arabic)
+        go to the game's glossary; unapproved or deleted ones leave it."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        lst = self._names()
+        _old, ignored = names.load(self._work())
+        by = {n.src: n for n in lst}
+        f = self._work() / "glossary.json"
+        try:
+            gloss = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        except ValueError:
+            gloss = {}
+        for e in entries or []:
+            src = str(e.get("src") or "").strip()
+            if not src:
+                continue
+            n = by.get(src)
+            if e.get("deleted"):
+                if n:
+                    lst.remove(n)
+                    by.pop(src)
+                ignored.add(src)
+                gloss.pop(src, None)
+                continue
+            if n is None:
+                n = names.Name(src, sources=["user"])
+                lst.append(n)
+                by[src] = n
+                ignored.discard(src)
+            if "ar" in e:
+                n.ar = str(e.get("ar") or "").strip()
+            if e.get("kind") in names.KINDS:
+                n.kind = e["kind"]
+            if "approved" in e:
+                n.approved = bool(e["approved"]) and bool(n.ar)
+            if n.approved:
+                gloss[src] = n.ar
+            else:
+                gloss.pop(src, None)
+        names.save(self._work(), lst, ignored)
+        self._work().mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(gloss, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"ok": True, "approved": sum(1 for n in lst if n.approved), "pending": sum(1 for n in lst if not n.approved)}
 
     def arabize(self, cache_only: bool = False, export: bool = False) -> dict:
         d = self.detection

@@ -52,9 +52,10 @@ function go(page) {
   $$("nav a").forEach(a => a.classList.toggle("active", a.dataset.page === page));
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   if (page === "review" && game) loadReview(true);
+  if (page === "names" && game) loadNames();
   if (page === "installer" && game) loadInstaller();
   if (page === "settings") loadLm();
-  if (["arabize", "review", "assistant"].includes(page)) ensureModels();
+  if (["arabize", "names", "review", "assistant"].includes(page)) ensureModels();
 }
 $$("nav a").forEach(a => (a.onclick = () => go(a.dataset.page)));
 
@@ -97,6 +98,7 @@ function onDone(e) {
     if (r.chat) setChatHeader(r.chat.id, r.chat.title);
   }
   if (e.job === "review") showProposals(r.proposals || []);
+  if (e.job === "names") { toast("جاهزة للمراجعة: اعتمد الأسماء أو عدّلها"); loadNames(); }
   if (e.job === "review_lookup" && (r.proposals || []).length) {
     // add to the proposals already shown (a newer proposal for the same line replaces the old one)
     const keep = proposals.filter(p => !r.proposals.some(n => n.src === p.src));
@@ -201,7 +203,106 @@ async function quickSave() {
     translate_context: $("#qContext").checked });
 }
 ["#qDialect", "#qTashkeel", "#qProvider", "#qContext"].forEach(s => ($(s).onchange = quickSave));
-$("#btnArabize").onclick = () => call("arabize", false, $("#optExport").checked);
+// Before translating: the game's names should be found and approved first, so every line uses the
+// same Arabic names. The user may go on without them (asked once per game while Muarrib is open).
+const namesSkipped = new Set();
+function startArabize() { call("arabize", false, $("#optExport").checked); }
+$("#btnArabize").onclick = async () => {
+  const n = game && !namesSkipped.has(game.path) ? await call("names_list") : null;
+  if (n && n.ok && (!n.extracted || n.pending)) {
+    $("#namesDlgText").textContent = !n.extracted
+      ? "لم تُستخرج أسماء الشخصيات والأماكن في هذه اللعبة بعد. استخراجها واعتمادها قبل التعريب يجعل كل الأسطر تستعمل نفس الأسماء العربية."
+      : `${n.pending} اسماً لم تُعتمد بعد. الأسماء غير المعتمدة لا تدخل القاموس، فقد يترجمها النموذج بأشكال مختلفة.`;
+    $("#namesDlg").showModal();
+    return;
+  }
+  startArabize();
+};
+$("#btnNamesGo").onclick = () => { $("#namesDlg").close(); go("names"); };
+$("#btnNamesSkip").onclick = () => { $("#namesDlg").close(); namesSkipped.add(game.path); startArabize(); };
+
+// ------------------------------------------------------------------ names page
+let nmRows = [], nmKinds = {};
+const NM_SOURCES = { engine: "بيانات اللعبة", text: "النصوص", web: "الإنترنت", glossary: "القاموس", user: "أضفته" };
+async function loadNames() {
+  const r = await call("names_list");
+  if (!r || !r.ok) return;
+  nmRows = r.names; nmKinds = r.kinds;
+  renderNames();
+}
+async function saveNames(entries, quiet) {
+  const r = await call("names_save", entries);
+  if (r && r.ok) {
+    if (!quiet) toast(`المعتمد: ${r.approved} | غير المعتمد: ${r.pending}`);
+    call("game_glossary").then(x => ($("#gGlossary").value = (x && x.text) || ""));
+  }
+  return r;
+}
+function renderNames() {
+  const q = $("#nmSearch").value.trim().toLowerCase();
+  const pendingOnly = $("#nmPending").checked;
+  const rows = nmRows.filter(n => (!pendingOnly || !n.approved) && (!q || n.src.toLowerCase().includes(q) || (n.ar || "").includes(q)));
+  const done = nmRows.filter(n => n.approved).length;
+  $("#nmCount").textContent = nmRows.length
+    ? `${nmRows.length} اسماً: ${done} معتمد، ${nmRows.length - done} ينتظر قرارك. المعروض ${rows.length}.`
+    : "لا أسماء بعد. اضغط «استخراج الأسماء».";
+  const t = $("#nmTable");
+  t.innerHTML = `<div class="tr head"><input type="checkbox" id="nmAll" title="تحديد كل المعروض"><span>الاسم في اللعبة</span><span>بالعربية (انقر للتعديل)</span><span>النوع</span><span>الحالة</span></div>`;
+  for (const n of rows.slice(0, 600)) {
+    const d = document.createElement("div");
+    d.className = "tr" + (n.approved ? " approved" : "");
+    const kinds = Object.entries(nmKinds).map(([k, v]) => `<option value="${k}"${k === n.kind ? " selected" : ""}>${esc(v)}</option>`).join("");
+    d.innerHTML = `<input type="checkbox" data-src="${esc(n.src)}">
+      <div class="src">${esc(n.src)}<div class="meta">${n.count ? `${n.count} مرة · ` : ""}${(n.sources || []).map(s => esc(NM_SOURCES[s] || s)).join("، ")}</div></div>
+      <input class="nm-ar" dir="rtl" value="${esc(n.ar || "")}" placeholder="بلا اقتراح بعد">
+      <select class="nm-kind">${kinds}</select>
+      <button class="ghost small nm-ok">${n.approved ? "✓ معتمد" : "اعتماد"}</button>`;
+    const ar = d.querySelector(".nm-ar");
+    ar.onchange = async () => { n.ar = ar.value.trim(); await saveNames([{ src: n.src, ar: n.ar, approved: n.approved && !!n.ar }], true); if (!n.ar) n.approved = false; renderNames(); };
+    d.querySelector(".nm-kind").onchange = e => { n.kind = e.target.value; saveNames([{ src: n.src, kind: n.kind }], true); };
+    d.querySelector(".nm-ok").onclick = async () => {
+      n.ar = ar.value.trim();
+      if (!n.approved && !n.ar) { toast("اكتب الاسم بالعربية أولاً", true); return; }
+      n.approved = !n.approved;
+      await saveNames([{ src: n.src, ar: n.ar, approved: n.approved }], true);
+      renderNames();
+    };
+    t.appendChild(d);
+  }
+  if (rows.length > 600) t.insertAdjacentHTML("beforeend", `<div class="tr muted small">… و${rows.length - 600} غيرها: استعمل البحث.</div>`);
+  $("#nmAll").onchange = e => $$("#nmTable .tr:not(.head) input[type=checkbox]").forEach(cb => (cb.checked = e.target.checked));
+}
+function nmSelected() { return $$("#nmTable input[type=checkbox][data-src]:checked").map(cb => cb.dataset.src); }
+$("#nmSearch").oninput = renderNames;
+$("#nmPending").onchange = renderNames;
+$("#btnNmExtract").onclick = () => call("names_extract", $("#nmWeb").checked, parseInt($("#nmMin").value, 10) || 3);
+$("#btnNmSuggest").onclick = () => {
+  const s = nmSelected().filter(x => !(nmRows.find(n => n.src === x) || {}).approved);
+  if (!s.length) { toast("حدّد أسماء غير معتمدة أولاً", true); return; }
+  call("names_suggest", s);
+};
+$("#btnNmApprove").onclick = async () => {
+  const sel = new Set(nmSelected());
+  const ok = nmRows.filter(n => sel.has(n.src) && n.ar);
+  if (!ok.length) { toast("حدّد أسماء لها اسم عربي", true); return; }
+  ok.forEach(n => (n.approved = true));
+  await saveNames(ok.map(n => ({ src: n.src, ar: n.ar, approved: true })));
+  renderNames();
+};
+$("#btnNmDelete").onclick = async () => {
+  const sel = nmSelected();
+  if (!sel.length) return;
+  await saveNames(sel.map(src => ({ src, deleted: true })), true);
+  nmRows = nmRows.filter(n => !sel.includes(n.src));
+  renderNames();
+};
+$("#btnNmAdd").onclick = async () => {
+  const src = (prompt("الاسم كما يظهر في اللعبة (بالإنجليزية):") || "").trim();
+  if (!src) return;
+  const ar = (prompt(`اسم «${src}» بالعربية (اتركه فارغاً ليقترحه النموذج):`) || "").trim();
+  await saveNames([{ src, ar, approved: !!ar }], true);
+  loadNames();
+};
 $("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
 // Arabic text size per game: saved at once, written to the game by «apply saved translations»
 function showSize(pct, changed) {

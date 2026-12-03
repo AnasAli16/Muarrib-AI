@@ -370,7 +370,9 @@ class RenpyRun(unittest.TestCase):
             # the choice's own line is inside the menu: restructured there too
             choice.items[0] = ("Run away", "True", tl_block(None, "start_5e6f7a8b", "You run."))
             (g / "archive.rpa").write_bytes(rpa({"script.rpyc": rpyc(plain, slot2=restructured),
-                                                 "screens.rpy": b'textbutton _("Start") action Start()\n'}))
+                                                 "screens.rpy": b'textbutton _("Start") action Start()\n'
+                                                                b'define s = Character("Stranger", color="#fff")\n'
+                                                                b'define p = Character("[player_name]")\n'}))
             cache = TranslationCache("en", Path(d))
             tr = Translator(Settings(game_name="en", provider="local"), cache, log=lambda m: None)
             tr._provider = Fake()
@@ -382,6 +384,9 @@ class RenpyRun(unittest.TestCase):
             self.assertIn('old "Run away"\n    new "ع:Run away"', out)
             strings = (g / "tl" / renpy.LANG / "screens.rpy").read_text(encoding="utf-8")
             self.assertIn('old "Start"\n    new "ع:Start"', strings)
+            # the name box: Ren'Py looks speakers' names up in the strings
+            self.assertIn('old "Stranger"\n    new "ع:Stranger"', strings)
+            self.assertNotIn("player_name", strings)
 
             setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
             code = "\n".join(line[4:] for line in setup.split("init 1500 python:\n", 1)[1].splitlines())

@@ -11,6 +11,7 @@
   <nav>
     <a data-page="games" class="active"><i>🎮</i>الألعاب</a>
     <a data-page="arabize"><i>✨</i>التعريب</a>
+    <a data-page="names"><i>🏷️</i>الأسماء</a>
     <a data-page="review"><i>🔍</i>التدقيق</a>
     <a data-page="assistant"><i>💬</i>المساعد</a>
     <a data-page="installer"><i>📦</i>برنامج التثبيت</a>
@@ -113,6 +114,47 @@
       <label class="check"><input type="checkbox" id="optExport"> تصدير فقط (لا تعدّل اللعبة، احفظ الملفات في مجلد الإخراج)</label>
     </div>
   </section>
+
+  <!-- Names -->
+  <section id="page-names" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>أسماء اللعبة</h1><p>أسماء الشخصيات والأماكن تُستخرج من بيانات اللعبة ونصوصها (ومن الإنترنت إن أردت)،
+        ويقترح النموذج المحلي اسماً عربياً لكل منها. المعتمد منها يدخل قاموس اللعبة فتُترجم به كل الأسطر بنفس الاسم.</p></header>
+      <div class="card role-card">
+        <div class="role-box" data-role="review"></div>
+        <div class="row gap wrap">
+          <label class="check"><input type="checkbox" id="nmWeb"> 🌐 ابحث في الإنترنت عن شخصيات اللعبة (ويكي اللعبة ونتائج البحث)</label>
+          <label class="row gap small">أقل تكرار للاسم في النصوص <input type="number" id="nmMin" min="1" max="50" value="3" style="width:70px"></label>
+          <span class="grow"></span>
+          <button class="primary" id="btnNmExtract">🏷️ استخراج الأسماء واقتراح العربية</button>
+        </div>
+        <p class="muted small">ثلاثة مصادر: بيانات اللعبة (أسماء المتكلمين في Ren'Py، الأبطال في RPG Maker)، كلمات تبدأ بحرف كبير
+          وتتكرر وسط الجمل، وصفحات الإنترنت عن اللعبة. الأسماء المحذوفة لا تعود في الاستخراج القادم.</p>
+      </div>
+      <div class="card">
+        <div class="row gap wrap">
+          <input id="nmSearch" placeholder="ابحث في الأسماء…" class="grow">
+          <label class="check"><input type="checkbox" id="nmPending"> غير المعتمدة فقط</label>
+          <button class="ghost small" id="btnNmAdd">+ إضافة اسم</button>
+          <button class="ghost small" id="btnNmSuggest" title="يطلب من النموذج اسماً عربياً جديداً للأسماء المحددة غير المعتمدة">🤖 اقتراح جديد للمحدد</button>
+          <button class="ghost small" id="btnNmDelete">حذف المحدد</button>
+          <button class="primary small" id="btnNmApprove">✓ اعتماد المحدد</button>
+        </div>
+        <p class="muted small" id="nmCount"></p>
+        <div class="table names-table" id="nmTable"></div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="namesDlg">
+    <h2>أسماء اللعبة قبل التعريب</h2>
+    <p id="namesDlgText" class="muted"></p>
+    <div class="actions">
+      <button class="primary" id="btnNamesGo">صفحة الأسماء</button>
+      <button class="ghost" id="btnNamesSkip">تابع التعريب</button>
+    </div>
+  </dialog>
 
   <!-- Review -->
   <section id="page-review" class="page">

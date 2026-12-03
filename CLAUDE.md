@@ -33,6 +33,7 @@
 | `fontmerge.py` | دمج حروف Changa العربية في خط اللعبة، `add_presentation_forms`، `_fix_final_yeh` (لا تحذفه: ياء Changa النهائية تُصلح هنا) |
 | `tmpfont.py` | أطلس SDF لـ TextMeshPro من Changa (`tools/unity_tmp/arabic_sdf.*`) |
 | `lmstudio.py` | التحكم بـ LM Studio عبر `lms` CLI، وإعدادات لكل مهمة `ROLES` (translate/review/assistant) |
+| `names.py` | صفحة «الأسماء»: أسماء من بيانات اللعبة (Ren'Py `Character`، RPG Maker `Actors.json`) + كلمات بحرف كبير تتكرر وسط الجمل + صفحات الإنترنت (يقرؤها النموذج)، والنموذج يقترح العربية، والمعتمد يدخل `glossary.json`. يُسأل المستخدم عنها قبل التعريب |
 | `review.py` | المدقق، مع بحث إنترنت اختياري (`off/auto/flagged/manual`) |
 | `assistant.py` | المساعد: محادثة بأدوات محدودة، كل تعديل اقتراح يحتاج «قبول» المستخدم |
 | `browser.py` | متصفح Playwright Chromium + uBlock Origin Lite (نافذة مصغّرة، لا يتجاوز أبداً تحقق الروبوت) |
