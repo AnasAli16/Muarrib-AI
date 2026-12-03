@@ -67,7 +67,9 @@ def arabic_ttf(src: Path | None = None) -> Path:
     return out
 
 
-def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print) -> int:
+def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print, size: float = 1.0) -> int:
+    """size: the user's text size (1.0 = as tuned). Fonts that already have Arabic are left as they
+    are: to change the font or the size, restore() first."""
     import UnityPy
     arabic_ttf = arabic_ttf or globals()["arabic_ttf"]()
     data = _data_dir(game_dir)
@@ -103,7 +105,7 @@ def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print) -> int:
                 if fontmerge.has_arabic(base):
                     continue
                 try:
-                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE)
+                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE / size)
                 except Exception as e:
                     log(f"تعذر دمج الخط {d.m_Name}: {e}")
                     continue

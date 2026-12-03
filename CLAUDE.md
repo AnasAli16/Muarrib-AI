@@ -11,7 +11,11 @@
   جديد أو إضافة وسم حجم ليست ترجمة.
 - الخط المفضّل **Changa Bold**، والأسماء داخل الجمل عربية بالكامل. يمكن اختيار خط آخر لكل لعبة من صفحة التعريب
   (`settings.json` ← `game_fonts`، الخطوط في `Muarrib/fonts`)؛ المحركات تأخذه عبر `fontmerge.arabic_fonts`
-  (ملف واحد أو مجلد). استثناء: أطلس TextMeshPro في Unity مبني مسبقاً من Changa.
+  (ملف واحد أو مجلد). أطلس TextMeshPro في Unity يُبنى من خط اللعبة (`tmpfont.build_for_game`)، والجاهز
+  في `tools/unity_tmp` (Changa) يبقى للخط والحجم الافتراضيين.
+- **حجم النص العربي لكل لعبة** (`game_font_sizes`): Ren'Py (`ftfont_scale`)، Unity Mono (`Scale` في الأطلس +
+  دمج UI.Text)، Unreal (دمج الخطوط)، Klei و RoR2 و Celeste (`fontmerge.scale_glyphs` يكبّر الحروف داخل `font.ttf`
+  بنفس ارتفاع السطر). IL2CPP لا يدعمه. انتبه: `scale` في `merge_arabic` **يقسم** (0.85 تكبّر)، فالحجم يُمرَّر `scale / s`.
 - نموذج LM Studio يُحمَّل فقط عند التعريب/المراجعة/المساعد/خادم الترجمة، ويُفرَّغ بعدها.
 - ملفات اللعبة واللعبة نفسها: اطلب إغلاق اللعبة قبل كتابة ملفاتها (ملفات `.assets` والـ DLL مقفلة أثناء التشغيل).
 - لا تفتح اللعبة وتتحكم بها.
@@ -90,7 +94,8 @@
 - **خطوط UI.Text** (`adapters/unity_fonts.py`): تُدمج حروف Changa داخل خطوط اللعبة بحجم `UI_SCALE=0.85`، في:
   ملفات `.assets` و `level*`، و`Resources/unity default resources` (خط Arial المدمج يُعطى Changa كاملاً)،
   و**حِزم `StreamingAssets`** (Cuphead يحمّل خطوطه الفعلية منها، يُحفظ LZ4، يتخطى خطوط >3MB).
-  لإعادة الدمج بحجم جديد: `unity_fonts.restore(root)` ثم تعريب من الذاكرة.
+  الخطوط التي فيها عربية لا تُدمج ثانية، فـ `Service._unity_fonts` يحفظ مفتاح الخط والحجم (`work/<اللعبة>/unity_fonts.key`)
+  وإن تغيّر يستدعي `unity_fonts.restore(root)` قبل الدمج.
 - ملف XUnity يتجاهل `Key = Value` (يجب `Key=Value`).
 - أخطاء `ConnectFailure` في سجل Cuphead من XUnity لأن خادم الترجمة مغلق: غير مؤذية (الترجمة مسبقة).
 

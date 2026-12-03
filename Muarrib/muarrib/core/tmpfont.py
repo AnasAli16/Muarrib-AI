@@ -38,14 +38,42 @@ def _sdf(mask: np.ndarray, spread_hi: float) -> np.ndarray:
 
 
 def _cmap(ttf: Path) -> set[int]:
+    import io
     from fontTools.ttLib import TTFont
-    return set((TTFont(str(ttf), lazy=True).getBestCmap() or {}).keys())
+    with TTFont(io.BytesIO(Path(ttf).read_bytes()), lazy=True) as f:  # no file left open
+        return set((f.getBestCmap() or {}).keys())
 
 
 # Arabic at the game's font size reads smaller than Latin capitals, and its dots and tails go
 # below the Latin baseline, where game layouts (Cuphead's difficulty card) put other things.
 SCALE = 0.8    # Changa's Arabic spans ~0.98 em (dots below + tall strokes) vs ~0.71 for Latin caps
 RAISE = 0.05   # lifted a little so its dots stay near the Latin baseline (game layouts are made for caps)
+
+
+# What the atlas holds: Arabic letters, digits and punctuation, and the presentation forms Muarrib
+# shapes text into (only those the font has)
+ARABIC_RANGES = ((0x0600, 0x06FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+FILES = ("arabic_sdf.png", "arabic_sdf.json", "arabic_sdf.txt")
+
+
+def atlas_chars(ttf: Path) -> str:
+    return " " + "".join(chr(c) for c in sorted(_cmap(ttf))
+                         if any(a <= c <= b for a, b in ARABIC_RANGES))
+
+
+def build_for_game(ttf: Path, out_dir: Path, size: float = 1.0, log=print) -> Path:
+    """The atlas of one game: its chosen font (with presentation forms mapped) at the user's text
+    size (1.0 = Muarrib's default). Built again only when the font or the size changed."""
+    import hashlib
+    out_dir = Path(out_dir)
+    key = hashlib.sha1(Path(ttf).read_bytes()).hexdigest()[:16] + f"@{size:.3f}"
+    stamp = out_dir / "atlas.key"
+    if stamp.is_file() and stamp.read_text(encoding="utf-8") == key and all((out_dir / f).is_file() for f in FILES):
+        return out_dir
+    log(f"بناء أطلس TextMeshPro من {Path(ttf).stem} بحجم {round(size * 100)}% (مرة واحدة لهذا الخط والحجم)…")
+    build(ttf, atlas_chars(ttf), out_dir, scale=round(SCALE * size, 4))
+    stamp.write_text(key, encoding="utf-8")
+    return out_dir
 
 
 def build(ttf: Path, chars: str, out_dir: Path, face: str = "Muarrib Arabic", atlas: int = 2048,

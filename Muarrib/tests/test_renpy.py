@@ -308,7 +308,9 @@ class RenpyRun(unittest.TestCase):
                 self.assertEqual(s._font_size(), service.FONT_SIZE_MAX)
                 self.assertEqual(s.cfg["game_font_sizes"], {"My Game": service.FONT_SIZE_MAX})
                 s.detection.engine = "klei"
-                self.assertFalse(s.set_font_size(90)["ok"])  # not supported there yet
+                self.assertTrue(s.set_font_size(90)["ok"])   # the font mod's letters are scaled
+                s.detection.engine = "unity_il2cpp"
+                self.assertFalse(s.set_font_size(90)["ok"])  # XUnity's own font there: not supported
             finally:
                 service.SETTINGS_FILE = old
 

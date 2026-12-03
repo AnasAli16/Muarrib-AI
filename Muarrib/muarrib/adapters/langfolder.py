@@ -88,7 +88,7 @@ def write_language(src: Path, dst: Path, translations: dict[str, str], mode: str
 
 def run(game_dir: Path, translator: Translator, mode: str = "rtl", log=print, progress=None,
         should_stop=None, cache_only: bool = False, export_dir: Path | None = None,
-        font_dir: Path | None = None) -> Path | None:
+        font_dir: Path | None = None, text_scale: float = 1.0) -> Path | None:
     root = find_language_root(game_dir)
     if not root:
         raise RuntimeError("لم أجد StreamingAssets/Language/en")
@@ -100,7 +100,7 @@ def run(game_dir: Path, translator: Translator, mode: str = "rtl", log=print, pr
         log("أُوقف التعريب. ما تُرجم محفوظ، وسيُكمل من حيث توقف في المرة القادمة.")
     dst = (Path(export_dir) / LANG) if export_dir else root / LANG
     n = write_language(src, dst, translations, mode)
-    install_font_mod(game_dir, font_dir, log, export_dir)
+    install_font_mod(game_dir, font_dir, log, export_dir, text_scale)
     log(f"تُرجم {n} نص")
     log(f"تم! مجلد اللغة: {dst}")
     if export_dir:
@@ -223,7 +223,8 @@ def unpatch_mod_loader(game_dir: Path) -> None:
         shutil.move(dll.with_name(dll.name + ".bak"), dll)
 
 
-def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Path | None = None) -> Path | None:
+def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Path | None = None,
+                     text_scale: float = 1.0) -> Path | None:
     """Install tools/ror2_font/MuarribArabicFont.dll as a game mod that adds an Arabic fallback font."""
     from ..core import fontmerge
     from .unreal import pick_by_weight
@@ -239,6 +240,7 @@ def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Pat
     folder.mkdir(parents=True, exist_ok=True)
     shutil.copy2(dll, folder / dll.name)
     n = fontmerge.add_presentation_forms(font, folder / "font.ttf")
+    fontmerge.scale_glyphs(folder / "font.ttf", folder / "font.ttf", text_scale)
     (folder / "metadata.json").write_text(json.dumps({
         # The loader checks enabled_mods.txt against this name, so it must equal the id
         "name": FONT_MOD_ID, "version": "1.0.0", "author": "Muarrib",

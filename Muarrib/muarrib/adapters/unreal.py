@@ -172,7 +172,7 @@ def pick_by_weight(game_font: str, candidates: list[Path]) -> Path:
 
 
 def fix_fonts(paks_dir: Path, aes_key: str | None, work_dir: Path, stage_dir: Path, log,
-              font_dir: Path | None = None) -> list[tuple[Path, str]]:
+              font_dir: Path | None = None, text_scale: float = 1.0) -> list[tuple[Path, str]]:
     """Find the game's UI fonts (.ufont = raw TTF/OTF) that lack Arabic, merge Arabic glyphs
     into them, and stage the results so they ship in the mod pak."""
     from ..core import fontmerge
@@ -222,7 +222,8 @@ def fix_fonts(paks_dir: Path, aes_key: str | None, work_dir: Path, stage_dir: Pa
             dst = stage_dir / e
             dst.parent.mkdir(parents=True, exist_ok=True)
             try:
-                fontmerge.merge_arabic(src, ar_path, dst)
+                # merge_arabic's scale divides: the default 1.15, over the user's size
+                fontmerge.merge_arabic(src, ar_path, dst, scale=1.15 / text_scale)
                 staged.append((dst, e))
                 log(f"خط: أضيفت العربية إلى {Path(e).name}")
             except Exception as ex:
@@ -322,8 +323,9 @@ def run(game_dir: Path, paks_dir: Path, work_dir: Path, translator: Translator,
         source_lang: str = "en", pak_version: str | None = None,
         log=print, progress=None, should_stop=None, fix_font: bool = True,
         font_dir: Path | None = None, cache_only: bool = False, reextract: bool = False,
-        export_dir: Path | None = None) -> Path | None:
-    """export_dir: write the mod there instead of installing it into the game's Paks/~mods."""
+        export_dir: Path | None = None, text_scale: float = 1.0) -> Path | None:
+    """export_dir: write the mod there instead of installing it into the game's Paks/~mods.
+    text_scale: the user's Arabic text size (1.0 = as tuned)."""
     work_dir.mkdir(parents=True, exist_ok=True)
     if extracted_dir is None:
         extracted_dir = work_dir / "extracted"
@@ -345,7 +347,7 @@ def run(game_dir: Path, paks_dir: Path, work_dir: Path, translator: Translator,
         shutil.rmtree(stage)
     staged = build_translated(files, translations, mode, stage, log)
     if fix_font:
-        staged += fix_fonts(paks_dir, aes_key, work_dir, stage, log, font_dir)
+        staged += fix_fonts(paks_dir, aes_key, work_dir, stage, log, font_dir, text_scale)
     out_pak = Path(export_dir) / "z_ar_P.pak" if export_dir else mod_path(paks_dir)
     if not pak_version:
         pak_version = detect_pak_version(paks_dir)

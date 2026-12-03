@@ -105,8 +105,10 @@ def _cff_to_glyf(font: TTFont) -> None:
 
 
 def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15) -> None:
-    """Write base font + Arabic glyphs to out_path. `scale` enlarges Arabic relative to Latin,
-    since Arabic at the same em size reads smaller than most Latin UI fonts."""
+    """Write base font + Arabic glyphs to out_path. The Arabic glyphs end up 1/scale times their
+    own size against the base font's em (scale_upem scales by new/old em): scale=0.85 draws them
+    ~1.18x, 1.15 ~0.87x. Games were tuned with these values; to make the Arabic s times bigger,
+    pass scale / s."""
     base = TTFont(base_path, fontNumber=0)
     if "CFF " in base:
         _cff_to_glyf(base)
@@ -140,6 +142,37 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     # Let Arabic draw below the Latin descender without being clipped on Windows renderers
     os2.usWinDescent = max(os2.usWinDescent, int(abs(arab["hhea"].descent) * 1.0))
     merged.save(out_path)
+
+
+def scale_glyphs(src: Path, dst: Path, factor: float) -> None:
+    """Write a copy of a font whose letters are `factor` times their size, with the same line
+    metrics (the game's line height stays). For engines that load a font file as is (the user's
+    text size: Klei, Risk of Rain 2, Celeste)."""
+    import shutil
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if abs(factor - 1.0) < 0.005:
+        if Path(src).resolve() != dst.resolve():
+            shutil.copy2(src, dst)
+        return
+    font = TTFont(io.BytesIO(Path(src).read_bytes()))
+    if "CFF " in font:
+        _cff_to_glyf(font)
+    upm = font["head"].unitsPerEm
+    hh, os2 = font["hhea"], font["OS/2"]
+    keep = (hh.ascent, hh.descent, hh.lineGap, os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap,
+            os2.usWinAscent, os2.usWinDescent)
+    # every outline, advance and kerning scaled by factor (scale_upem scales coordinates by
+    # new/old em); then the em is put back, so the letters are factor times bigger
+    scale_upem(font, round(upm * factor))
+    font["head"].unitsPerEm = upm
+    hh, os2 = font["hhea"], font["OS/2"]
+    (hh.ascent, hh.descent, hh.lineGap, os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap,
+     os2.usWinAscent, os2.usWinDescent) = keep
+    if factor > 1:  # bigger letters must not be clipped by Windows renderers
+        os2.usWinAscent = round(os2.usWinAscent * factor)
+        os2.usWinDescent = round(os2.usWinDescent * factor)
+    font.save(str(dst))
 
 
 def _single_subs(font: TTFont, feature: str) -> dict[str, str]:

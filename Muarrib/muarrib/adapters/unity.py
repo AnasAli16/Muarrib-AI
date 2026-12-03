@@ -139,8 +139,9 @@ def write_translations(game_dir: Path, translations: dict[str, str], mode: str =
     return len(lines)
 
 
-def install_tmp_plugin(game_dir: Path, log=print) -> bool:
-    """Copy the MuarribTMP plugin (Arabic TMP fallback font + right-to-left layout) into BepInEx."""
+def install_tmp_plugin(game_dir: Path, log=print, atlas_dir: Path | None = None) -> bool:
+    """Copy the MuarribTMP plugin (Arabic TMP fallback font + right-to-left layout) into BepInEx.
+    atlas_dir: this game's own atlas (its chosen font and text size) instead of Muarrib's Changa one."""
     if not (TOOLS_TMP / "MuarribTMP.dll").is_file():
         log("ملف MuarribTMP.dll غير موجود في tools/unity_tmp")
         return False
@@ -150,5 +151,9 @@ def install_tmp_plugin(game_dir: Path, log=print) -> bool:
     for f in TOOLS_TMP.iterdir():
         if f.is_file():
             shutil.copy2(f, dst / f.name)
+    if atlas_dir:
+        from ..core import tmpfont
+        for name in tmpfont.FILES:
+            shutil.copy2(Path(atlas_dir) / name, dst / name)
     log("ثُبّتت إضافة الخط العربي لـ TextMeshPro")
     return True

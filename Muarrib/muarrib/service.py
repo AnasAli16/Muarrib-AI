@@ -44,10 +44,11 @@ ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste":
                "unity_mono": "rtl", "unity_il2cpp": "rtl", "renpy": "none"}
 SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp", "renpy"}
 # Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
-FONT_SIZE_ENGINES = {"renpy"}
+# (Unity IL2CPP: XUnity's own font, no Muarrib plugin or font patching there)
+FONT_SIZE_ENGINES = {"renpy", "unity_mono", "klei", "langfolder", "celeste", "unreal"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
-# Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts; TextMeshPro keeps
-# Muarrib's prebuilt Changa atlas). Unreal merges the chosen font into the game's fonts.
+# Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts and a TextMeshPro
+# atlas built from it). Unreal merges the chosen font into the game's fonts.
 FONT_ENGINES = {"unreal", "klei", "langfolder", "celeste", "renpy", "unity_mono", "unity_il2cpp"}
 # Lines the user chose to keep in the game's own language (reviewer's "back to the original")
 KEPT_FILE = "kept_original.json"
@@ -543,6 +544,7 @@ class Service:
         font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else None)
         if game_font:
             self.log(f"خط هذه اللعبة: {game_font.stem}")
+        size = self._font_size() / 100  # the Arabic text size chosen for this game (1.0 = default)
         exp = None
         if export:
             exp = Path(c.get("export_dir") or OUTPUT_DIR) / self._game_name()
@@ -566,18 +568,20 @@ class Service:
                     self._lm_prepare()
                 unreal.run(root, paks, work, tr, mode, aes or None, None, c.get("source_lang", "en"),
                            c.get("pak_version") or None, self.log, self.progress, stop, font_dir=font_dir,
-                           cache_only=cache_only, reextract=bool(c.get("reextract")), export_dir=exp)
+                           cache_only=cache_only, reextract=bool(c.get("reextract")), export_dir=exp,
+                           text_scale=size)
                 self.log("انتهى. شغّل اللعبة واختر الإنجليزية لغةً للنص.")
             elif needs_model:
                 self._lm_prepare()
             if d.engine == "unreal":
                 pass  # done above; still opens the export folder and refreshes the game card below
             elif d.engine == "klei":
-                klei.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir, exp)
+                klei.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir, exp, text_scale=size)
             elif d.engine == "langfolder":
-                langfolder.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir)
+                langfolder.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir,
+                               text_scale=size)
             elif d.engine == "celeste":
-                celeste.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir)
+                celeste.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir, text_scale=size)
             elif d.engine == "rpgmaker_mvmz":
                 rpgmaker.run(Path(d.extra["data_dir"]), tr, mode, self.log, self.progress, stop)
             elif d.engine == "renpy":
@@ -587,7 +591,9 @@ class Service:
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
                 self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
                 if cuphead.is_cuphead(root):
-                    cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font)
+                    ttf, atlas, size = self._unity_fonts(root)
+                    cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font,
+                                atlas_dir=atlas, size=size)
                     self.log("تم. شغّل اللعبة مباشرة، لا حاجة لخادم الترجمة.")
                 else:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
@@ -608,12 +614,33 @@ class Service:
         unity.configure_xunity(root, font=c.get("unity_font", ""), source_lang=c.get("source_lang", "en"), log=self.log)
         kind = unity_setup.detect(root)
         if not kind.il2cpp:
-            unity.install_tmp_plugin(root, self.log)
+            ttf, atlas, size = self._unity_fonts(root)
+            unity.install_tmp_plugin(root, self.log, atlas)
             if fonts:
-                gf = self._game_font()
-                unity_fonts.patch(root, unity_fonts.arabic_ttf(gf) if gf else None, log=self.log)
+                unity_fonts.patch(root, ttf, log=self.log, size=size)
         else:
             self.log("أول تشغيل للعبة IL2CPP مع BepInEx 6 يأخذ عدة دقائق (يجهّز ملفاته مرة واحدة).")
+
+    def _unity_fonts(self, root: Path) -> tuple[Path, Path | None, float]:
+        """A Unity game's Arabic font (presentation forms mapped), its TextMeshPro atlas (None:
+        Muarrib's prebuilt Changa one) and text size. When the font or the size changed since the
+        game's fonts were patched, they are put back first so they are merged again."""
+        import hashlib
+        from .core import tmpfont
+        ttf = unity_fonts.arabic_ttf(self._game_font())
+        size = self._font_size() / 100
+        default = self._game_font() is None and abs(size - 1) < 0.005
+        atlas = None if default else tmpfont.build_for_game(ttf, self._work() / "tmp_atlas", size, self.log)
+        key = hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}"
+        stamp = self._work() / "unity_fonts.key"
+        # no stamp: patched before Muarrib kept one, with Changa at the default size
+        before = stamp.read_text(encoding="utf-8") if stamp.is_file() else \
+            hashlib.sha1(unity_fonts.arabic_ttf().read_bytes()).hexdigest()[:16] + "@1.000"
+        if before != key and unity_fonts.restore(root, self.log):
+            self.log("تغيّر الخط أو الحجم: تُدمج الحروف العربية في خطوط اللعبة من جديد.")
+        self._work().mkdir(parents=True, exist_ok=True)
+        stamp.write_text(key, encoding="utf-8")
+        return ttf, atlas, size
 
     def remove_arabization(self) -> dict:
         d = self.detection

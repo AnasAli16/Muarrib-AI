@@ -117,8 +117,9 @@ def write_mod_yaml(folder: Path) -> None:
 # --------------------------------------------------------------------------- pipeline
 def run(game_dir: Path, translator: Translator, mode: str = "full", log=print, progress=None,
         should_stop=None, cache_only: bool = False, font_dir: Path | None = None,
-        export_dir: Path | None = None) -> Path | None:
-    """export_dir: write the mod folders there instead of installing them into the game's mods."""
+        export_dir: Path | None = None, text_scale: float = 1.0) -> Path | None:
+    """export_dir: write the mod folders there instead of installing them into the game's mods.
+    text_scale: the user's Arabic text size (the font mod's letters are scaled by it)."""
     pot = find_template(game_dir)
     if not pot:
         raise RuntimeError("لم أجد strings_template.pot داخل StreamingAssets/strings")
@@ -130,7 +131,7 @@ def run(game_dir: Path, translator: Translator, mode: str = "full", log=print, p
     folder = mod_dir(game_dir, export_dir)
     n = write_po(entries, translations, mode, folder / "strings.po")
     write_mod_yaml(folder)
-    font_mod = install_font_mod(game_dir, font_dir, log, export_dir)
+    font_mod = install_font_mod(game_dir, font_dir, log, export_dir, text_scale)
     log(f"تُرجم {n} من {len(entries)} نص")
     log(f"تم! مود التعريب: {folder}")
     if export_dir:
@@ -150,7 +151,8 @@ def font_mod_dir(game_dir: Path, export_dir: Path | None = None) -> Path:
     return mod_dir(game_dir, export_dir).parent / FONT_MOD_ID
 
 
-def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Path | None = None) -> Path | None:
+def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Path | None = None,
+                     text_scale: float = 1.0) -> Path | None:
     """Install the code mod (tools/oni_font/MuarribArabicFont.dll) that swaps the game's Arabic font
     for the user's font (Regular weight from font_dir, Muarrib/fonts by default)."""
     from ..core import fontmerge
@@ -167,6 +169,7 @@ def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Pat
     import shutil
     shutil.copy2(dll, folder / dll.name)
     n = fontmerge.add_presentation_forms(font, folder / "font.ttf")
+    fontmerge.scale_glyphs(folder / "font.ttf", folder / "font.ttf", text_scale)
     (folder / "mod.yaml").write_text(
         'title: "Arabic Font (Muarrib)"\n'
         f'description: "Replaces the Arabic font with {font.stem}. Made with Muarrib."\n'

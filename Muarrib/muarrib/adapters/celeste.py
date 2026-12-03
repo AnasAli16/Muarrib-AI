@@ -243,7 +243,7 @@ def _make_icon(dialog: Path, dst: Path) -> None:
 
 def run(game_dir: Path, translator: Translator, mode: str = "full_rtl", log=print, progress=None,
         should_stop=None, cache_only: bool = False, export_dir: Path | None = None,
-        font_dir: Path | None = None) -> Path | None:
+        font_dir: Path | None = None, text_scale: float = 1.0) -> Path | None:
     dialog = find_dialog(game_dir)
     if not dialog:
         raise RuntimeError("لم أجد Content/Dialog/English.txt")
@@ -265,6 +265,7 @@ def run(game_dir: Path, translator: Translator, mode: str = "full_rtl", log=prin
     ttf = out_dir / "Fonts" / f"{FONT_STEM}.ttf.tmp"
     ttf.parent.mkdir(parents=True, exist_ok=True)
     fontmerge.add_presentation_forms(ttf_src, ttf)
+    fontmerge.scale_glyphs(ttf, ttf, text_scale)  # bigger letters, same line height (3 lines a box)
     chars = set(chr(i) for i in range(32, 127))
     for v in translations.values():
         chars |= set(_visible(v)) | set(arabic.prepare(v, "full"))
