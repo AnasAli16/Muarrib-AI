@@ -404,17 +404,23 @@ init 1500 python:
     # Right-to-left only reverses the words of each line: paragraphs laid out to the left stay
     # there, so their second line started at the left edge. Text the game aligns left (the
     # gui.*_xalign of Ren'Py's template, 0.0) is aligned right; centered text is left alone.
+    # A one-line text is only as wide as itself, so aligning it does nothing: min_width makes
+    # every line as wide as the text box (its gui.*_width), padded on the left.
     def _muarrib_align_right():
-        for gui_name, style_name, prop in (
-                ("dialogue_text_xalign", "say_dialogue", "text_align"),
-                ("nvl_text_xalign", "nvl_dialogue", "text_align"),
-                ("history_text_xalign", "history_text", "text_align"),
-                ("choice_button_text_xalign", "choice_button_text", "xalign"),
-                ("choice_button_text_xalign", "choice_button_text", "text_align")):
+        for gui_name, style_name, prop, width_name in (
+                ("dialogue_text_xalign", "say_dialogue", "text_align", "dialogue_width"),
+                ("nvl_text_xalign", "nvl_dialogue", "text_align", "nvl_text_width"),
+                ("history_text_xalign", "history_text", "text_align", "history_text_width"),
+                ("choice_button_text_xalign", "choice_button_text", "xalign", None),
+                ("choice_button_text_xalign", "choice_button_text", "text_align", None)):
             if getattr(gui, gui_name, 0.0) != 0.0:
                 continue
             try:
-                setattr(getattr(style, style_name), prop, 1.0)
+                s = getattr(style, style_name)
+                setattr(s, prop, 1.0)
+                width = getattr(gui, width_name, None) if width_name else None
+                if isinstance(width, int) and width > 0:
+                    s.min_width = width
             except Exception:
                 pass
 

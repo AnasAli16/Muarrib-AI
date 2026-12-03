@@ -199,12 +199,14 @@ class RenpyRun(unittest.TestCase):
             fake_renpy.text = types.SimpleNamespace(text=text_mod)
         prefs = types.SimpleNamespace(language="muarrib")
         # a game from Ren'Py's template: dialogue aligned left, choices centered
-        gui = types.SimpleNamespace(dialogue_text_xalign=0.0, choice_button_text_xalign=0.5)
+        gui = types.SimpleNamespace(dialogue_text_xalign=0.0, choice_button_text_xalign=0.5, dialogue_width=1350)
         style = types.SimpleNamespace(say_dialogue=types.SimpleNamespace(), nvl_dialogue=types.SimpleNamespace(),
                                       history_text=types.SimpleNamespace(),
                                       choice_button_text=types.SimpleNamespace())
         exec(code, {"renpy": fake_renpy, "config": config, "_preferences": prefs, "gui": gui, "style": style})
         self.assertEqual(style.say_dialogue.text_align, 1.0)             # left paragraphs go right
+        self.assertEqual(style.say_dialogue.min_width, 1350)             # one-line text too
+        self.assertFalse(hasattr(style.nvl_dialogue, "min_width"))       # no width known: left alone
         self.assertFalse(hasattr(style.choice_button_text, "xalign"))    # centered stays centered
         # the template's deferred style statements run at each language change, after our code
         style.say_dialogue.text_align = 0.0
