@@ -62,6 +62,10 @@
 - الترجمة العربية الرسمية إن وُجدت: سطورها الصالحة تدخل الذاكرة، وأسماء الشخصيات تدخل القاموس. كثيراً ما تضع علامات
   الترقيم في أول السطر (لعبة بلا RTL): `unflip_punctuation` يعيدها، لأننا نشغّل `config.rtl`.
 - Ren'Py يرفض تكرار المعرّف أو `old` في نفس اللغة، لذلك نكتب لغة مستقلة `muarrib`، ثم في `init 1500` تأخذ مكان لغة المصدر في جدول `translator.language_translates`. **لا تفرض `config.language`**: ألعاب كثيرة لها قائمة لغات خاصة (Tiny Bunny) وكود يعتمد على اسم اللغة، فلغة جديدة تُتجاوز أو تكسر ذلك الكود. اللاعب يختار English من قائمة اللعبة فيرى العربية.
+- Ren'Py قبل 8.1 (بلا HarfBuzz): `config.rtl` يقلب كل قطعة نص (بين الوسوم `{color}`/`{b}`) وحدها ويرصّ القطع من اليسار،
+  فنرقّع `Layout.__init__`/`rtl_paragraph` وقت التشغيل في `muarrib_arabic.rpy` (يُتخطى إن اختلف الكود). وألعاب القالب
+  تؤجّل أوامر `style` لما بعد كودنا (`config.defer_styles`)، فالمحاذاة لليمين تُعاد من `config.change_language_callbacks`.
+  للتجربة بلا تشغيل اللعبة: `lib/py3-windows-x86_64/python.exe` فيه `_renpybidi` و`renpy.text.textsupport` مدمجة.
 - لا تهرّب المسافات بـ `\ ` في النصوص: Ren'Py يقيّم بعض النصوص كـ Python فتظهر تحذيرات `invalid escape sequence` في `log.txt`.
 - إزالة التعريب تعيد English إنجليزية كما كانت.
 
