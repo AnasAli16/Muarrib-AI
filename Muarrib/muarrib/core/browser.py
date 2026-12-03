@@ -40,6 +40,11 @@ def _cut(text: str, limit: int | None) -> str:
     return text if limit is None else text[:limit]
 
 
+def _closed_error(e: Exception) -> bool:
+    """Playwright's error for a page or browser that was closed under it."""
+    return "has been closed" in str(e) or "Target closed" in str(e)
+
+
 def available() -> bool:
     try:
         import playwright  # noqa: F401
@@ -78,7 +83,14 @@ class Browser:
                 fut.set_result(None)
                 return
             try:
-                fut.set_result(fn(*args))
+                try:
+                    fut.set_result(fn(*args))
+                except Exception as e:  # noqa: BLE001
+                    if not _closed_error(e):
+                        raise
+                    # the user closed the browser window (or it crashed): start a new one, once
+                    self._forget()
+                    fut.set_result(fn(*args))
             except Exception as e:  # noqa: BLE001
                 fut.set_exception(e)
 
@@ -98,10 +110,19 @@ class Browser:
         # channel "chromium" is the full browser: its new headless mode runs extensions (uBlock),
         # which the separate headless shell can't
         extra = {"no_viewport": True} if not headless else {}
-        self._ctx = self._pw.chromium.launch_persistent_context(
+        ctx = self._pw.chromium.launch_persistent_context(
             str(self.profile), channel="chromium", headless=headless, args=args, locale="ar", **extra)
+        # closed by the user (✕ on the window) or by a crash: forget it, the next call starts anew
+        ctx.on("close", lambda *_: self._forget(ctx))
+        self._ctx = ctx
         self._headed = not headless
         return self._ctx
+
+    def _forget(self, ctx=None) -> None:
+        """The browser is gone: drop it (only if it is still the current one)."""
+        if ctx is None or self._ctx is ctx:
+            self._ctx = None
+            self._headed = False
 
     def _relaunch(self, headless: bool):
         """Close the browser and start it again with or without a window (same profile: cookies,

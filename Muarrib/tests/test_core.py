@@ -311,6 +311,28 @@ class BrowserMode(unittest.TestCase):
         self.assertEqual(starts, [True, False, True])
 
 
+class BrowserClosedByUser(unittest.TestCase):
+    def test_starts_anew_once(self):
+        from muarrib.core import browser
+        b = browser.Browser(log=lambda m: None)
+        b._ctx, b._headed = object(), True
+        tries = []
+
+        def job():
+            tries.append(b._ctx)
+            if len(tries) == 1:
+                raise RuntimeError("BrowserContext.new_page: Target page, context or browser has been closed")
+            return "ok"
+        self.assertEqual(b._run(job), "ok")
+        self.assertIsNone(tries[1])          # the closed browser was dropped before the retry
+
+        def broken():
+            raise RuntimeError("something else")
+        with self.assertRaises(RuntimeError):
+            b._run(broken)                   # other errors are not retried
+        b._q.put((None, (), __import__("concurrent.futures").futures.Future()))
+
+
 class HeadlessSearchBlocked(unittest.TestCase):
     """Without a window the model gets no search engine at all: the game's wiki and page reading."""
 
