@@ -184,6 +184,8 @@ details.adv[open] summary { margin-bottom: 8px; }
 .aprop .new[contenteditable]:focus { background: var(--panel2); box-shadow: 0 0 0 1px var(--accent); }
 .aprop .done { font-size: 13px; color: var(--muted); }
 .aprop .new-instr { margin: 4px 0; font-weight: 600; }
+.notes-card textarea { width: 100%; margin: 6px 0; }
+.pill.over { background: #4a1f1f; color: #ff9b9b; }
 .aprop .batch { max-height: 420px; overflow-y: auto; margin-top: 6px; border-top: 1px solid var(--line); }
 .aprop .brow { display: grid; grid-template-columns: 24px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .aprop .brow.off { opacity: .45; }

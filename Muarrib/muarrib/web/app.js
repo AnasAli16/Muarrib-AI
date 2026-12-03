@@ -53,6 +53,7 @@ function go(page) {
   $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
   if (page === "review" && game) loadReview(true);
   if (page === "names" && game) loadNames();
+  if (page === "assistant" && game) loadNotes();
   if (page === "installer" && game) loadInstaller();
   if (page === "settings") loadLm();
   if (["arabize", "names", "review", "assistant"].includes(page)) ensureModels();
@@ -475,7 +476,35 @@ $("#btnHistClose").onclick = () => $("#historyDlg").close();
 $("#btnChatRename").onclick = () => renameChat(chatId, $("#chatTitle").textContent);
 $("#btnChatDelete").onclick = () => deleteChat(chatId, $("#chatTitle").textContent);
 const PROP_KIND = { fix: "تصحيح ترجمة", glossary: "إضافة للقاموس", replace: "استبدال في كل الترجمات", reapply: "تطبيق على اللعبة",
-  batch: "إعادة ترجمة مجموعة" };
+  batch: "إعادة ترجمة مجموعة", note: "ملاحظة للعبة" };
+
+// ------------------------------------------------------------------ game notes (assistant page)
+// About how many tokens the notes cost the model each message (same estimate as Python's)
+function estimateTokens(t) {
+  const ar = (t.match(/[؀-ۿﭐ-﷿ﹰ-﻿]/g) || []).length;
+  const other = t.replace(/\s/g, "").length - ar;
+  return Math.ceil(ar / 2.5 + other / 4 + (t.match(/\n/g) || []).length);
+}
+let notesLimit = 0, notesCtx = 0;
+function showNotesCount() {
+  const n = estimateTokens($("#gNotes").value.trim());
+  const pill = $("#notesCount");
+  pill.textContent = `≈ ${n} / ${notesLimit} رمز · سياق المساعد ${notesCtx}`;
+  pill.title = "تقدير تقريبي لعدد الرموز (التوكن) التي تأخذها الملاحظات من سياق المساعد مع كل رسالة. الحد 10% من السياق.";
+  pill.classList.toggle("over", n > notesLimit);
+}
+async function loadNotes() {
+  const r = await call("game_notes");
+  if (!r || !r.ok) return;
+  notesLimit = r.limit; notesCtx = r.context;
+  $("#gNotes").value = r.text || "";
+  showNotesCount();
+}
+$("#gNotes").oninput = showNotesCount;
+$("#btnNotesSave").onclick = async () => {
+  const r = await call("save_game_notes", $("#gNotes").value);
+  if (r && r.ok) { notesLimit = r.limit; notesCtx = r.context; showNotesCount(); toast("حُفظت ملاحظات اللعبة"); }
+};
 // A group retranslation: every line with a checkbox and editable new text; accepting saves the checked ones
 function batchCard(p, d) {
   const who = [p.speaker && `المتكلم: ${p.speaker}`, p.search && `البحث: ${p.search}`].filter(Boolean).join(" · ");
@@ -522,7 +551,8 @@ function renderAsstProps(list) {
     if (p.kind === "fix") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>${p.reason ? `<div class="kind">${esc(p.reason)}</div>` : ""}`;
     else if (p.kind === "glossary") body = `<div class="en">${esc(p.english)}</div>${p.old ? `<div class="old">${esc(p.old)}</div>` : ""}<div class="new">${esc(p.arabic)}</div>`;
     else if (p.kind === "replace") body = `<div class="old">${esc(p.old_arabic)}</div><div class="new">${esc(p.new_arabic)}</div><div class="kind">${p.lines} سطراً</div>`;
-    else if (p.kind === "reapply") body = `<div>إعادة بناء التعريب من الترجمات المحفوظة ليظهر ما قبلته في اللعبة.</div>`;
+    else if (p.kind === "note") body = `<div class="new">${esc(p.text)}</div><div class="kind">تُضاف لملاحظات اللعبة ويتذكرها المساعد في كل محادثة</div>`;
+    else if (p.kind === "reapply") body =`<div>إعادة بناء التعريب من الترجمات المحفوظة ليظهر ما قبلته في اللعبة.</div>`;
     d.innerHTML = `<div class="kind">#${p.id} · ${PROP_KIND[p.kind] || p.kind}</div>${body}`;
     if (p.kind === "batch") {
       batchCard(p, d);
@@ -546,11 +576,15 @@ function renderAsstProps(list) {
     box.appendChild(d);
   }
 }
-async function refreshAsstProps() { const r = await call("assistant_proposals"); if (r) renderAsstProps(r.proposals || []); }
+async function refreshAsstProps() {
+  const r = await call("assistant_proposals");
+  if (r) renderAsstProps(r.proposals || []);
+  loadNotes();  // an accepted note shows in the notes card
+}
 
 // per-game cache: saved translations, work files, downloaded tools, glossary
 const KIND_LABELS = { translations: "الترجمات المحفوظة", work: "ملفات العمل (نصوص مستخرجة وخطوط)",
-  tools: "الأدوات المنزّلة لها (BepInEx و XUnity)", glossary: "قاموس الأسماء" };
+  tools: "الأدوات المنزّلة لها (BepInEx و XUnity)", glossary: "قاموس الأسماء وملاحظات اللعبة" };
 $("#btnCache").onclick = async () => {
   const r = await call("cache_info");
   if (!r || !r.ok) return;
@@ -934,6 +968,7 @@ async function saveRole(box) {
   if (r && r.ok) {
     S.settings.lm_profiles = { ...(S.settings.lm_profiles || {}), [role]: v };
     toast(`حُفظ نموذج ${S.lm_roles[role].label} ✓`);
+    if (role === "assistant" && game) loadNotes();  // the notes' limit follows the assistant's context
   }
 }
 function renderRoleBoxes() {

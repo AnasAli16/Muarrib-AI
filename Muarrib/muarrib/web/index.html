@@ -107,7 +107,7 @@
         <label class="check"><input type="checkbox" data-kind="translations" checked> <span>الترجمات المحفوظة</span></label>
         <label class="check"><input type="checkbox" data-kind="work" checked> <span>ملفات العمل (نصوص مستخرجة وخطوط)</span></label>
         <label class="check"><input type="checkbox" data-kind="tools"> <span>الأدوات المنزّلة لها (BepInEx و XUnity)</span></label>
-        <label class="check"><input type="checkbox" data-kind="glossary"> <span>قاموس الأسماء</span></label>
+        <label class="check"><input type="checkbox" data-kind="glossary"> <span>قاموس الأسماء وملاحظات اللعبة</span></label>
         <div class="actions">
           <button class="primary" id="btnCacheGo">حذف المحدد</button>
           <button class="ghost" id="btnCacheNo">إلغاء</button>
@@ -235,6 +235,13 @@
         <button class="danger ghost small hidden" id="btnChatDelete">حذف المحادثة</button>
       </div>
       <div class="card role-card"><div class="role-box" data-role="assistant"></div></div>
+      <div class="card notes-card">
+        <div class="row between"><h2>ملاحظات اللعبة</h2><span id="notesCount" class="pill"></span></div>
+        <p class="muted small">قرارات يتذكرها المساعد في كل محادثة عن هذه اللعبة، سطر لكل ملاحظة (مثال: ستيلا أنثى، تجنّب الشتائم القاسية).
+          تُرسل مع كل رسالة، فلها حد من سياق المساعد: إن امتلأت فاختصرها أو زد السياق من بطاقة النموذج أعلاه.</p>
+        <textarea id="gNotes" rows="4" dir="rtl" placeholder="لا ملاحظات بعد"></textarea>
+        <button class="ghost small" id="btnNotesSave">حفظ الملاحظات</button>
+      </div>
       <dialog id="historyDlg" class="history">
         <div class="row between"><h2>سجل المحادثات</h2><button class="ghost small" id="btnHistClose">إغلاق</button></div>
         <input id="histSearch" placeholder="ابحث في المحادثات…">

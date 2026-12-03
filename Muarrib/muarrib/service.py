@@ -683,8 +683,11 @@ class Service:
         parts = {
             "translations": [p for p in (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db",
                                          work / KEPT_FILE) if p.exists()],
-            "work": [p for p in work.iterdir() if p.name not in ("glossary.json", KEPT_FILE)] if work.is_dir() else [],
-            "glossary": [p for p in (work / "glossary.json",) if p.exists()],
+            # the user's own decisions (glossary, names, notes) go only with "glossary"
+            "work": [p for p in work.iterdir() if p.name not in ("glossary.json", KEPT_FILE, names.NAMES_FILE,
+                                                                  self.NOTES_FILE)] if work.is_dir() else [],
+            "glossary": [p for p in (work / "glossary.json", work / names.NAMES_FILE, work / self.NOTES_FILE)
+                         if p.exists()],
             "tools": [],
         }
         d = self.detection
@@ -1131,7 +1134,8 @@ class Service:
                 engine=d.engine_name if d else "", glossary=self._glossary,
                 info=lambda: {k: v for k, v in self._game_info().items()
                               if k in ("name", "engine_name", "installed", "cached", "mode")},
-                select_lines=self._select_lines, retranslate=self._retranslate)
+                select_lines=self._select_lines, retranslate=self._retranslate,
+                notes=self._notes_text, notes_room=self._notes_room)
             self._assistant = assistant.Assistant(
                 ctx, self.cfg.get("local_url") or "http://localhost:1234/v1", "", log=self.log)
         return self._assistant
@@ -1283,6 +1287,7 @@ class Service:
                  "propose_translation_fix": "يقترح تصحيحاً…", "propose_glossary": "يقترح مصطلحاً…",
                  "propose_reapply": "يقترح إعادة التطبيق…", "propose_replace_word": "يقترح استبدالاً…",
                  "propose_retranslate": "يعيد ترجمة مجموعة أسطر (قد يأخذ وقتاً)…",
+                 "propose_note": "يقترح ملاحظة للعبة…",
                  "web_search": "يبحث في الإنترنت…", "read_web_page": "يقرأ صفحة من الإنترنت…",
                  "ask_google_ai": "يسأل وضع الذكاء الاصطناعي في جوجل…"}
 
@@ -1341,6 +1346,13 @@ class Service:
             changed = {s: a.replace(old, new) for s, a in cache.all() if old in a}
             cache.put_many(changed)
             self.log(f"استُبدلت «{old}» بـ«{new}» في {len(changed)} سطراً")
+        elif p.kind == "note":
+            text = re.sub(r"\s+", " ", str(arabic or p.data["text"])).strip()
+            r = self.save_game_notes(self._notes_text().rstrip() + "\n" + text)
+            if not r.get("ok"):
+                return r
+            p.data["text"] = text
+            self.log(f"أُضيفت لملاحظات اللعبة: {text}")
         elif p.kind == "batch":
             # arabic: the lines the user kept checked, possibly edited: [{english, arabic}]
             chosen = arabic if isinstance(arabic, list) else p.data["items"]
@@ -1362,6 +1374,52 @@ class Service:
         p.status = "accepted"
         self._save_chat()
         return {"ok": True, "proposal": p.as_dict()}
+
+    # ------------------------------------------------------------------ game notes
+    NOTES_FILE = "notes.txt"
+    NOTES_SHARE = 0.10  # of the assistant's context: the notes go with every message
+
+    def _notes_text(self) -> str:
+        f = self._work() / self.NOTES_FILE
+        return f.read_text(encoding="utf-8") if f.is_file() else ""
+
+    def _notes_limit(self) -> tuple[int, int]:
+        """(tokens the notes may take, the assistant's context in tokens)."""
+        ctx = int(lmstudio.profile(self.cfg, "assistant")["context"])
+        return int(ctx * self.NOTES_SHARE), ctx
+
+    def _notes_room(self, add: str) -> str:
+        """"" when one more note fits, else why not (said to the model, which tells the user)."""
+        from .core.assistant import estimate_tokens
+        limit, ctx = self._notes_limit()
+        need = estimate_tokens((self._notes_text().rstrip() + "\n" + add).strip())
+        if need <= limit:
+            return ""
+        return (f"ملاحظات اللعبة ممتلئة (≈{need} رمزاً والحد {limit}، أي 10% من سياق المساعد {ctx}). "
+                "اطلب من المستخدم حذف ملاحظة أو اختصارها من بطاقة الملاحظات، أو زيادة سياق المساعد.")
+
+    def game_notes(self) -> dict:
+        """The notes, about how many tokens they take, and their limit (for the counter)."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        from .core.assistant import estimate_tokens
+        text = self._notes_text()
+        limit, ctx = self._notes_limit()
+        return {"ok": True, "text": text, "tokens": estimate_tokens(text), "limit": limit, "context": ctx}
+
+    def save_game_notes(self, text: str) -> dict:
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        from .core.assistant import estimate_tokens
+        text = "\n".join(l.strip() for l in str(text or "").splitlines() if l.strip())
+        limit, ctx = self._notes_limit()
+        n = estimate_tokens(text)
+        if n > limit:
+            return {"ok": False, "error": f"الملاحظات ≈{n} رمزاً والحد {limit} (10% من سياق المساعد {ctx}). "
+                                          "اختصرها أو زد سياق المساعد من بطاقة النموذج."}
+        self._work().mkdir(parents=True, exist_ok=True)
+        (self._work() / self.NOTES_FILE).write_text(text + ("\n" if text else ""), encoding="utf-8")
+        return {"ok": True, "tokens": n, "limit": limit, "context": ctx}
 
     # ------------------------------------------------------------------ group retranslation
     def _speaker_of(self) -> dict[str, str]:
