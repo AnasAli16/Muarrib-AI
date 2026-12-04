@@ -57,6 +57,7 @@
 | Celeste | `celeste.py` | `full_rtl` | ملف حوار + خط BMFont |
 | RPG Maker MV/MZ | `rpgmaker.py` | `full` | ترجمة `data/*.json` مع نسخة احتياطية |
 | Unity Mono/IL2CPP | `unity.py`, `unity_setup.py`, `unity_fonts.py` | `rtl` | BepInEx 5 + XUnity (تنزيل تلقائي) + إضافتنا MuarribTMP، وخادم ترجمة حي |
+| Unity + I2 Localization | `i2loc.py` | `rtl` | العربية تُكتب في عمود الإنجليزية داخل جدول `I2Languages` (غالباً `resources.assets`) بدل الترجمة الحية؛ القارئ يجد قائمة النصوص بنفسه ويقبل البنية فقط إن قرأ الجدول كاملاً (نسخ I2 تختلف، والمولّد `TypeTreeGeneratorAPI` أخطأ في Neva بحقلين). يبقى BepInEx + MuarribTMP للخط والاتجاه |
 | Cuphead (Unity خاص) | `cuphead.py` | `rtl` | ترجمة مسبقة داخل `LocalizationAsset` في `resources.assets` + `_Muarrib.txt`، بلا خادم |
 | Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` تحل محل لغة المصدر (english) عند التشغيل + `game/muarrib_arabic.rpy` (`config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
 
@@ -131,6 +132,7 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
 | Celeste | معتمدة |
 | Cuphead (Unity) | قيد العمل، انظر الأسفل |
 | Scarlet Hollow (Ren'Py 8.0.3، إنجليزية الأصل بلا tl) | قراءة مدعومة: 45171 سطراً فريداً (712 ألف كلمة) + 10256 نصاً للواجهة. المقدمة مترجمة (~2880 نصاً)، والحروف والاتجاه والمحاذاة معتمدة من المستخدم. الباقي لم يُترجم |
+| Neva (Unity 2022.3 Mono، I2 Localization) | الجدول يُقرأ ويُكتب (197 نصاً، قوائم فقط)، لم يُجرَّب داخل اللعبة بعد |
 | Tiny Bunny (Ren'Py 8.4، أصلها روسي) | قيد التجربة: مُطبّقة من الذاكرة (4844 سطراً عربياً من 15032)، العربية تظهر باختيار English. ترجمة عربية رسمية ناقصة (1156 سطراً صالحاً) |
 
 ## أفكار مؤجلة (طلبها المستخدم، لا تُنفَّذ قبل أن يطلبها)

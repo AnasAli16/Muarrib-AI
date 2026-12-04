@@ -14,7 +14,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from .adapters import (celeste, cuphead, engines, klei, langfolder, renpy, rpgmaker, textfiles, unity,
+from .adapters import (celeste, cuphead, engines, i2loc, klei, langfolder, renpy, rpgmaker, textfiles, unity,
                        unity_fonts, unity_setup, unreal)
 from .core import arabic, integrity, lmstudio, names, packager, prompts, review, steam
 from .core.cache import TranslationCache
@@ -263,7 +263,8 @@ class Service:
                 "mode": ENGINE_MODE.get(d.engine, "full"), "installed": self._installed(),
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
-                "unity_pretranslate": d.engine.startswith("unity") and cuphead.is_cuphead(Path(d.root)),
+                "unity_pretranslate": d.engine.startswith("unity") and (cuphead.is_cuphead(Path(d.root))
+                                                                       or bool(i2loc.find(Path(d.root)))),
                 "needs_aes": d.engine == "unreal",
                 "font_size": self._font_size(), "font_size_supported": d.engine in FONT_SIZE_ENGINES,
                 "font": self._game_font().name if self._game_font() else "",
@@ -406,6 +407,8 @@ class Service:
                 found = names.rpgmaker_names(data)
             elif d.engine.startswith("unity") and cuphead.is_cuphead(root):
                 texts = cuphead.collect(root)
+            elif d.engine.startswith("unity") and i2loc.find(root):
+                texts = i2loc.collect(root, self.cfg.get("source_lang", "en"))
             elif d.engine == "unreal":
                 files = unreal.find_locres(self._work() / "extracted", self.cfg.get("source_lang", "en"))
                 texts = unreal.collect_texts(files) if files else []
@@ -643,8 +646,17 @@ class Service:
                           glossary_file=work / "glossary.json", text_scale=self._font_size() / 100)
             elif d.engine.startswith("unity"):
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
-                self._unity_setup(root, fonts=not cuphead.is_cuphead(root))
-                if cuphead.is_cuphead(root):
+                i2 = not cuphead.is_cuphead(root) and i2loc.find(root)
+                self._unity_setup(root, fonts=not (cuphead.is_cuphead(root) or i2))
+                if i2:
+                    # I2 Localization: the Arabic goes into the game's own language table
+                    ttf, atlas, size = self._unity_fonts(root)
+                    i2loc.run(root, tr, mode, self.log, self.progress, stop, cache_only,
+                              c.get("source_lang", "en"))
+                    unity_fonts.patch(root, ttf, log=self.log, size=size)
+                    self.log("تم. نصوص جدول I2 مكتوبة داخل اللعبة: اختر English في اللعبة. "
+                             "النصوص التي ليست في الجدول (إن وُجدت) تحتاج «خادم الترجمة».")
+                elif cuphead.is_cuphead(root):
                     ttf, atlas, size = self._unity_fonts(root)
                     cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font,
                                 atlas_dir=atlas, size=size)
