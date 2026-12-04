@@ -425,6 +425,70 @@ namespace Muarrib
         readonly HashSet<string> fontLogged = new HashSet<string>();
         // One line per text with what decides its size and place, to see layout problems in the log
         readonly HashSet<int> described = new HashSet<int>();
+        // [chars] which font TMP took each letter from, and letters it laid out but drew nothing for
+        // (a font earlier in the fallback chain that maps a letter to an empty glyph hides ours)
+        readonly HashSet<int> charsLogged = new HashSet<int>();
+
+        void LogChars(Component c)
+        {
+            if (charsLogged.Count >= 40 || !charsLogged.Add(c.GetInstanceID())) return;
+            try
+            {
+                var info = tText.GetProperty("textInfo").GetValue(c, null);
+                int n = Convert.ToInt32(Get(info, "characterCount"));
+                var chars = (Array)Get(info, "characterInfo");
+                var byFont = new Dictionary<string, List<string>>();
+                var hidden = new List<string>();
+                for (int i = 0; i < n && i < chars.Length; i++)
+                {
+                    var ci = chars.GetValue(i);
+                    char ch = (char)Get(ci, "character");
+                    if (ch == ' ' || ch == NL) continue;
+                    var fa = Get(ci, "fontAsset") as UnityEngine.Object;
+                    string fn = fa != null ? fa.name : "null";
+                    List<string> l;
+                    if (!byFont.TryGetValue(fn, out l)) byFont[fn] = l = new List<string>();
+                    string code = ((int)ch).ToString("X4");
+                    if (!l.Contains(code)) l.Add(code);
+                    var vis = Get(ci, "isVisible");
+                    if (vis is bool && !(bool)vis && !hidden.Contains(code)) hidden.Add(code);
+                }
+                var sb = new System.Text.StringBuilder("[chars] " + c.name);
+                foreach (var kv in byFont) sb.Append(" | " + kv.Key + ": " + string.Join(" ", kv.Value.ToArray()));
+                if (hidden.Count > 0) sb.Append(" | invisible: " + string.Join(" ", hidden.ToArray()));
+                Logger.LogInfo(sb.ToString());
+                if (charsLogged.Count == 1) LogFallbacks(Get(c, "font"));
+            }
+            catch (Exception e) { Logger.LogWarning("[chars] " + e.Message); }
+        }
+
+        void LogFallbacks(object font)
+        {
+            var seen = new HashSet<object>();
+            var sb = new System.Text.StringBuilder("[fallbacks]");
+            Action<object, int> walk = null;
+            walk = (f, depth) =>
+            {
+                if (f == null || depth > 4 || !seen.Add(f)) return;
+                var o = f as UnityEngine.Object;
+                sb.Append(" " + new string('>', depth) + (o != null ? o.name : "?") + "(" + Get(f, "atlasPopulationMode") + ")");
+                var list = Get(f, "fallbackFontAssetTable") as IList ?? Get(f, "fallbackFontAssets") as IList;
+                if (list != null) foreach (var x in list) walk(x, depth + 1);
+            };
+            walk(font, 0);
+            var settings = AppDomain.CurrentDomain.GetAssemblies();
+            foreach (var asm in settings)
+            {
+                var ts = asm.GetType("TMPro.TMP_Settings");
+                if (ts == null) continue;
+                var p = ts.GetProperty("fallbackFontAssets", BindingFlags.Public | BindingFlags.Static);
+                var glist = p != null ? p.GetValue(null, null) as IList : null;
+                if (glist != null) { sb.Append(" || global:"); foreach (var x in glist) walk(x, 1); }
+                break;
+            }
+            Logger.LogInfo(sb.ToString());
+        }
+
         void Describe(Component c, bool tmp, string s, int lines)
         {
             if (!described.Add(c.GetInstanceID())) return;
@@ -742,6 +806,7 @@ namespace Muarrib
             Mirror(c, tmp, para || sided);
             if (!para && sided) MirrorPanelFor(c);
             Describe(c, tmp, s, starts.Count);
+            if (tmp) LogChars(c);
             if (!tmp) FitInside(c);
             var sb = new System.Text.StringBuilder();
             for (int i = 0; i < starts.Count; i++)
