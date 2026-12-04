@@ -82,6 +82,11 @@ def collect(detection) -> ModFiles:
         adds += renpy.added_paths(g)
     elif d.engine == "unreal":
         adds.append(unreal.mod_path(Path(d.extra["paks_dir"])))
+    else:
+        from ..adapters import engines
+        m = engines.by_key(d.engine)
+        if m:
+            adds += m.added_paths(g)
     for p in adds:
         if p.exists():
             _add_tree(mf, p, g)

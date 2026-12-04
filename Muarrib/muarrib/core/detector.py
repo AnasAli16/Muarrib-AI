@@ -44,11 +44,19 @@ class Detection:
 
     @property
     def engine_name(self) -> str:
-        return ENGINES.get(self.engine, self.engine)
+        m = _module(self.engine)
+        return m.NAME if m else ENGINES.get(self.engine, self.engine)
 
     @property
     def method(self) -> str:
-        return METHODS.get(self.engine, METHODS["unknown"])
+        m = _module(self.engine)
+        return m.METHOD if m else METHODS.get(self.engine, METHODS["unknown"])
+
+
+def _module(key: str):
+    """The engine module for engines registered in adapters/engines.py."""
+    from ..adapters import engines
+    return engines.by_key(key)
 
 
 def _first(root: Path, pattern: str, limit_depth: int = 4) -> Path | None:
@@ -132,6 +140,13 @@ def detect(path: str | Path) -> Detection:
     # Ren'Py
     if (root / "renpy").is_dir() and (root / "game").is_dir():
         return Detection("renpy", root, ["renpy/ + game/ folders"])
+
+    # Engines with their own module (adapters/engines.py)
+    from ..adapters import engines
+    m, extra = engines.detect(root)
+    if m:
+        extra = dict(extra)
+        return Detection(m.KEY, root, extra.pop("evidence", [m.NAME]), extra)
 
     # Godot
     pck = _first(root, "*.pck", 2)

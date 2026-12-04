@@ -35,7 +35,8 @@
 |---|---|
 | `detector.py` | كشف محرك اللعبة |
 | `translator.py` | الترجمة بالدفعات عبر LM Studio، اللهجة والتشكيل، الذاكرة |
-| `arabic.py` | `prepare(text, mode)`: تشكيل الحروف وترتيبها. الأوضاع: `none` (المحرك يدعم العربية)، `full` (تشكيل + ترتيب بصري)، `rtl` (تشكيل مع بقاء الترتيب المنطقي، لـ TMP/إضافتنا)، `full_rtl` |
+| `arabic.py` | `prepare(text, mode)`: تشكيل الحروف وترتيبها. الأوضاع: `none` (المحرك يدعم العربية)، `full` (تشكيل + ترتيب بصري)، `rtl` (تشكيل مع بقاء الترتيب المنطقي، لـ TMP/إضافتنا)، `full_rtl`، `shape` (تشكيل فقط بلا أي ترتيب: محرك يرتّب بنفسه لكنه يفصل الحروف، مثل متصفح Tyrano) |
+| `textfilter.py` | `classify(s)` ← `text`/`code`/`maybe`: يفصل نص اللاعب عن قيم الكود (مسارات، مفاتيح، معرّفات) للمحركات التي تُقرأ نصوصها بالمسح. ترجمة مفتاح يقارنه الكود تكسر اللعبة |
 | `fontmerge.py` | دمج حروف Changa العربية في خط اللعبة، `add_presentation_forms`، `_fix_final_yeh` (لا تحذفه: ياء Changa النهائية تُصلح هنا) |
 | `tmpfont.py` | أطلس SDF لـ TextMeshPro من Changa (`tools/unity_tmp/arabic_sdf.*`) |
 | `lmstudio.py` | التحكم بـ LM Studio عبر `lms` CLI، وإعدادات لكل مهمة `ROLES` (translate/review/assistant) |
@@ -58,6 +59,21 @@
 | Unity Mono/IL2CPP | `unity.py`, `unity_setup.py`, `unity_fonts.py` | `rtl` | BepInEx 5 + XUnity (تنزيل تلقائي) + إضافتنا MuarribTMP، وخادم ترجمة حي |
 | Cuphead (Unity خاص) | `cuphead.py` | `rtl` | ترجمة مسبقة داخل `LocalizationAsset` في `resources.assets` + `_Muarrib.txt`، بلا خادم |
 | Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` تحل محل لغة المصدر (english) عند التشغيل + `game/muarrib_arabic.rpy` (`config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
+
+| TyranoBuilder / TyranoScript | `tyrano.py`, `asar.py` | `shape` | ترجمة `data/scenario/*.ks` (أسطر النص، `#المتكلم`، `[glink text]`، `[chara_new jname]`…) و`tyrano/lang.js` داخل اللعبة نفسها، أينما كانت: مجلد، `resources/app.asar` (Electron)، zip ملحق بالـ exe أو `package.nw` (NW.js). `data/others/muarrib/muarrib.css` (مربوط من `index.html`) يجعل نافذة الرسائل من اليمين لليسار، ويعطي أسماء خطوط اللعبة حروف خطنا العربية فقط (`unicode-range`). النسخ الأصلية `.muarrib.bak`، والأرشيف يُعاد بناؤه من نسخته الأصلية. **لم يُجرَّب على لعبة حقيقية بعد** |
+
+**المحركات الجديدة** تُكتب كوحدة واحدة بواجهة موحّدة (`KEY, NAME, METHOD, MODE, FONT, detect, collect, run, remove, added_paths`) وتُسجَّل في `adapters/engines.py` (`ALL`)؛ الكاشف والخدمة والمُثبّت يقرؤونها من هناك. المحركات القديمة ما زالت موصولة يدوياً في `service.py`.
+
+## خطة المحركات (طلبها المستخدم: كل محركات RuneTranslate الـ19، المستخدم يجلب لعبة تجربة لكل محرك)
+الترتيب حسب إمكان العربية: Tyrano/Electron ← Gettext ← RPG Maker XP/VX/Ace ← Godot ← Kirikiri ← Wolf RPG ← SRPG Studio ←
+Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceSoft، LiveMaker، NScripter، Artemis) ولا تُترك.
+المستخدم وافق على تنزيل أدواتها (UberWolf، SRPG-ToolBox، GDRE Tools، rubymarshal…)؛ أي أداة جديدة تُذكر له أولاً.
+**ما تعلمناه من RuneTranslate** (مثبّت عند المستخدم في `AppData/Local/RuneTranslate/resources`):
+- Unity: UnityPy + **TypeTreeGeneratorAPI** + Il2CppDumper/Cpp2IL. يقرأ كل حقل نصي في كل MonoBehaviour (`assetFile, pathId, field`)
+  ثم مصنّف يحذف قيم الكود (36 ألف «نص» في Cuphead أغلبها مفاتيح أصوات). وأداة .NET لنصوص الـ DLL (`rt-managed-strings`).
+- Unreal: retoc + oo2core + أداة لإيجاد مفتاح AES. Godot: gdre_tools. Wolf: UberWolfCli. SRPG: srpg-unpacker. LiveMaker: pylivemaker.
+- **خدعة محركات Shift-JIS:** خط مولّد توضع فيه حروف اللغة الجديدة مكان رموز كانجي، والنص يُكتب بتلك الرموز
+  (`rt-wolf-thai.map.json`: حرف تايلندي ← رمز CJK). بنفس الطريقة يمكن العربية: تشكيل + ترتيب بصري ثم تحويل كل شكل حرف لرمز كانجي.
 
 ## Ren'Py: ما تعلمناه
 - `.rpa` و`.rpyc` مخللات pickle: تُقرأ في `renpy_files.py` بفئات بديلة خاملة فقط (لا تشغّل كود اللعبة أبداً).

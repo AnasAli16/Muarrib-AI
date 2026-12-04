@@ -14,8 +14,8 @@ import threading
 import traceback
 from pathlib import Path
 
-from .adapters import (celeste, cuphead, klei, langfolder, renpy, rpgmaker, textfiles, unity, unity_fonts,
-                       unity_setup, unreal)
+from .adapters import (celeste, cuphead, engines, klei, langfolder, renpy, rpgmaker, textfiles, unity,
+                       unity_fonts, unity_setup, unreal)
 from .core import arabic, integrity, lmstudio, names, packager, prompts, review, steam
 from .core.cache import TranslationCache
 from .core.detector import detect
@@ -52,6 +52,12 @@ MERGE_VERSION = 2
 # Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts and a TextMeshPro
 # atlas built from it). Unreal merges the chosen font into the game's fonts.
 FONT_ENGINES = {"unreal", "klei", "langfolder", "celeste", "renpy", "unity_mono", "unity_il2cpp"}
+# Engines with their own module (adapters/engines.py) bring their own settings
+for _m in engines.ALL:
+    SUPPORTED.add(_m.KEY)
+    ENGINE_MODE[_m.KEY] = _m.MODE
+    if _m.FONT:
+        FONT_ENGINES.add(_m.KEY)
 # Lines the user chose to keep in the game's own language (reviewer's "back to the original")
 KEPT_FILE = "kept_original.json"
 # Markup the reviewer uses to resize part of one line: TMP/UI.Text (MuarribTMP converts % to px
@@ -403,6 +409,8 @@ class Service:
             elif d.engine == "unreal":
                 files = unreal.find_locres(self._work() / "extracted", self.cfg.get("source_lang", "en"))
                 texts = unreal.collect_texts(files) if files else []
+            elif engines.by_key(d.engine):
+                texts = engines.by_key(d.engine).collect(root)
         except Exception as e:  # noqa: BLE001 - fall back on the saved translations
             self.log(f"تعذّرت قراءة نصوص اللعبة: {e}")
         if not texts:
@@ -643,6 +651,9 @@ class Service:
                     self.log("تم. شغّل اللعبة مباشرة، لا حاجة لخادم الترجمة.")
                 else:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
+            elif engines.by_key(d.engine):
+                engines.by_key(d.engine).run(root, engines.Ctx(
+                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work))
             if exp:
                 os.startfile(exp)
             self.log("انتهى التعريب ✓")
@@ -713,6 +724,8 @@ class Service:
                 for p in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
                     if (root / p).is_file():
                         (root / p).unlink()
+            elif engines.by_key(d.engine):
+                engines.by_key(d.engine).remove(root, self.log)
             self.log("أُزيل التعريب وعادت اللعبة كما كانت. الترجمات محفوظة ويمكن إعادة التعريب بلا انتظار.")
             return {"game": self._game_info()}
 
