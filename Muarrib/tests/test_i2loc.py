@@ -74,7 +74,9 @@ class Table(unittest.TestCase):
             data = Path(d) / "Neva" / "Neva_Data"
             data.mkdir(parents=True)
             f = data / "resources.assets"
-            shutil.copy2(NEVA, f)
+            # the game's original (Neva itself may be arabized already)
+            bak = NEVA.with_name(NEVA.name + ".muarrib.bak")
+            shutil.copy2(bak if bak.is_file() else NEVA, f)
             for side in NEVA.parent.glob("resources.assets.resS"):
                 shutil.copy2(side, data / side.name)
             original = f.read_bytes()

@@ -115,6 +115,22 @@ class KagScript(unittest.TestCase):
         self.assertIn('var s = "do not translate";', out)
         self.assertEqual(len(out.split("\n")), len(KS.split("\n")))
 
+    def test_macro_params_and_new_lang_js(self):
+        slots = tyrano.parse_ks('[glink text="%text" target=*a]\n[glink text="家に帰る" target=*b]\n', set())
+        self.assertEqual([s.text for s in slots], ["家に帰る"])
+        js = 'window.tyrano_lang = {\n word: {\n  go_title: "タイトルに戻ります。",\n  tag: "タグ",\n }\n};'
+        self.assertEqual(tyrano.lang_texts(js), ["タイトルに戻ります。", "タグ"])
+        out, n = tyrano.apply_lang(js, {"タグ": "وسم"}, "none")
+        self.assertEqual(n, 1)
+        self.assertIn('tag: "وسم"', out)
+
+    def test_font_names_only(self):
+        class Box:
+            def read(self, n):
+                return (b".a{font-family:'Quicksand', sans-serif/*{ffDefault}*/, Arial;}"
+                        b".b{font-family:@\xef\xbc\xad\xef\xbc\xb3 x}")
+        self.assertEqual(tyrano.font_families(Box(), ["tyrano/x.css"]), ["Quicksand", "Arial"])
+
     def test_shape_mode_keeps_logical_order(self):
         from muarrib.core import arabic
         s = arabic.prepare("من هناك؟", "shape")
@@ -173,6 +189,19 @@ class TyranoGame(unittest.TestCase):
             self.assertEqual((app / "data/scenario/first.ks").read_bytes(), KS.encode())
             self.assertFalse((app / tyrano.OUR_DIR).exists())
             self.assertEqual(list(app.rglob("*.muarrib.*")), [])
+
+    def test_game_one_folder_down(self):
+        """Electron builds ship as <Game>-win32-x64 inside the folder Steam installs to."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Game"
+            inner = root / "Game-win32-x64"
+            app = inner / "resources" / "app"
+            for n, b in make_game(app).items():
+                (app / n).parent.mkdir(parents=True, exist_ok=True)
+                (app / n).write_bytes(b)
+            (inner / "Game.exe").write_bytes(b"MZ")
+            self.assertEqual(detector.detect(root).engine, "tyrano")
+            self.assertEqual(tyrano.find_box(root).path, app)
 
     def test_asar_build(self):
         with tempfile.TemporaryDirectory() as d:

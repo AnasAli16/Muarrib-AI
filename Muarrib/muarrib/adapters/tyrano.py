@@ -170,8 +170,21 @@ def _is_tyrano(names) -> bool:
 
 
 def find_box(root: Path):
-    """The game's Tyrano app, wherever its build put it (None: not a Tyrano game)."""
+    """The game's Tyrano app, wherever its build put it (None: not a Tyrano game). The game may
+    also sit one folder down (Electron builds ship as "<Game>-win32-x64" inside the Steam folder)."""
     root = Path(root)
+    box = _find_box(root)
+    if box or not root.is_dir():
+        return box
+    for d in sorted(root.iterdir()):
+        if d.is_dir() and any(d.glob("*.exe")):
+            box = _find_box(d)
+            if box:
+                return box
+    return None
+
+
+def _find_box(root: Path):
     for d in (root / "resources" / "app", root, root / "package.nw", root / "www"):
         if (d / "tyrano").is_dir() and (d / "data" / "scenario").is_dir():
             return DirBox(d)
@@ -238,7 +251,7 @@ def _attr_slots(i: int, seg: str, offset: int, out: list[Slot]) -> None:
             continue
         g = 2 if a.group(2) is not None else 3 if a.group(3) is not None else 4
         val = a.group(g)
-        if val and not val.startswith("&") and _LETTERS.search(val):
+        if val and not val.startswith(("&", "%")) and _LETTERS.search(val):  # JS, macro parameters
             out.append(Slot(i, offset + a.start(g), offset + a.end(g), val, "attr", g != 4))
 
 
@@ -318,7 +331,8 @@ def apply_ks(text: str, slots: list[Slot], tr: dict[str, str], mode: str) -> tup
 
 # ------------------------------------------------------------------ tyrano/lang.js
 LANG_JS = "tyrano/lang.js"
-_JS_PAIR = re.compile(r'("[\w.-]+"\s*:\s*)"((?:[^"\\\n]|\\.)*)"')
+# keys quoted ("go_title": "...") or not (TyranoScript 5+: go_title: "...")
+_JS_PAIR = re.compile(r'((?:"[\w.-]+"|\b[A-Za-z_]\w*)\s*:\s*)"((?:[^"\\\n]|\\.)*)"')
 
 
 def _js_unescape(s: str) -> str:
@@ -369,10 +383,12 @@ def font_families(box, names: list[str]) -> list[str]:
             t = box.read(n).decode("utf-8", "replace")
         except Exception:
             continue
+        t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)  # comments (jQuery UI: sans-serif/*{ffDefault}*/)
         for m in list(_FAMILY_RE.finditer(t)) + list(_FACE_RE.finditer(t)):
             for f in m.group(1).split(","):
                 f = f.strip().strip("'\"").strip()
-                if f and f.lower() not in GENERIC and "!" not in f and len(f) < 60 and f not in fams:
+                if f and f.lower() not in GENERIC and len(f) < 60 and f not in fams \
+                        and not re.search(r"[!/*{}()<>;:=@]", f):
                     fams.append(f)
     return fams
 
