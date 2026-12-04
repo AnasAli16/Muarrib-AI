@@ -81,7 +81,7 @@ function setBusy(b, job) {
   $(".progress").classList.toggle("busy", b);
   if (!b) { $("#progText").textContent = ""; }
   else { $("#progBar").style.width = "0"; $("#console").classList.add("open"); }
-  $$("button.primary, #btnApply, #btnRemove, #btnCache, .mode").forEach(x => (x.disabled = b));
+  $$("button.primary, #btnApply, #btnRemove, #btnCache, #btnImages, .mode").forEach(x => (x.disabled = b));
 }
 function onDone(e) {
   if (!e.ok) {
@@ -188,6 +188,7 @@ function setGame(g) {
   }
   $("#btnServer").classList.toggle("hidden", !(g.is_unity && !g.unity_pretranslate));
   $("#btnArabize").disabled = busy || !g.supported;
+  $("#btnImages").classList.toggle("hidden", !g.images_supported);
   $("#gSizeCard").classList.toggle("hidden", !g.font_size_supported);
   $("#gFontCard").classList.toggle("hidden", !g.font_engines);
   if (g.font_engines) loadFonts();
@@ -312,6 +313,10 @@ $("#btnNmAdd").onclick = async () => {
   loadNames();
 };
 $("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
+$("#btnImages").onclick = () => {
+  if (confirm("يقرأ النموذج النص في صور اللعبة (الخلفيات السادة والأزرار الشفافة)، ثم يترجمه ويرسمه بالعربية مكانه. "
+              + "الصور الأصلية تُحفظ وتعود بإزالة التعريب. أغلق اللعبة أولاً. متابعة؟")) call("translate_images");
+};
 // Arabic text size per game: saved at once, written to the game by «apply saved translations»
 function showSize(pct, changed) {
   $("#gSize").value = pct;

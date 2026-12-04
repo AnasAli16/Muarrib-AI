@@ -455,6 +455,100 @@ def collect(root: Path) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------ text drawn in images
+IMAGE_DIRS = ("data/bgimage/", "data/image/", "data/fgimage/", "tyrano/images/")
+IMAGES_FILE = "images.json"  # in Muarrib's work folder: what the model read in each image
+
+
+def image_names(box) -> list[str]:
+    from ..core import imagetr
+    return sorted(n for n in box.names() if n.startswith(IMAGE_DIRS) and n.lower().endswith(imagetr.EXTS)
+                  and not n.startswith(OUR_DIR))
+
+
+def _images_file(ctx) -> Path | None:
+    return Path(ctx.work) / IMAGES_FILE if getattr(ctx, "work", None) else None
+
+
+def load_images(ctx) -> dict:
+    import json
+    f = _images_file(ctx)
+    if f and f.is_file():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            return {}
+    return {}
+
+
+def read_images(root: Path, ctx, reader) -> dict:
+    """Find the text in the game's plain images and have the model read it (once per image: an
+    image already read keeps its reading while the file is unchanged)."""
+    import hashlib
+    import json
+    from ..core import imagetr
+    from ..core.translator import should_translate
+    box = find_box(root)
+    if not box:
+        raise RuntimeError("لم أجد ملفات TyranoScript في مجلد اللعبة")
+    data = load_images(ctx)
+    f = _images_file(ctx)
+    names = image_names(box)
+    ctx.log(f"صور اللعبة: {len(names)}")
+    read = found = 0
+    for i, n in enumerate(names):
+        if ctx.should_stop and ctx.should_stop():
+            break
+        if ctx.progress:
+            ctx.progress(i, len(names))
+        raw = box.read(n)
+        sha = hashlib.sha1(raw).hexdigest()
+        if data.get(n, {}).get("sha") == sha:
+            continue
+        try:
+            lay = imagetr.analyze(raw)
+        except Exception as e:  # noqa: BLE001 - a broken image is skipped, not fatal
+            data[n] = {"sha": sha, "lines": [], "skip": f"error: {e}"}
+            continue
+        rec = {"sha": sha, "lines": [], "skip": "" if lay.plain else lay.reason}
+        for b in lay.boxes if lay.plain else []:
+            text = reader.read(imagetr.crop(raw, b))
+            if text and should_translate(text):
+                rec["lines"].append({"box": b.list(), "text": text})
+        data[n] = rec
+        read += 1
+        found += bool(rec["lines"])
+        if f and read % 10 == 0:
+            f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    if f:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    total = sum(1 for r in data.values() if r.get("lines"))
+    ctx.log(f"قُرئت {read} صورة جديدة، فيها نص: {found}. مجموع الصور التي فيها نص: {total}")
+    return data
+
+
+def _image_changes(box, images: dict, tr: dict, ttf: Path, log) -> dict[str, bytes]:
+    import hashlib
+    from ..core import imagetr
+    names = set(box.names())
+    out = {}
+    for n, rec in images.items():
+        lines = [(imagetr.Box(*l["box"]), tr[l["text"]]) for l in rec.get("lines", [])
+                 if tr.get(l["text"]) and tr[l["text"]] != l["text"]]
+        if not lines or n not in names:
+            continue
+        raw = box.read(n)
+        if hashlib.sha1(raw).hexdigest() != rec.get("sha"):
+            log(f"تغيّرت الصورة منذ قراءتها، تُترك: {n}")
+            continue
+        try:
+            out[n] = imagetr.render(raw, imagetr.analyze(raw), lines, ttf)
+        except Exception as e:  # noqa: BLE001
+            log(f"تعذّر رسم {n}: {e}")
+    return out
+
+
 def run(root: Path, ctx) -> int:
     box = find_box(root)
     if not box:
@@ -464,7 +558,9 @@ def run(root: Path, ctx) -> int:
     names = box.names()
     has_lang = LANG_JS in names
     lang = _read_text(box, LANG_JS) if has_lang else ""
-    src = [sl.text for n in texts for sl in slots[n]] + (lang_texts(lang) if has_lang else [])
+    images = load_images(ctx)
+    image_src = [l["text"] for rec in images.values() for l in rec.get("lines", [])]
+    src = [sl.text for n in texts for sl in slots[n]] + (lang_texts(lang) if has_lang else []) + image_src
     ctx.log(f"عدد ملفات السيناريو: {len(texts)}، النصوص: {len(src)}")
     tr = ctx.translator.translate_all(src, ctx.progress, ctx.should_stop, ctx.cache_only)
     changes: dict[str, bytes] = {}
@@ -484,6 +580,11 @@ def run(root: Path, ctx) -> int:
     from . import unity_fonts  # the chosen font with every presentation form mapped
     ttf = unity_fonts.arabic_ttf(ctx.font_file)
     adds = {CSS_NAME: build_css(font_families(box, names)).encode("utf-8"), FONT_NAME: ttf.read_bytes()}
+    if images:
+        drawn = _image_changes(box, images, tr, ttf, ctx.log)
+        changes.update(drawn)
+        if drawn:
+            ctx.log(f"رُسمت العربية في {len(drawn)} صورة")
     box.write(changes, adds)
     ctx.log(f"كُتبت {total} ترجمة داخل ملفات اللعبة")
     return total

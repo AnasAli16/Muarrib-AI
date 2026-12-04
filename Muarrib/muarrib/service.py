@@ -263,6 +263,7 @@ class Service:
                 "mode": ENGINE_MODE.get(d.engine, "full"), "installed": self._installed(),
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
+                "images_supported": hasattr(engines.by_key(d.engine), "read_images"),
                 "unity_pretranslate": d.engine.startswith("unity") and (cuphead.is_cuphead(Path(d.root))
                                                                        or bool(i2loc.find(Path(d.root)))),
                 "needs_aes": d.engine == "unreal",
@@ -710,6 +711,35 @@ class Service:
         self._work().mkdir(parents=True, exist_ok=True)
         stamp.write_text(key, encoding="utf-8")
         return ttf, atlas, size
+
+    def translate_images(self) -> dict:
+        """Read the text drawn in the game's plain images with the vision model, translate it,
+        and write the game again with those images redrawn in Arabic (engines with read_images)."""
+        d = self.detection
+        m = engines.by_key(d.engine) if d else None
+        if not m or not hasattr(m, "read_images"):
+            return {"ok": False, "error": "تعريب الصور غير متاح لهذا المحرك بعد"}
+        c = dict(self.cfg)
+        root = Path(d.root)
+        game_font = self._game_font()
+        font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else None)
+
+        def job():
+            from .core import imagetr
+            prof = self._lm_prepare()
+            url = c.get("local_url") or "http://localhost:1234/v1"
+            reader = imagetr.Reader(url, self._lm_loaded or prof["model"])
+            ctx = engines.Ctx(self._translator(), ENGINE_MODE.get(d.engine, "full"), self.log, self.progress,
+                              self._stop.is_set, False, font_dir, self._font_size() / 100, self._work())
+            self._work().mkdir(parents=True, exist_ok=True)
+            m.read_images(root, ctx, reader)
+            if self._stop.is_set():
+                return {"game": self._game_info()}
+            m.run(root, ctx)
+            self.log("انتهى تعريب الصور ✓ (الصور الأصلية محفوظة وتعود بإزالة التعريب)")
+            return {"game": self._game_info()}
+
+        return self._bg("images", job)
 
     def remove_arabization(self) -> dict:
         d = self.detection
