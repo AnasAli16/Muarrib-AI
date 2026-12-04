@@ -94,7 +94,10 @@ function onDone(e) {
   if (r.game) setGame(r.game);
   if (e.job === "arabize") toast("انتهى التعريب ✓");
   if (e.job === "remove") toast("أُزيل التعريب");
-  if (e.job === "images") { toast("انتهى تعريب الصور ✓"); if ($("#page-images").classList.contains("active")) loadImages(); }
+  if (e.job === "images_detect" || e.job === "images_read") {
+    toast(e.job === "images_detect" ? "انتهى تحديد الأماكن: راجعها واعتمدها" : "انتهى الاستخراج والترجمة: راجع النص واعتمده");
+    if ($("#page-images").classList.contains("active")) loadImages();
+  }
   if (e.job === "clear_cache") toast("مُسحت ذاكرة اللعبة");
   if (e.job === "assistant") {
     $("#chatStep").textContent = ""; chatMsg(r.answer || "", "bot"); renderAsstProps(r.proposals || []);
@@ -315,10 +318,7 @@ $("#btnNmAdd").onclick = async () => {
   loadNames();
 };
 $("#btnApply").onclick = () => call("arabize", true, $("#optExport").checked);
-$("#btnImages").onclick = () => {
-  if (confirm("يقرأ النموذج النص في صور اللعبة (الخلفيات السادة والأزرار الشفافة)، ثم يترجمه ويرسمه بالعربية مكانه. "
-              + "الصور الأصلية تُحفظ وتعود بإزالة التعريب. أغلق اللعبة أولاً. متابعة؟")) call("translate_images");
-};
+$("#btnImages").onclick = () => go("images");
 // Arabic text size per game: saved at once, written to the game by «apply saved translations»
 function showSize(pct, changed) {
   $("#gSize").value = pct;
@@ -1082,55 +1082,66 @@ window.addEventListener("pywebviewready", async () => {
   loadGames();
 });
 
-// ------------------------------------------------------------------ image review
-let imgItems = [], imgCur = null, imgLines = [], imgSize = { w: 1, h: 1 };
+// ------------------------------------------------------------------ images: stages and review
+let imgItems = [], imgCur = null, imgLines = [], imgSize = { w: 1, h: 1 }, imgSel = -1, imgPlaceFor = -1;
+const STAGE_LABELS = { "": "بلا نص", boxes: "① تنتظر اعتماد الأماكن", boxes_ok: "③ تنتظر الاستخراج",
+  read: "④ تنتظر اعتماد النص", text_ok: "✓ معتمدة" };
+const TEXT_KINDS = { speech: "كلام", caption: "سرد/تعليمات", ui: "واجهة/زر", sign: "لافتة", sfx: "مؤثر صوتي", none: "لا نص" };
 const ALIGN_LABELS = { auto: "تلقائي", right: "يمين", center: "وسط", left: "يسار" };
+const PLACE_LABELS = { auto: "تلقائي", fit: "داخل المربع", custom: "مربع أحدده" };
 
 async function loadImages() {
-  const r = await call("images_list");
+  const r = await call("images_list", $("#imgAll").checked);
   if (!r || !r.ok) { $("#imgList").innerHTML = ""; $("#imgCount").textContent = (r && r.error) || ""; return; }
   imgItems = r.items;
+  const by = s => r.items.filter(it => it.stage === s).length;
   const missing = r.items.reduce((n, it) => n + it.missing, 0);
-  $("#imgCount").textContent = r.read
-    ? `صور فيها نص: ${r.items.length} · أسطر بلا ترجمة: ${missing} · صور تُركت (خلفيتها ليست سادة ولا شفافة): ${r.skipped}`
-    : "لم تُقرأ صور هذه اللعبة بعد: اضغط «قراءة الصور وترجمة الناقص».";
+  $("#imgCount").textContent = r.checked
+    ? `صور اللعبة: ${r.total} · فُحصت: ${r.checked} · تنتظر اعتماد الأماكن: ${by("boxes")} · تنتظر الاستخراج: ${by("boxes_ok")}`
+      + ` · تنتظر اعتماد النص: ${by("read")} · معتمدة: ${by("text_ok")} · أسطر بلا ترجمة: ${missing}`
+    : `صور اللعبة: ${r.total}. ابدأ بـ «① تحديد سريع» على كل الصور، ثم «تحديد بالذكاء الاصطناعي» لما بقي (مثل المانغا).`;
   renderImgList();
   if (imgCur && imgItems.some(it => it.name === imgCur)) openImage(imgCur, true);
 }
 
+function shownItems() {
+  const f = $("#imgFilter").value;
+  return imgItems.filter(it => !f || (f === "missing" ? it.missing > 0 : it.stage === f));
+}
+
 function renderImgList() {
-  const only = $("#imgMissing").checked;
   const list = $("#imgList");
   list.innerHTML = "";
-  for (const it of imgItems) {
-    if (only && !it.missing) continue;
+  for (const it of shownItems()) {
     const b = document.createElement("button");
     b.className = "img-item" + (it.name === imgCur ? " active" : "");
-    const base = it.name.split("/").pop();
     b.title = it.name;
-    b.innerHTML = `<b>${esc(base)}</b><small>${it.lines.length} سطر`
+    b.innerHTML = `<b>${esc(it.name.split("/").pop())}</b><small>${STAGE_LABELS[it.stage] || ""}`
+      + (it.lines.length ? ` · ${it.lines.length} مربع` : "")
       + (it.missing ? ` · <span class="warn">${it.missing} بلا ترجمة</span>` : "")
-      + (it.edited ? " · ✏️ PhotoCraft" : "") + "</small>";
+      + (it.edited ? " · ✏️" : "") + "</small>";
     b.onclick = () => openImage(it.name);
     list.append(b);
   }
 }
 
-async function openImage(name, keepEdits) {
+async function openImage(name, keep) {
   const it = imgItems.find(x => x.name === name);
   if (!it) return;
-  if (!keepEdits || imgCur !== name) imgLines = JSON.parse(JSON.stringify(it.lines));
+  if (!keep || imgCur !== name) { imgLines = JSON.parse(JSON.stringify(it.lines)); imgSel = -1; imgPlaceFor = -1; }
   imgCur = name;
   renderImgList();
   $("#imgEditor").classList.remove("hidden");
   $("#imgName").textContent = name.split("/").pop();
   $("#imgName").title = name;
+  $("#imgStageBadge").textContent = STAGE_LABELS[it.stage] || "";
   renderImgLines();
   await showImage(null);
 }
 
 function lineState() {
-  return imgLines.map(l => ({ box: l.box, text: l.text || "", ar: l.ar || "", style: l.style || {} }));
+  return imgLines.map(l => ({ box: l.box, text: l.text || "", ar: l.ar || "", kind: l.kind || "",
+    use: l.use === undefined ? true : !!l.use, style: l.style || {} }));
 }
 
 async function showImage(lines) {
@@ -1141,106 +1152,216 @@ async function showImage(lines) {
   imgSize = { w: r.width, h: r.height };
   $("#imgDiscard").classList.toggle("hidden", !r.edited);
   $("#imgEditedNote").textContent = r.edited
-    ? "هذه الصورة مكمّلة في PhotoCraft: نسختها تُستعمل في اللعبة كما هي، وتعديل الأسطر هنا لا يغيّرها إلا بعد إلغائها."
-    : "";
+    ? "لهذه الصورة نسخة PhotoCraft: تُستعمل في اللعبة كما هي حتى تلغيها." : "";
   drawImgBoxes();
 }
 
+const pct = (v, total) => (100 * v / total) + "%";
+function boxStyle(el, [x0, y0, x1, y1]) {
+  Object.assign(el.style, { left: pct(x0, imgSize.w), top: pct(y0, imgSize.h),
+    width: pct(x1 - x0, imgSize.w), height: pct(y1 - y0, imgSize.h) });
+}
+
 function drawImgBoxes() {
-  const wrap = $("#imgBoxes");
-  wrap.innerHTML = "";
+  const wrap = $("#imgBoxes"), places = $("#imgPlaces");
+  wrap.innerHTML = ""; places.innerHTML = "";
   imgLines.forEach((l, i) => {
-    const [x0, y0, x1, y1] = l.box;
     const d = document.createElement("div");
-    d.className = "img-box" + ((l.style || {}).hide ? " off" : "");
-    Object.assign(d.style, {
-      left: (100 * x0 / imgSize.w) + "%", top: (100 * y0 / imgSize.h) + "%",
-      width: (100 * (x1 - x0) / imgSize.w) + "%", height: (100 * (y1 - y0) / imgSize.h) + "%",
-    });
-    d.innerHTML = `<span>${i + 1}</span>`;
+    d.className = "img-box edit" + (l.use === false ? " off" : "") + (i === imgSel ? " sel" : "");
+    boxStyle(d, l.box);
+    d.dataset.i = i;
+    d.innerHTML = `<span>${i + 1}</span><i class="grip" data-grip="1"></i>`;
     wrap.append(d);
+    const pl = (l.style || {}).place;
+    if (pl) { const p = document.createElement("div"); p.className = "img-box place"; boxStyle(p, pl);
+      p.innerHTML = `<span>${i + 1}</span>`; places.append(p); }
   });
+  $("#imgPlaceHint").textContent = imgPlaceFor >= 0 ? `← اسحب هنا مكان ترجمة السطر ${imgPlaceFor + 1}` : "";
 }
 
 function renderImgLines() {
   const t = $("#imgLines");
-  t.innerHTML = `<div class="tr head"><div>#</div><div title="يُرسم">✓</div><div>النص في الصورة</div><div>العربية</div>
-    <div>الحجم</div><div>المحاذاة</div><div>↔</div><div>↕</div><div>اللون</div><div></div></div>`;
+  t.innerHTML = `<div class="tr head"><div>#</div><div title="يُترجم">✓</div><div>النوع</div><div>النص في الصورة</div>
+    <div>العربية</div><div>المكان</div><div>الحجم</div><div>المحاذاة</div><div>↔</div><div>↕</div><div>اللون</div><div></div></div>`;
   imgLines.forEach((l, i) => {
     const st = l.style || (l.style = {});
+    const place = st.place ? "custom" : st.fit ? "fit" : "auto";
     const row = document.createElement("div");
-    row.className = "tr";
+    row.className = "tr" + (i === imgSel ? " sel" : "");
     row.innerHTML = `<div>${i + 1}</div>
-      <div><input type="checkbox" data-k="show" ${st.hide ? "" : "checked"} title="ارسم هذا السطر (بلا علامة: يُمسح فقط)"></div>
-      <div><input class="src-in" data-k="text" value="${esc(l.text || "")}" placeholder="(سطر مضاف)"></div>
-      <div><input data-k="ar" value="${esc(l.ar || l.tr || "")}" placeholder="${l.text ? "لا توجد ترجمة بعد" : "اكتب العربية"}"></div>
+      <div><input type="checkbox" data-k="use" ${l.use === false ? "" : "checked"} title="يُترجم ويُرسم (بلا علامة: يبقى كما هو)"></div>
+      <div><select data-k="kind"><option value=""></option>${Object.entries(TEXT_KINDS).map(([k, v]) =>
+        `<option value="${k}" ${l.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div><input class="src-in" data-k="text" value="${esc(l.text || "")}" placeholder="(لم يُستخرج بعد)"></div>
+      <div class="row"><input data-k="ar" value="${esc(l.ar || l.tr || "")}" placeholder="${l.text ? "لا توجد ترجمة بعد" : "اكتب العربية"}">
+        <button class="ghost small" data-k="copy" title="نسخ الترجمة (لـ PhotoCraft)">⧉</button></div>
+      <div><select data-k="place">${Object.entries(PLACE_LABELS).map(([k, v]) =>
+        `<option value="${k}" ${place === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
       <div><input type="number" min="6" max="400" data-k="size" value="${st.size || ""}" placeholder="تلقائي"></div>
       <div><select data-k="align">${Object.entries(ALIGN_LABELS).map(([k, v]) =>
         `<option value="${k}" ${(st.align || "auto") === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
       <div><input type="number" data-k="dx" value="${st.dx || ""}" placeholder="0" title="إزاحة أفقية بالبكسل"></div>
       <div><input type="number" data-k="dy" value="${st.dy || ""}" placeholder="0" title="إزاحة عمودية بالبكسل"></div>
       <div><input data-k="color" value="${esc(st.color || "")}" placeholder="تلقائي" title="#rrggbb"></div>
-      <div><button class="ghost small" data-k="del" title="حذف السطر">✕</button></div>`;
+      <div><button class="ghost small" data-k="del" title="حذف المربع">✕</button></div>`;
+    row.onclick = (e) => { if (e.target === row || e.target.tagName === "DIV") { imgSel = i; drawImgBoxes(); markSel(); } };
     row.querySelectorAll("[data-k]").forEach(inp => {
       const k = inp.dataset.k;
-      if (k === "del") { inp.onclick = () => { imgLines.splice(i, 1); renderImgLines(); drawImgBoxes(); }; return; }
+      if (k === "del") { inp.onclick = () => delLine(i); return; }
+      if (k === "copy") { inp.onclick = () => { navigator.clipboard.writeText(l.ar || l.tr || ""); toast("نُسخت الترجمة"); }; return; }
       inp.onchange = inp.oninput = () => {
-        if (k === "show") { st.hide = !inp.checked; drawImgBoxes(); }
+        if (k === "use") { l.use = inp.checked; drawImgBoxes(); }
+        else if (k === "kind") l.kind = inp.value;
         else if (k === "text") l.text = inp.value;
         else if (k === "ar") l.ar = inp.value;
         else if (k === "align") st.align = inp.value;
         else if (k === "color") st.color = inp.value.trim();
-        else st[k] = inp.value === "" ? "" : Number(inp.value);
+        else if (k === "place") {
+          delete st.fit; delete st.place;
+          if (inp.value === "fit") st.fit = true;
+          if (inp.value === "custom") { imgPlaceFor = i; toast("اسحب على الصورة العربية مكان هذه الترجمة"); }
+          drawImgBoxes();
+        } else st[k] = inp.value === "" ? "" : Number(inp.value);
       };
     });
     t.append(row);
   });
 }
 
-// drag on the original to add a line the detection missed
+function markSel() { $$("#imgLines .tr:not(.head)").forEach((r, i) => r.classList.toggle("sel", i === imgSel)); }
+function delLine(i) { imgLines.splice(i, 1); imgSel = -1; renderImgLines(); drawImgBoxes(); }
+
+// mouse on the original: drag empty space = new box, drag a box = move, its corner grip = resize
+// mouse on the Arabic result (after choosing «مربع أحدده»): drag = where that line's Arabic goes
 (function () {
-  const stage = $("#imgStage"), drag = $("#imgDrag");
-  let start = null;
-  const at = (e) => {
-    const r = $("#imgOrig").getBoundingClientRect();
-    return [Math.round(Math.max(0, Math.min(r.width, e.clientX - r.left)) * imgSize.w / r.width),
-            Math.round(Math.max(0, Math.min(r.height, e.clientY - r.top)) * imgSize.h / r.height)];
+  let op = null;
+  const pos = (img, e) => {
+    const r = img.getBoundingClientRect();
+    return [Math.max(0, Math.min(imgSize.w, Math.round((e.clientX - r.left) * imgSize.w / r.width))),
+            Math.max(0, Math.min(imgSize.h, Math.round((e.clientY - r.top) * imgSize.h / r.height)))];
   };
-  const place = (a, b) => {
-    const [x0, x1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])], [y0, y1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-    Object.assign(drag.style, { left: (100 * x0 / imgSize.w) + "%", top: (100 * y0 / imgSize.h) + "%",
-      width: (100 * (x1 - x0) / imgSize.w) + "%", height: (100 * (y1 - y0) / imgSize.h) + "%" });
-    return [x0, y0, x1, y1];
-  };
-  stage.onmousedown = (e) => { if (!imgCur) return; start = at(e); drag.classList.remove("hidden"); place(start, start); e.preventDefault(); };
-  window.addEventListener("mousemove", (e) => { if (start) place(start, at(e)); });
-  window.addEventListener("mouseup", (e) => {
-    if (!start) return;
-    const box = place(start, at(e));
-    start = null;
-    drag.classList.add("hidden");
-    if (box[2] - box[0] < 4 || box[3] - box[1] < 4) return;
-    imgLines.push({ box, text: "", ar: "", style: {} });
-    renderImgLines();
+  const norm = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  $("#imgStage").onmousedown = (e) => {
+    if (!imgCur) return;
+    e.preventDefault();
+    const p = pos($("#imgOrig"), e);
+    const boxEl = e.target.closest(".img-box.edit");
+    if (boxEl) {
+      const i = Number(boxEl.dataset.i);
+      imgSel = i; markSel();
+      op = { kind: e.target.dataset.grip ? "resize" : "move", i, start: p, box: imgLines[i].box.slice() };
+    } else {
+      op = { kind: "new", start: p };
+      $("#imgDrag").classList.remove("hidden");
+      boxStyle($("#imgDrag"), [p[0], p[1], p[0], p[1]]);
+    }
     drawImgBoxes();
+  };
+  $("#imgStageResult").onmousedown = (e) => {
+    if (!imgCur || imgPlaceFor < 0) return;
+    e.preventDefault();
+    const p = pos($("#imgResult"), e);
+    op = { kind: "place", start: p };
+    $("#imgPlaceDrag").classList.remove("hidden");
+    boxStyle($("#imgPlaceDrag"), [p[0], p[1], p[0], p[1]]);
+  };
+  window.addEventListener("mousemove", (e) => {
+    if (!op) return;
+    if (op.kind === "new") boxStyle($("#imgDrag"), norm(op.start, pos($("#imgOrig"), e)));
+    else if (op.kind === "place") boxStyle($("#imgPlaceDrag"), norm(op.start, pos($("#imgResult"), e)));
+    else {
+      const p = pos($("#imgOrig"), e), dx = p[0] - op.start[0], dy = p[1] - op.start[1], b = op.box;
+      imgLines[op.i].box = op.kind === "move" ? [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]
+        : [b[0], b[1], Math.max(b[0] + 4, b[2] + dx), Math.max(b[1] + 4, b[3] + dy)];
+      drawImgBoxes();
+    }
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (!op) return;
+    const o = op; op = null;
+    if (o.kind === "new") {
+      $("#imgDrag").classList.add("hidden");
+      const box = norm(o.start, pos($("#imgOrig"), e));
+      if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) {
+        imgLines.push({ box, text: "", ar: "", use: true, style: {} });
+        imgSel = imgLines.length - 1;
+      }
+    } else if (o.kind === "place") {
+      $("#imgPlaceDrag").classList.add("hidden");
+      const box = norm(o.start, pos($("#imgResult"), e));
+      if (box[2] - box[0] >= 4 && box[3] - box[1] >= 4) (imgLines[imgPlaceFor].style ||= {}).place = box;
+      imgPlaceFor = -1;
+    }
+    renderImgLines(); drawImgBoxes();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Delete" || imgSel < 0 || !$("#page-images").classList.contains("active")) return;
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    delLine(imgSel);
   });
 })();
 
-$("#imgMissing").onchange = renderImgList;
+function targetNames() {
+  return $("#imgScope").value === "one" ? (imgCur ? [imgCur] : []) : shownItems().map(it => it.name);
+}
+async function saveCur(stage) {
+  if (!imgCur) return true;
+  const r = await call("image_save", imgCur, lineState(), stage === undefined ? null : stage);
+  return r && r.ok;
+}
+
+$("#imgFilter").onchange = renderImgList;
+$("#imgAll").onchange = loadImages;
 $("#imgPreview").onclick = () => showImage(lineState());
-$("#imgSave").onclick = async () => {
-  const r = await call("image_save", imgCur, lineState());
-  if (r && r.ok) { toast("حُفظت. «تطبيق على اللعبة» يكتبها في اللعبة."); await loadImages(); }
+$("#imgSave").onclick = async () => { if (await saveCur()) { toast("حُفظت"); await loadImages(); } };
+$("#imgDetectFast").onclick = async () => {
+  const one = $("#imgScope").value === "one";
+  if (one && !imgCur) return toast("اختر صورة", true);
+  if (one && imgLines.length && !confirm("استبدال مربعات هذه الصورة بما يُكتشف؟")) return;
+  call("images_detect", one ? [imgCur] : null, "fast");
+};
+$("#imgDetectAi").onclick = async () => {
+  const one = $("#imgScope").value === "one";
+  if (one && !imgCur) return toast("اختر صورة", true);
+  if (one && imgLines.length && !confirm("استبدال مربعات هذه الصورة بما يجده النموذج؟")) return;
+  if (!one && !confirm("يبحث النموذج عن النص في كل صورة لم تُعتمد أماكنها بعد (قد يأخذ وقتاً). متابعة؟")) return;
+  call("images_detect", one ? [imgCur] : null, "ai");
+};
+$("#imgApproveBoxes").onclick = async () => {
+  if ($("#imgScope").value === "one") { if (await saveCur("boxes_ok")) { toast("اعتُمدت الأماكن"); loadImages(); } return; }
+  const names = shownItems().filter(it => it.stage === "boxes").map(it => it.name);
+  if (!names.length) return toast("لا توجد صور تنتظر اعتماد الأماكن في القائمة", true);
+  if (!confirm(`اعتماد أماكن ${names.length} صورة كما هي؟`)) return;
+  await call("images_stage", names, "boxes_ok"); loadImages();
+};
+$("#imgReadBtn").onclick = async () => {
+  if ($("#imgScope").value === "one") {
+    if (!imgCur) return toast("اختر صورة", true);
+    await saveCur("boxes_ok");
+    return call("images_read", [imgCur]);
+  }
+  call("images_read", null);
+};
+$("#imgApproveText").onclick = async () => {
+  if ($("#imgScope").value === "one") { if (await saveCur("text_ok")) { toast("اعتُمد النص: «تطبيق على اللعبة» يرسمها"); loadImages(); } return; }
+  const names = shownItems().filter(it => it.stage === "read").map(it => it.name);
+  if (!names.length) return toast("لا توجد صور تنتظر اعتماد النص في القائمة", true);
+  if (!confirm(`اعتماد نص ${names.length} صورة كما هو؟`)) return;
+  await call("images_stage", names, "text_ok"); loadImages();
 };
 $("#imgEdit").onclick = async () => {
-  await call("image_save", imgCur, lineState());
-  const r = await call("image_open_editor", imgCur);
-  if (r && r.ok) { toast("احفظ الصورة في PhotoCraft في نفس الملف، ثم «تطبيق على اللعبة»."); await loadImages(); }
+  await saveCur();
+  const r = await call("image_open_editor", imgCur, "result");
+  if (r && r.ok) { toast("احفظ في PhotoCraft في نفس الملف، ثم «تطبيق على اللعبة»."); loadImages(); }
+};
+$("#imgEditOrig").onclick = async () => {
+  await saveCur();
+  const r = await call("image_open_editor", imgCur, "original");
+  if (r && r.ok) { toast("الصورة الأصلية في PhotoCraft: انسخ الترجمة من الجدول (⧉) واحفظ في نفس الملف."); loadImages(); }
 };
 $("#imgDiscard").onclick = async () => {
   if (!confirm("حذف نسخة PhotoCraft والعودة للرسم الآلي لهذه الصورة؟")) return;
   await call("image_discard_edit", imgCur);
-  await loadImages();
+  loadImages();
 };
 $("#imgApply").onclick = () => call("arabize", true, false);
-$("#imgRead").onclick = () => $("#btnImages").onclick();

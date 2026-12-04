@@ -102,51 +102,6 @@ class Render(unittest.TestCase):
         self.assertEqual(imagetr.clean_reading("<think>x</think>\n 操作について "), "操作について")
 
 
-class FakeReader:
-    def read(self, png_bytes):
-        return "Controls"
-
-
-class TyranoImages(unittest.TestCase):
-    def test_read_translate_draw_restore(self):
-        from muarrib.adapters import engines, tyrano
-        from test_engines import FakeTr, make_game
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d) / "Game"
-            app = root / "resources" / "app"
-            files = make_game(app)
-            files["data/bgimage/help.jpg"] = instructions()
-            files["data/bgimage/photo.png"] = png(Image.fromarray(
-                np.random.default_rng(2).integers(0, 255, (100, 100, 3), dtype=np.uint8)))
-            for n, b in files.items():
-                (app / n).parent.mkdir(parents=True, exist_ok=True)
-                (app / n).write_bytes(b)
-            work = Path(d) / "work"
-            work.mkdir()
-
-            class Tr(FakeTr):
-                def translate_all(self, texts, *a, **k):
-                    out = super().translate_all(texts, *a, **k)
-                    out.update({t: "التحكم" for t in texts if t == "Controls"})
-                    return out
-
-            ctx = engines.Ctx(Tr(), tyrano.MODE, lambda m: None, work=work)
-            data = tyrano.read_images(root, ctx, FakeReader())
-            self.assertEqual(len(data["data/bgimage/help.jpg"]["lines"]), 3)
-            self.assertEqual(data["data/bgimage/photo.png"]["lines"], [])
-            self.assertTrue(json.loads((work / tyrano.IMAGES_FILE).read_text(encoding="utf-8")))
-            tyrano.run(root, ctx)
-            self.assertNotEqual((app / "data/bgimage/help.jpg").read_bytes(), files["data/bgimage/help.jpg"])
-            self.assertEqual((app / "data/bgimage/photo.png").read_bytes(), files["data/bgimage/photo.png"])
-            # reading again skips images already read (no model calls)
-            class Boom:
-                def read(self, png_bytes):
-                    raise AssertionError("read again")
-            tyrano.read_images(root, ctx, Boom())
-            tyrano.remove(root, lambda m: None)
-            self.assertEqual((app / "data/bgimage/help.jpg").read_bytes(), files["data/bgimage/help.jpg"])
-
-
 class Styles(unittest.TestCase):
     def test_hide_size_offset_colour(self):
         data = instructions()
@@ -174,20 +129,82 @@ class Styles(unittest.TestCase):
         self.assertLessEqual(abs(h1 - h2), 4)  # the short line is not drawn bigger than the long one
 
 
-class ReviewService(unittest.TestCase):
-    def test_list_view_save_and_hand_edit(self):
+def manga_page() -> bytes:
+    """A white page with two framed panels (drawings inside) and a caption line below them."""
+    im = Image.new("RGB", (800, 600), "white")
+    d = ImageDraw.Draw(im)
+    for x0 in (40, 420):
+        d.rectangle((x0, 40, x0 + 340, 400), outline=(0, 0, 0), width=4)
+        d.line((x0 + 20, 380, x0 + 300, 80), fill=(0, 0, 0), width=3)
+    d.rectangle((100, 480, 600, 505), fill=(30, 30, 30))
+    return png(im)
+
+
+class Detection(unittest.TestCase):
+    def test_manga_panels_are_not_text(self):
+        boxes = imagetr.detect(manga_page())
+        self.assertEqual(len(boxes), 1)
+        self.assertGreater(boxes[0].y0, 470)  # only the caption line
+
+    def test_model_boxes_are_snapped_to_the_ink(self):
+        data = instructions()
+        # rough boxes in 0..1000 coordinates, a bit too big; one over empty white
+        raw = '{"boxes": [[40, 230, 800, 330], [800, 800, 950, 950], [30, 240, 790, 320]]}'
+        boxes = imagetr.boxes_from_model(raw, data)
+        self.assertEqual(len(boxes), 1)               # empty one dropped, duplicate merged
+        b = boxes[0]
+        self.assertTrue(abs(b.x0 - 30) <= 2 and abs(b.y0 - 90) <= 2 and abs(b.x1 - 501) <= 2)
+
+    def test_reading_and_kind(self):
+        self.assertEqual(imagetr.parse_reading('{"text": "セーブ", "kind": "ui"}'), ("セーブ", "ui"))
+        self.assertEqual(imagetr.parse_reading('{"text": "", "kind": "speech"}'), ("", "none"))
+        self.assertEqual(imagetr.parse_reading("ドン"), ("ドン", "caption"))   # no JSON: whole reply is text
+        self.assertEqual(imagetr.parse_reading('{"text": "x", "kind": "weird"}')[1], "caption")
+
+    def test_fit_inside_a_box_wraps(self):
+        data = png(Image.new("RGB", (400, 300), "white"))
+        lay = imagetr.analyze(data)
+        place = [100, 50, 220, 250]  # narrow and tall: like a speech bubble
+        out = imagetr.render(data, lay, [(imagetr.Box(100, 50, 220, 250), "هذه جملة طويلة تحتاج عدة أسطر",
+                                          {"fit": True})], FONT)
+        a = np.asarray(Image.open(io.BytesIO(out)).convert("L"))
+        ink = a < 128
+        ys, xs = np.flatnonzero(ink.any(axis=1)), np.flatnonzero(ink.any(axis=0))
+        self.assertTrue(xs.min() >= place[0] - 2 and xs.max() <= place[2] + 2)   # stays inside the box
+        self.assertGreater(ys.max() - ys.min(), 60)                              # on several lines
+
+
+class FakeReader:
+    def read_line(self, png_bytes):
+        return "Controls", "caption"
+
+    def find_boxes(self, data):
+        return [imagetr.Box(300, 250, 400, 280)]
+
+
+class Stages(unittest.TestCase):
+    def test_detect_approve_read_approve_draw(self):
         import types
         from unittest import mock
         from muarrib import service
         from muarrib.adapters import tyrano
         from muarrib.core.cache import TranslationCache
-        from test_engines import make_game
+        from test_engines import FakeTr, make_game
+
+        class Tr(FakeTr):
+            def translate_all(self, texts, *a, **k):
+                out = super().translate_all(texts, *a, **k)
+                out.update({t: "التحكم" for t in texts if t == "Controls"})
+                return out
+
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             root = d / "G"
             app = root / "resources" / "app"
             files = make_game(app)
             files["data/bgimage/help.jpg"] = instructions()
+            files["data/bgimage/photo.png"] = png(Image.fromarray(
+                np.random.default_rng(2).integers(0, 255, (100, 100, 3), dtype=np.uint8)))
             for n, b in files.items():
                 (app / n).parent.mkdir(parents=True, exist_ok=True)
                 (app / n).write_bytes(b)
@@ -198,40 +215,65 @@ class ReviewService(unittest.TestCase):
                 return caches[-1]
             with mock.patch.object(service, "TranslationCache", cache), \
                     mock.patch.object(service, "WORK_DIR", d / "work"), \
-                    mock.patch.object(service, "SETTINGS_FILE", d / "settings.json"):
+                    mock.patch.object(service, "SETTINGS_FILE", d / "settings.json"), \
+                    mock.patch.object(service.subprocess, "Popen"), \
+                    mock.patch.object(service.os, "startfile", create=True):
                 s = service.Service()
                 s.cfg, s.log = {}, lambda m: None
+                s.progress = lambda *a: None
                 s.detection = types.SimpleNamespace(engine="tyrano", extra={}, root=root)
-                ctx = types.SimpleNamespace(work=s._work(), log=lambda m: None, progress=None, should_stop=None)
-                s._work().mkdir(parents=True)
-                tyrano.read_images(root, ctx, FakeReader())
-                lst = s.images_list()
-                self.assertEqual(len(lst["items"]), 1)
-                self.assertEqual(lst["items"][0]["missing"], 3)
-                lines = lst["items"][0]["lines"]
-                lines[0]["ar"] = "التحكم"                      # typed by the user: into the memory
-                lines.append({"box": [400, 300, 600, 340], "text": "", "ar": "سطر مضاف"})
-                lines[1]["style"] = {"hide": True}
-                self.assertTrue(s.image_save("data/bgimage/help.jpg", lines)["ok"])
-                cache("G").close()
-                self.assertEqual(cache("G").get_many(["Controls"]), {"Controls": "التحكم"})
-                saved = json.loads((s._work() / "images.json").read_text(encoding="utf-8"))["data/bgimage/help.jpg"]
-                self.assertEqual(saved["lines"][3]["ar"], "سطر مضاف")
-                self.assertNotIn("ar", saved["lines"][0])
-                view = s.image_view("data/bgimage/help.jpg")
-                self.assertTrue(view["result"].startswith("data:image/jpeg;base64,"))
-                self.assertNotEqual(view["result"], view["original"])
-                # a hand-finished version replaces the drawing in the game
-                edited = tyrano.edit_path(s._work(), "data/bgimage/help.jpg")
-                edited.parent.mkdir(parents=True)
-                edited.write_bytes(b"HAND")
-                from test_engines import FakeTr
-                tyrano.run(root, types.SimpleNamespace(translator=FakeTr(), mode="shape", log=lambda m: None,
-                                                       progress=None, should_stop=None, cache_only=True,
-                                                       font_file=None, work=s._work()))
-                self.assertEqual((app / "data/bgimage/help.jpg").read_bytes(), b"HAND")
-                self.assertTrue(s.image_discard_edit("data/bgimage/help.jpg")["ok"])
-                self.assertFalse(edited.exists())
+                s._bg = lambda name, fn: fn()
+                s._reader = lambda: FakeReader()
+                s._translator = lambda: Tr()
+                help_ = "data/bgimage/help.jpg"
+                ctx = types.SimpleNamespace(translator=Tr(), mode="shape", log=lambda m: None, progress=None,
+                                            should_stop=None, cache_only=True, font_file=None, work=s._work())
+
+                # ① fast detection on every image
+                s.images_detect(None, "fast")
+                items = {it["name"]: it for it in s.images_list()["items"]}
+                self.assertEqual(items[help_]["stage"], "boxes")
+                self.assertEqual(len(items[help_]["lines"]), 3)
+                self.assertNotIn("data/bgimage/photo.png", items)
+                self.assertGreaterEqual(s.images_list(True)["total"], 2)
+                # AI detection replaces one image's boxes
+                s.images_detect([help_], "ai")
+                self.assertEqual(len(s.images_list()["items"][0]["lines"]), 1)
+                s.images_detect([help_], "fast")
+
+                # ② the user removes a box, adds one and approves
+                lines = items[help_]["lines"][:2] + [{"box": [400, 300, 600, 340]}]
+                s.image_save(help_, lines, "boxes_ok")
+                tyrano.run(root, ctx)
+                self.assertEqual((app / help_).read_bytes(), files[help_])  # nothing drawn before approval
+
+                # ③ read and translate
+                s.images_read(None)
+                rec = s._images_data()[help_]
+                self.assertEqual(rec["stage"], "read")
+                self.assertTrue(all(l["text"] == "Controls" and l["kind"] == "caption" and l["use"]
+                                    for l in rec["lines"]))
+                tyrano.run(root, ctx)
+                self.assertEqual((app / help_).read_bytes(), files[help_])  # still waits for approval
+
+                # ④ approve the text: now it is drawn
+                self.assertEqual(s.images_stage([help_], "text_ok")["changed"], 1)
+                tyrano.run(root, ctx)
+                self.assertNotEqual((app / help_).read_bytes(), files[help_])
+
+                # a line unticked (not translated) stays as it was drawn
+                view = s.image_view(help_, [dict(l, use=False) for l in rec["lines"]])
+                self.assertEqual(view["result"], view["original"])
+
+                # PhotoCraft from the original: that file replaces the drawing in the game
+                r = s.image_open_editor(help_, "original")
+                self.assertEqual(Path(r["path"]).read_bytes(), files[help_])
+                Path(r["path"]).write_bytes(b"HAND")
+                tyrano.run(root, ctx)
+                self.assertEqual((app / help_).read_bytes(), b"HAND")
+                s.image_discard_edit(help_)
+                tyrano.remove(root, lambda m: None)
+                self.assertEqual((app / help_).read_bytes(), files[help_])
                 for c in caches:
                     c.close()
 

@@ -201,14 +201,29 @@
   <section id="page-images" class="page">
     <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
     <div data-game-only>
-      <header><h1>مراجعة الصور</h1><p>النصوص المرسومة في صور اللعبة: صحّح القراءة أو الترجمة، وعدّل الحجم والمكان واللون لكل سطر،
-        أو افتح الصورة في PhotoCraft لتكملها بيدك.</p></header>
+      <header><h1>تعريب الصور</h1><p>بالترتيب: ① تحديد أماكن النص ② تعتمدها أو تصلحها ③ استخراج النص وترجمته ④ تعتمد النص أو تصححه،
+        ثم ⑤ تختار مكان الترجمة لكل سطر (تلقائي، أو داخل مربع تحدده)، أو تكمل الصورة بيدك في PhotoCraft.</p></header>
       <div class="card">
         <div class="row gap wrap">
-          <button class="ghost small" id="imgRead" title="قراءة الصور الجديدة بالنموذج وترجمة الأسطر الناقصة، ثم كتابة اللعبة">🖼 قراءة الصور وترجمة الناقص</button>
-          <label class="check"><input type="checkbox" id="imgMissing"> الناقصة فقط</label>
+          <label>على <select id="imgScope"><option value="one">الصورة المختارة</option><option value="all">كل الصور المعروضة</option></select></label>
+          <button class="ghost small" id="imgDetectFast" title="من ألوان الصورة: فوري، للخلفيات السادة والشفافة">① تحديد سريع</button>
+          <button class="ghost small" id="imgDetectAi" title="النموذج يبحث عن النص في أي صورة (الفقاعات، اللافتات…)">① تحديد بالذكاء الاصطناعي</button>
+          <button class="ghost small" id="imgApproveBoxes">② اعتماد الأماكن</button>
+          <button class="ghost small" id="imgReadBtn" title="النموذج يقرأ كل مربع معتمد ويصنّفه، ثم تُترجم النصوص">③ استخراج النص وترجمته</button>
+          <button class="ghost small" id="imgApproveText">④ اعتماد النص</button>
           <span class="grow"></span>
           <button class="primary small" id="imgApply">تطبيق على اللعبة</button>
+        </div>
+        <div class="row gap wrap" style="margin-top:10px">
+          <label>اعرض <select id="imgFilter">
+            <option value="">كل الصور التي فيها نص</option>
+            <option value="boxes">تنتظر اعتماد الأماكن</option>
+            <option value="boxes_ok">تنتظر الاستخراج</option>
+            <option value="read">تنتظر اعتماد النص</option>
+            <option value="text_ok">معتمدة</option>
+            <option value="missing">فيها أسطر بلا ترجمة</option>
+          </select></label>
+          <label class="check"><input type="checkbox" id="imgAll"> كل صور اللعبة (لإضافة مربع بيدك)</label>
         </div>
         <p class="muted small" id="imgCount"></p>
       </div>
@@ -216,19 +231,22 @@
         <div class="img-list" id="imgList"></div>
         <div class="card img-editor hidden" id="imgEditor">
           <div class="row between wrap gap">
-            <h2 id="imgName"></h2>
+            <h2><span id="imgName"></span> <span class="pill" id="imgStageBadge"></span></h2>
             <div class="row gap wrap">
               <button class="ghost small" id="imgPreview">👁 معاينة</button>
               <button class="primary small" id="imgSave">حفظ</button>
-              <button class="ghost small" id="imgEdit" title="تُفتح النسخة العربية في PhotoCraft؛ احفظها في نفس الملف فتحلّ محل الرسم الآلي">✏️ تكملة في PhotoCraft</button>
+              <button class="ghost small" id="imgEditOrig" title="تُفتح الصورة الأصلية في PhotoCraft: تكتب الترجمة بنفسك (انسخها من الجدول) وتحفظ">✏️ PhotoCraft من الأصل</button>
+              <button class="ghost small" id="imgEdit" title="تُفتح النسخة العربية التي رسمها مُعرّب في PhotoCraft لتكملها">✏️ PhotoCraft بعد الرسم</button>
               <button class="danger ghost small hidden" id="imgDiscard">إلغاء نسخة PhotoCraft</button>
             </div>
           </div>
           <p class="muted small" id="imgEditedNote"></p>
+          <p class="muted small" id="imgHint">على الأصل: اسحب في مكان فارغ لإضافة مربع، واسحب مربعاً لتحريكه، والزاوية السفلى لتغيير حجمه. Delete يحذف المحدد.</p>
           <div class="img-pair">
-            <figure><figcaption>الأصل <span class="muted small">(اسحب لإضافة سطر لم يُكتشف)</span></figcaption>
+            <figure><figcaption>الأصل</figcaption>
               <div class="img-stage" id="imgStage"><img id="imgOrig" alt=""><div id="imgBoxes"></div><div id="imgDrag" class="img-box drag hidden"></div></div></figure>
-            <figure><figcaption>بالعربية</figcaption><div class="img-stage"><img id="imgResult" alt=""></div></figure>
+            <figure><figcaption>بالعربية <span class="muted small" id="imgPlaceHint"></span></figcaption>
+              <div class="img-stage" id="imgStageResult"><img id="imgResult" alt=""><div id="imgPlaces"></div><div id="imgPlaceDrag" class="img-box place hidden"></div></div></figure>
           </div>
           <div class="table img-lines" id="imgLines"></div>
         </div>

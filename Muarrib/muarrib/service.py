@@ -265,7 +265,7 @@ class Service:
                 "mode": ENGINE_MODE.get(d.engine, "full"), "installed": self._installed(),
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
-                "images_supported": hasattr(engines.by_key(d.engine), "read_images"),
+                "images_supported": hasattr(engines.by_key(d.engine), "list_images"),
                 "unity_pretranslate": d.engine.startswith("unity") and (cuphead.is_cuphead(Path(d.root))
                                                                        or bool(i2loc.find(Path(d.root)))),
                 "needs_aes": d.engine == "unreal",
@@ -714,40 +714,14 @@ class Service:
         stamp.write_text(key, encoding="utf-8")
         return ttf, atlas, size
 
-    def translate_images(self) -> dict:
-        """Read the text drawn in the game's plain images with the vision model, translate it,
-        and write the game again with those images redrawn in Arabic (engines with read_images)."""
-        d = self.detection
-        m = engines.by_key(d.engine) if d else None
-        if not m or not hasattr(m, "read_images"):
-            return {"ok": False, "error": "تعريب الصور غير متاح لهذا المحرك بعد"}
-        c = dict(self.cfg)
-        root = Path(d.root)
-        game_font = self._game_font()
-        font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else None)
-
-        def job():
-            from .core import imagetr
-            prof = self._lm_prepare()
-            url = c.get("local_url") or "http://localhost:1234/v1"
-            reader = imagetr.Reader(url, self._lm_loaded or prof["model"])
-            ctx = engines.Ctx(self._translator(), ENGINE_MODE.get(d.engine, "full"), self.log, self.progress,
-                              self._stop.is_set, False, font_dir, self._font_size() / 100, self._work())
-            self._work().mkdir(parents=True, exist_ok=True)
-            m.read_images(root, ctx, reader)
-            if self._stop.is_set():
-                return {"game": self._game_info()}
-            m.run(root, ctx)
-            self.log("انتهى تعريب الصور ✓ (الصور الأصلية محفوظة وتعود بإزالة التعريب)")
-            return {"game": self._game_info()}
-
-        return self._bg("images", job)
-
-    # ------------------------------------------------------------------ image review page
+    # ------------------------------------------------------------------ images: stages and review page
+    # An image goes: boxes found (fast from pixels, or by the vision model) -> the user approves the
+    # boxes -> the model reads each box (text + kind) and it is translated -> the user approves the
+    # text -> it is drawn into the game by «apply saved translations». images.json keeps it all.
     def _images_module(self):
         d = self.detection
         m = engines.by_key(d.engine) if d else None
-        return m if m and hasattr(m, "read_images") else None
+        return m if m and hasattr(m, "list_images") else None
 
     def _images_file(self) -> Path:
         return self._work() / "images.json"
@@ -759,13 +733,132 @@ class Service:
         except ValueError:
             return {}
 
+    def _images_write(self, data: dict) -> None:
+        f = self._images_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
     @staticmethod
     def _data_uri(name: str, raw: bytes) -> str:
         ext = Path(name).suffix.lower().lstrip(".")
         mime = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "webp": "webp"}.get(ext, "png")
         return f"data:image/{mime};base64," + base64.b64encode(raw).decode()
 
-    def images_list(self) -> dict:
+    def _reader(self):
+        from .core import imagetr
+        prof = self._lm_prepare()
+        url = self.cfg.get("local_url") or "http://localhost:1234/v1"
+        return imagetr.Reader(url, self._lm_loaded or prof["model"])
+
+    def images_detect(self, names: list | None = None, mode: str = "fast") -> dict:
+        """Stage 1: find where the text is. mode "fast" (pixels, plain backgrounds, no model) or
+        "ai" (the vision model, any image). names: these images (their boxes are replaced); none:
+        every image not approved yet."""
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "تعريب الصور غير متاح لهذا المحرك بعد"}
+        root = Path(self.detection.root)
+
+        def job():
+            import hashlib
+            from .core import imagetr
+            data = self._images_data()
+            targets = list(names) if names else [n for n in m.list_images(root)
+                                                 if data.get(n, {}).get("stage") in (None, "", "boxes")]
+            reader = self._reader() if mode == "ai" else None
+            found = 0
+            for i, n in enumerate(targets):
+                if self._stop.is_set():
+                    break
+                self.progress(i, len(targets))
+                raw = m.image_bytes(root, n)
+                try:
+                    boxes = reader.find_boxes(raw) if reader else imagetr.detect(raw)
+                except Exception as e:  # noqa: BLE001 - one bad image or reply must not stop the rest
+                    self.log(f"تعذّر تحديد النص في {n}: {e}")
+                    continue
+                if not boxes and not names and n not in data:
+                    data[n] = {"sha": hashlib.sha1(raw).hexdigest(), "stage": "", "lines": []}
+                    continue
+                data[n] = {"sha": hashlib.sha1(raw).hexdigest(), "stage": "boxes" if boxes else "",
+                           "lines": [{"box": b.list()} for b in boxes]}
+                found += bool(boxes)
+                if i % 20 == 19:
+                    self._images_write(data)
+            self.progress(len(targets), len(targets))
+            self._images_write(data)
+            self.log(f"تحديد أماكن النص: {len(targets)} صورة، فيها نص: {found}. راجع المربعات واعتمدها في صفحة «الصور».")
+            return {"images": True}
+
+        return self._bg("images_detect", job)
+
+    def images_read(self, names: list | None = None) -> dict:
+        """Stage 3: the model reads each approved box (its text and kind), then the texts to
+        translate are translated (they go into the translation memory). names: these images;
+        none: every image whose boxes are approved."""
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "تعريب الصور غير متاح لهذا المحرك بعد"}
+        root = Path(self.detection.root)
+
+        def job():
+            from .core import imagetr
+            from .core.translator import should_translate
+            data = self._images_data()
+            targets = list(names) if names else [n for n, r in data.items() if r.get("stage") == "boxes_ok"]
+            targets = [n for n in targets if n in data and data[n].get("lines")]
+            if not targets:
+                self.log("لا توجد صور مربعاتها معتمدة. اعتمد المربعات أولاً.")
+                return {"images": True}
+            reader = self._reader()
+            boxes = sum(len(data[n]["lines"]) for n in targets)
+            done = 0
+            for n in targets:
+                raw = m.image_bytes(root, n)
+                for l in data[n]["lines"]:
+                    if self._stop.is_set():
+                        break
+                    self.progress(done, boxes)
+                    done += 1
+                    try:
+                        text, kind = reader.read_line(imagetr.crop(raw, imagetr.Box(*l["box"])))
+                    except Exception as e:  # noqa: BLE001
+                        self.log(f"تعذّرت قراءة مربع في {n}: {e}")
+                        continue
+                    l["text"], l["kind"] = text, kind
+                    l["use"] = kind in imagetr.TRANSLATE_KINDS and should_translate(text)
+                if self._stop.is_set():
+                    break
+                data[n]["stage"] = "read"
+                self._images_write(data)
+            texts = [l["text"] for n in targets for l in data[n]["lines"] if l.get("use") and l.get("text")]
+            self.log(f"قُرئ {done} مربعاً. ترجمة {len(texts)} نصاً…")
+            if texts and not self._stop.is_set():
+                self._translator().translate_all(texts, self.progress, self._stop.is_set)
+            self.log("انتهت القراءة والترجمة. راجع النص والترجمة في صفحة «الصور» واعتمدها.")
+            return {"images": True}
+
+        return self._bg("images_read", job)
+
+    def images_stage(self, names: list, stage: str) -> dict:
+        """Approve (or send back) images: stage boxes_ok / text_ok / boxes / read."""
+        m = self._images_module()
+        if not m or stage not in m.STAGES:
+            return {"ok": False, "error": "مرحلة غير معروفة"}
+        data = self._images_data()
+        n = 0
+        for name in names or []:
+            rec = data.get(name)
+            if not rec or not rec.get("lines"):
+                continue
+            if stage == "text_ok" and not any(l.get("text") or l.get("ar") for l in rec["lines"]):
+                continue  # nothing read yet: its text can't be approved
+            rec["stage"] = stage
+            n += 1
+        self._images_write(data)
+        return {"ok": True, "changed": n}
+
+    def images_list(self, all_images: bool = False) -> dict:
         m = self._images_module()
         if not m:
             return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
@@ -776,16 +869,22 @@ class Service:
             tr = tc.get_many(texts)
         finally:
             tc.close()
+        names = m.list_images(Path(self.detection.root)) if all_images else sorted(data)
         items = []
-        for n, rec in sorted(data.items()):
+        for n in names:
+            rec = data.get(n) or {}
             edited = m.edit_path(self._work(), n).is_file()
-            if not rec.get("lines") and not edited:
+            if not all_images and not rec.get("lines") and not edited:
                 continue
             lines = [dict(l, tr=tr.get(l.get("text", ""), "")) for l in rec.get("lines", [])]
-            missing = sum(1 for l in lines if not (l.get("ar") or l["tr"]) and not (l.get("style") or {}).get("hide"))
-            items.append({"name": n, "lines": lines, "edited": edited, "missing": missing})
-        skipped = sum(1 for r in data.values() if not r.get("lines") and r.get("skip"))
-        return {"ok": True, "items": items, "read": len(data), "skipped": skipped}
+            stage = rec.get("stage")
+            if stage is None and lines:
+                stage = "read"  # read before the stages existed: its text waits for approval
+            missing = sum(1 for l in lines if l.get("use", True) and l.get("text")
+                          and not (l.get("ar") or l["tr"]) and not (l.get("style") or {}).get("hide"))
+            items.append({"name": n, "lines": lines, "edited": edited, "missing": missing, "stage": stage or ""})
+        total = len(m.list_images(Path(self.detection.root)))
+        return {"ok": True, "items": items, "total": total, "checked": len(data)}
 
     def image_view(self, name: str, lines: list | None = None) -> dict:
         """The original image and the Arabic result (with the given unsaved lines, if any)."""
@@ -813,23 +912,37 @@ class Service:
         return {"ok": True, "original": self._data_uri(name, raw), "result": self._data_uri(name, result),
                 "width": w, "height": h, "edited": edited.is_file()}
 
-    def image_save(self, name: str, lines: list) -> dict:
-        """Keep the user's changes to one image's lines. Arabic typed for a line with a source text
-        goes into the translation memory (like the reviewer); a line drawn by hand without source
-        keeps its Arabic in the line itself. Written into the game by «apply saved translations»."""
+    STYLE_KEYS = ("size", "align", "dx", "dy", "color", "hide", "fit", "place")
+
+    def image_save(self, name: str, lines: list, stage: str | None = None) -> dict:
+        """Keep the user's changes to one image (its boxes, readings, Arabic, drawing settings) and
+        optionally its new stage. Arabic typed for a line with a source text goes into the
+        translation memory (like the reviewer); a line drawn by hand without source keeps its Arabic
+        in the line itself. Written into the game by «apply saved translations»."""
+        import hashlib
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
         data = self._images_data()
-        if name not in data:
-            return {"ok": False, "error": "الصورة غير موجودة في قراءات الصور"}
+        if name not in data:  # boxes drawn by hand on an image nothing was found in
+            raw = m.image_bytes(Path(self.detection.root), name)
+            data[name] = {"sha": hashlib.sha1(raw).hexdigest(), "stage": "", "lines": []}
         clean, memory = [], {}
         for l in lines:
             box = [int(v) for v in l.get("box", [])][:4]
             if len(box) != 4 or box[2] <= box[0] or box[3] <= box[1]:
                 continue
+            line = {"box": box}
             text = (l.get("text") or "").strip()
             ar = (l.get("ar") or "").strip()
-            line = {"box": box, "text": text}
+            if text:
+                line["text"] = text
+            if l.get("kind"):
+                line["kind"] = l["kind"]
+            if "use" in l:
+                line["use"] = bool(l["use"])
             style = {k: v for k, v in (l.get("style") or {}).items()
-                     if k in ("size", "align", "dx", "dy", "color", "hide") and v not in ("", None, 0, False, "auto")}
+                     if k in self.STYLE_KEYS and v not in ("", None, 0, False, "auto")}
             if style:
                 line["style"] = style
             if ar and text:
@@ -838,9 +951,11 @@ class Service:
                 line["ar"] = ar
             clean.append(line)
         data[name]["lines"] = clean
-        f = self._images_file()
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        if stage is not None and stage in m.STAGES + ("",):
+            data[name]["stage"] = stage
+        elif clean and not data[name].get("stage"):
+            data[name]["stage"] = "boxes"
+        self._images_write(data)
         if memory:
             tc = TranslationCache(self._game_name())
             try:
@@ -849,19 +964,26 @@ class Service:
                 tc.close()
         return {"ok": True}
 
-    def image_open_editor(self, name: str) -> dict:
-        """Open the image in PhotoCraft (or the default image app) to finish it by hand. The file
-        lives in Muarrib's work folder; once saved there, it replaces the drawn version in the game."""
+    def image_open_editor(self, name: str, start: str = "result") -> dict:
+        """Open the image in PhotoCraft (or the default image app) to finish it by hand, starting
+        from Muarrib's Arabic drawing (start="result") or from the game's original (start="original",
+        the user writes the Arabic themselves). The file lives in Muarrib's work folder; once saved
+        there it replaces the drawn version in the game. A hand-edited file already there is opened
+        as it is (discard it first to start over)."""
         m = self._images_module()
         if not m:
             return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
         target = m.edit_path(self._work(), name)
         if not target.is_file():
-            view = self.image_view(name)
-            if not view.get("ok"):
-                return view
+            if start == "original":
+                data = m.image_bytes(Path(self.detection.root), name)
+            else:
+                view = self.image_view(name)
+                if not view.get("ok"):
+                    return view
+                data = base64.b64decode(view["result"].split(",", 1)[1])
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(base64.b64decode(view["result"].split(",", 1)[1]))
+            target.write_bytes(data)
         exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "ArtCraft" / "PhotoCraft" / "photocraft.exe"
         if exe.is_file():
             subprocess.Popen([str(exe), str(target)])

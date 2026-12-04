@@ -481,51 +481,10 @@ def load_images(ctx) -> dict:
     return {}
 
 
-def read_images(root: Path, ctx, reader) -> dict:
-    """Find the text in the game's plain images and have the model read it (once per image: an
-    image already read keeps its reading while the file is unchanged)."""
-    import hashlib
-    import json
-    from ..core import imagetr
-    from ..core.translator import should_translate
+def list_images(root: Path) -> list[str]:
+    """The game's images that may hold text (scene backgrounds, pictures, UI)."""
     box = find_box(root)
-    if not box:
-        raise RuntimeError("لم أجد ملفات TyranoScript في مجلد اللعبة")
-    data = load_images(ctx)
-    f = _images_file(ctx)
-    names = image_names(box)
-    ctx.log(f"صور اللعبة: {len(names)}")
-    read = found = 0
-    for i, n in enumerate(names):
-        if ctx.should_stop and ctx.should_stop():
-            break
-        if ctx.progress:
-            ctx.progress(i, len(names))
-        raw = box.read(n)
-        sha = hashlib.sha1(raw).hexdigest()
-        if data.get(n, {}).get("sha") == sha:
-            continue
-        try:
-            lay = imagetr.analyze(raw)
-        except Exception as e:  # noqa: BLE001 - a broken image is skipped, not fatal
-            data[n] = {"sha": sha, "lines": [], "skip": f"error: {e}"}
-            continue
-        rec = {"sha": sha, "lines": [], "skip": "" if lay.plain else lay.reason}
-        for b in lay.boxes if lay.plain else []:
-            text = reader.read(imagetr.crop(raw, b))
-            if text and should_translate(text):
-                rec["lines"].append({"box": b.list(), "text": text})
-        data[n] = rec
-        read += 1
-        found += bool(rec["lines"])
-        if f and read % 10 == 0:
-            f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    if f:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    total = sum(1 for r in data.values() if r.get("lines"))
-    ctx.log(f"قُرئت {read} صورة جديدة، فيها نص: {found}. مجموع الصور التي فيها نص: {total}")
-    return data
+    return image_names(box) if box else []
 
 
 def image_bytes(root: Path, name: str) -> bytes:
@@ -537,6 +496,9 @@ def image_bytes(root: Path, name: str) -> bytes:
 
 
 EDITS_DIR = "images_edit"  # in the work folder: images the user finished by hand (PhotoCraft)
+# An image's stages (images.json "stage"): boxes found -> boxes approved -> text read -> text approved
+STAGES = ("boxes", "boxes_ok", "read", "text_ok")
+DRAW_STAGE = "text_ok"
 
 
 def edit_path(work: Path, name: str) -> Path:
@@ -550,6 +512,8 @@ def image_lines(rec: dict, tr: dict) -> list:
     from ..core import imagetr
     out = []
     for l in rec.get("lines", []):
+        if not l.get("use", True):
+            continue  # not to be translated (a sound effect, a sign, no text): drawn as it was
         ar = l.get("ar") or tr.get(l.get("text", ""), "")
         style = l.get("style") or {}
         if (ar and ar != l.get("text")) or style.get("hide"):
@@ -576,8 +540,8 @@ def _image_changes(box, images: dict, tr: dict, ttf: Path, log, work: Path | Non
         if edited and edited.is_file():
             out[n] = edited.read_bytes()  # finished by hand: used as it is
             continue
-        if not rec.get("lines"):
-            continue
+        if not rec.get("lines") or rec.get("stage") != DRAW_STAGE:
+            continue  # drawn only once the user approved its text (images page)
         raw = box.read(n)
         if hashlib.sha1(raw).hexdigest() != rec.get("sha"):
             log(f"تغيّرت الصورة منذ قراءتها، تُترك: {n}")
@@ -601,8 +565,9 @@ def run(root: Path, ctx) -> int:
     has_lang = LANG_JS in names
     lang = _read_text(box, LANG_JS) if has_lang else ""
     images = load_images(ctx)
-    image_src = [l["text"] for rec in images.values() for l in rec.get("lines", [])
-                 if l.get("text") and not l.get("ar")]  # lines the user wrote Arabic for need no model
+    # approved images only; lines the user wrote Arabic for, or unticked, need no model
+    image_src = [l["text"] for rec in images.values() if rec.get("stage") == DRAW_STAGE
+                 for l in rec.get("lines", []) if l.get("text") and not l.get("ar") and l.get("use", True)]
     src = [sl.text for n in texts for sl in slots[n]] + (lang_texts(lang) if has_lang else []) + image_src
     ctx.log(f"عدد ملفات السيناريو: {len(texts)}، النصوص: {len(src)}")
     tr = ctx.translator.translate_all(src, ctx.progress, ctx.should_stop, ctx.cache_only)
