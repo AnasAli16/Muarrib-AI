@@ -147,5 +147,94 @@ class TyranoImages(unittest.TestCase):
             self.assertEqual((app / "data/bgimage/help.jpg").read_bytes(), files["data/bgimage/help.jpg"])
 
 
+class Styles(unittest.TestCase):
+    def test_hide_size_offset_colour(self):
+        data = instructions()
+        lay = imagetr.analyze(data)
+        out = imagetr.render(data, lay, [(lay.boxes[0], "عنوان", {"hide": True}),
+                                         (lay.boxes[1], "سطر", {"color": "#ff0000", "align": "left", "dx": 5})], FONT)
+        a = np.asarray(Image.open(io.BytesIO(out)).convert("RGB")).astype(int)
+        self.assertFalse((np.abs(a[15:55, 15:210] - 255).max(axis=2) > 60).any())   # hidden: erased only
+        red = (a[:, :, 0] > 180) & (a[:, :, 1] < 90) & (a[:, :, 2] < 90)
+        cols = np.flatnonzero(red[80:120].any(axis=0))
+        self.assertTrue(len(cols) and cols.min() < 120)                              # left-aligned, red
+
+    def test_same_height_lines_share_a_size(self):
+        im = Image.new("RGB", (600, 200), "white")
+        d = ImageDraw.Draw(im)
+        d.rectangle((20, 20, 300, 40), fill=(0, 0, 0))
+        d.rectangle((20, 80, 300, 100), fill=(0, 0, 0))
+        data = png(im)
+        lay = imagetr.analyze(data)
+        long = "نص طويل جداً " * 8
+        out = imagetr.render(data, lay, [(lay.boxes[0], "قصير"), (lay.boxes[1], long)], FONT)
+        a = np.asarray(Image.open(io.BytesIO(out)).convert("L"))
+        rows = lambda y0, y1: np.flatnonzero((a[y0:y1] < 128).any(axis=1))
+        h1, h2 = len(rows(0, 60)), len(rows(60, 140))
+        self.assertLessEqual(abs(h1 - h2), 4)  # the short line is not drawn bigger than the long one
+
+
+class ReviewService(unittest.TestCase):
+    def test_list_view_save_and_hand_edit(self):
+        import types
+        from unittest import mock
+        from muarrib import service
+        from muarrib.adapters import tyrano
+        from muarrib.core.cache import TranslationCache
+        from test_engines import make_game
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            root = d / "G"
+            app = root / "resources" / "app"
+            files = make_game(app)
+            files["data/bgimage/help.jpg"] = instructions()
+            for n, b in files.items():
+                (app / n).parent.mkdir(parents=True, exist_ok=True)
+                (app / n).write_bytes(b)
+            caches = []
+
+            def cache(name, *a):
+                caches.append(TranslationCache(name, d / "cache"))
+                return caches[-1]
+            with mock.patch.object(service, "TranslationCache", cache), \
+                    mock.patch.object(service, "WORK_DIR", d / "work"), \
+                    mock.patch.object(service, "SETTINGS_FILE", d / "settings.json"):
+                s = service.Service()
+                s.cfg, s.log = {}, lambda m: None
+                s.detection = types.SimpleNamespace(engine="tyrano", extra={}, root=root)
+                ctx = types.SimpleNamespace(work=s._work(), log=lambda m: None, progress=None, should_stop=None)
+                s._work().mkdir(parents=True)
+                tyrano.read_images(root, ctx, FakeReader())
+                lst = s.images_list()
+                self.assertEqual(len(lst["items"]), 1)
+                self.assertEqual(lst["items"][0]["missing"], 3)
+                lines = lst["items"][0]["lines"]
+                lines[0]["ar"] = "التحكم"                      # typed by the user: into the memory
+                lines.append({"box": [400, 300, 600, 340], "text": "", "ar": "سطر مضاف"})
+                lines[1]["style"] = {"hide": True}
+                self.assertTrue(s.image_save("data/bgimage/help.jpg", lines)["ok"])
+                cache("G").close()
+                self.assertEqual(cache("G").get_many(["Controls"]), {"Controls": "التحكم"})
+                saved = json.loads((s._work() / "images.json").read_text(encoding="utf-8"))["data/bgimage/help.jpg"]
+                self.assertEqual(saved["lines"][3]["ar"], "سطر مضاف")
+                self.assertNotIn("ar", saved["lines"][0])
+                view = s.image_view("data/bgimage/help.jpg")
+                self.assertTrue(view["result"].startswith("data:image/jpeg;base64,"))
+                self.assertNotEqual(view["result"], view["original"])
+                # a hand-finished version replaces the drawing in the game
+                edited = tyrano.edit_path(s._work(), "data/bgimage/help.jpg")
+                edited.parent.mkdir(parents=True)
+                edited.write_bytes(b"HAND")
+                from test_engines import FakeTr
+                tyrano.run(root, types.SimpleNamespace(translator=FakeTr(), mode="shape", log=lambda m: None,
+                                                       progress=None, should_stop=None, cache_only=True,
+                                                       font_file=None, work=s._work()))
+                self.assertEqual((app / "data/bgimage/help.jpg").read_bytes(), b"HAND")
+                self.assertTrue(s.image_discard_edit("data/bgimage/help.jpg")["ok"])
+                self.assertFalse(edited.exists())
+                for c in caches:
+                    c.close()
+
+
 if __name__ == "__main__":
     unittest.main()

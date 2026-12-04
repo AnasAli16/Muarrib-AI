@@ -5,9 +5,11 @@ Long jobs run on a worker thread; progress, log lines and results go out as even
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import queue
+import subprocess
 import re
 import shutil
 import threading
@@ -740,6 +742,142 @@ class Service:
             return {"game": self._game_info()}
 
         return self._bg("images", job)
+
+    # ------------------------------------------------------------------ image review page
+    def _images_module(self):
+        d = self.detection
+        m = engines.by_key(d.engine) if d else None
+        return m if m and hasattr(m, "read_images") else None
+
+    def _images_file(self) -> Path:
+        return self._work() / "images.json"
+
+    def _images_data(self) -> dict:
+        f = self._images_file()
+        try:
+            return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+        except ValueError:
+            return {}
+
+    @staticmethod
+    def _data_uri(name: str, raw: bytes) -> str:
+        ext = Path(name).suffix.lower().lstrip(".")
+        mime = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "webp": "webp"}.get(ext, "png")
+        return f"data:image/{mime};base64," + base64.b64encode(raw).decode()
+
+    def images_list(self) -> dict:
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
+        data = self._images_data()
+        texts = [l.get("text", "") for r in data.values() for l in r.get("lines", []) if l.get("text")]
+        tc = TranslationCache(self._game_name())
+        try:
+            tr = tc.get_many(texts)
+        finally:
+            tc.close()
+        items = []
+        for n, rec in sorted(data.items()):
+            edited = m.edit_path(self._work(), n).is_file()
+            if not rec.get("lines") and not edited:
+                continue
+            lines = [dict(l, tr=tr.get(l.get("text", ""), "")) for l in rec.get("lines", [])]
+            missing = sum(1 for l in lines if not (l.get("ar") or l["tr"]) and not (l.get("style") or {}).get("hide"))
+            items.append({"name": n, "lines": lines, "edited": edited, "missing": missing})
+        skipped = sum(1 for r in data.values() if not r.get("lines") and r.get("skip"))
+        return {"ok": True, "items": items, "read": len(data), "skipped": skipped}
+
+    def image_view(self, name: str, lines: list | None = None) -> dict:
+        """The original image and the Arabic result (with the given unsaved lines, if any)."""
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
+        raw = m.image_bytes(Path(self.detection.root), name)
+        rec = dict(self._images_data().get(name) or {"lines": []})
+        if lines is not None:
+            rec["lines"] = lines
+        tc = TranslationCache(self._game_name())
+        try:
+            tr = tc.get_many([l.get("text", "") for l in rec.get("lines", []) if l.get("text")])
+        finally:
+            tc.close()
+        edited = m.edit_path(self._work(), name)
+        if lines is None and edited.is_file():
+            result = edited.read_bytes()
+        else:
+            ttf = unity_fonts.arabic_ttf(self._game_font())
+            result = m.render_image(raw, rec, tr, ttf) or raw
+        from PIL import Image
+        import io as _io
+        w, h = Image.open(_io.BytesIO(raw)).size
+        return {"ok": True, "original": self._data_uri(name, raw), "result": self._data_uri(name, result),
+                "width": w, "height": h, "edited": edited.is_file()}
+
+    def image_save(self, name: str, lines: list) -> dict:
+        """Keep the user's changes to one image's lines. Arabic typed for a line with a source text
+        goes into the translation memory (like the reviewer); a line drawn by hand without source
+        keeps its Arabic in the line itself. Written into the game by «apply saved translations»."""
+        data = self._images_data()
+        if name not in data:
+            return {"ok": False, "error": "الصورة غير موجودة في قراءات الصور"}
+        clean, memory = [], {}
+        for l in lines:
+            box = [int(v) for v in l.get("box", [])][:4]
+            if len(box) != 4 or box[2] <= box[0] or box[3] <= box[1]:
+                continue
+            text = (l.get("text") or "").strip()
+            ar = (l.get("ar") or "").strip()
+            line = {"box": box, "text": text}
+            style = {k: v for k, v in (l.get("style") or {}).items()
+                     if k in ("size", "align", "dx", "dy", "color", "hide") and v not in ("", None, 0, False, "auto")}
+            if style:
+                line["style"] = style
+            if ar and text:
+                memory[text] = ar
+            elif ar:
+                line["ar"] = ar
+            clean.append(line)
+        data[name]["lines"] = clean
+        f = self._images_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        if memory:
+            tc = TranslationCache(self._game_name())
+            try:
+                tc.put_many(memory)
+            finally:
+                tc.close()
+        return {"ok": True}
+
+    def image_open_editor(self, name: str) -> dict:
+        """Open the image in PhotoCraft (or the default image app) to finish it by hand. The file
+        lives in Muarrib's work folder; once saved there, it replaces the drawn version in the game."""
+        m = self._images_module()
+        if not m:
+            return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
+        target = m.edit_path(self._work(), name)
+        if not target.is_file():
+            view = self.image_view(name)
+            if not view.get("ok"):
+                return view
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(view["result"].split(",", 1)[1]))
+        exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "ArtCraft" / "PhotoCraft" / "photocraft.exe"
+        if exe.is_file():
+            subprocess.Popen([str(exe), str(target)])
+            self.log(f"فُتحت الصورة في PhotoCraft. احفظها في نفس الملف ({target.name}) ثم «تطبيق على اللعبة».")
+        else:
+            os.startfile(target)
+        return {"ok": True, "path": str(target)}
+
+    def image_discard_edit(self, name: str) -> dict:
+        m = self._images_module()
+        if not m:
+            return {"ok": False}
+        f = m.edit_path(self._work(), name)
+        if f.is_file():
+            f.unlink()
+        return {"ok": True}
 
     def remove_arabization(self) -> dict:
         d = self.detection

@@ -13,6 +13,7 @@
     <a data-page="arabize"><i>✨</i>التعريب</a>
     <a data-page="names"><i>🏷️</i>الأسماء</a>
     <a data-page="review"><i>🔍</i>التدقيق</a>
+    <a data-page="images"><i>🖼</i>الصور</a>
     <a data-page="assistant"><i>💬</i>المساعد</a>
     <a data-page="installer"><i>📦</i>برنامج التثبيت</a>
     <a data-page="textfiles"><i>📄</i>ملفات نصية</a>
@@ -193,6 +194,44 @@
         <p class="muted small" id="rvCount"></p>
         <div class="table" id="rvTable"></div>
         <button class="ghost small hidden" id="rvMore">عرض المزيد</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="page-images" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>مراجعة الصور</h1><p>النصوص المرسومة في صور اللعبة: صحّح القراءة أو الترجمة، وعدّل الحجم والمكان واللون لكل سطر،
+        أو افتح الصورة في PhotoCraft لتكملها بيدك.</p></header>
+      <div class="card">
+        <div class="row gap wrap">
+          <button class="ghost small" id="imgRead" title="قراءة الصور الجديدة بالنموذج وترجمة الأسطر الناقصة، ثم كتابة اللعبة">🖼 قراءة الصور وترجمة الناقص</button>
+          <label class="check"><input type="checkbox" id="imgMissing"> الناقصة فقط</label>
+          <span class="grow"></span>
+          <button class="primary small" id="imgApply">تطبيق على اللعبة</button>
+        </div>
+        <p class="muted small" id="imgCount"></p>
+      </div>
+      <div class="img-layout">
+        <div class="img-list" id="imgList"></div>
+        <div class="card img-editor hidden" id="imgEditor">
+          <div class="row between wrap gap">
+            <h2 id="imgName"></h2>
+            <div class="row gap wrap">
+              <button class="ghost small" id="imgPreview">👁 معاينة</button>
+              <button class="primary small" id="imgSave">حفظ</button>
+              <button class="ghost small" id="imgEdit" title="تُفتح النسخة العربية في PhotoCraft؛ احفظها في نفس الملف فتحلّ محل الرسم الآلي">✏️ تكملة في PhotoCraft</button>
+              <button class="danger ghost small hidden" id="imgDiscard">إلغاء نسخة PhotoCraft</button>
+            </div>
+          </div>
+          <p class="muted small" id="imgEditedNote"></p>
+          <div class="img-pair">
+            <figure><figcaption>الأصل <span class="muted small">(اسحب لإضافة سطر لم يُكتشف)</span></figcaption>
+              <div class="img-stage" id="imgStage"><img id="imgOrig" alt=""><div id="imgBoxes"></div><div id="imgDrag" class="img-box drag hidden"></div></div></figure>
+            <figure><figcaption>بالعربية</figcaption><div class="img-stage"><img id="imgResult" alt=""></div></figure>
+          </div>
+          <div class="table img-lines" id="imgLines"></div>
+        </div>
       </div>
     </div>
   </section>

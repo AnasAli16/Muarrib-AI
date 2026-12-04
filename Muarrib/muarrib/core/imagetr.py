@@ -198,44 +198,82 @@ def _centred(box: Box, width: int) -> bool:
     return abs((box.x0 + box.x1) / 2 - width / 2) < width * 0.04
 
 
-def render(data: bytes, layout: Layout, lines: list[tuple[Box, str]], font: Path, fmt: str = "") -> bytes:
-    """data with each (box, Arabic) line erased and redrawn. Arabic is shaped and put in visual
-    order here (Pillow without raqm draws glyphs left to right as given)."""
+ALIGNS = ("auto", "right", "center", "left")
+
+
+def _hex(colour: str) -> tuple | None:
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", (colour or "").strip())
+    if not m:
+        return None
+    v = m.group(1)
+    return (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16), 255)
+
+
+def render(data: bytes, layout: Layout, lines: list, font: Path, fmt: str = "") -> bytes:
+    """data with each line erased and redrawn in Arabic. lines: (box, Arabic) or (box, Arabic,
+    style), style = {"size": px, "align": auto|right|center|left, "dx": px, "dy": px,
+    "color": "#rrggbb", "hide": True (erase only)}. Arabic is shaped and put in visual order here
+    (Pillow without raqm draws glyphs left to right as given)."""
     src = Image.open(io.BytesIO(data))
     fmt = fmt or (src.format or "PNG")
     im = src.convert("RGBA")
     w, h = im.size
     draw = ImageDraw.Draw(im)
-    left_margin = min((b.x0 for b, _ in lines), default=0)
+    lines = [(ln[0], ln[1], dict(ln[2]) if len(ln) > 2 and ln[2] else {}) for ln in lines]
+    left_margin = min((b.x0 for b, _, _ in lines), default=0)
     plans = []
-    for box, ar in lines:
-        colour = _ink_colour(im, box, layout)
-        plans.append((box, ar, colour))
-    for box, _ar, _c in plans:  # erase everything first: a new line may run over an old one
+    for box, ar, st in lines:
+        colour = _hex(st.get("color", "")) or _ink_colour(im, box, layout)
+        plans.append([box, ar, st, colour, 0])
+    for box, _ar, _st, _c, _s in plans:  # erase everything first: a new line may run over an old one
         pad = 3
         draw.rectangle((max(0, box.x0 - pad), max(0, box.y0 - pad), min(w, box.x1 + pad), min(h, box.y1 + pad)),
                        fill=layout.bg)
-    for box, ar, colour in plans:
+
+    def align_of(box, st):
+        a = st.get("align") or "auto"
+        if a == "auto":
+            return "center" if _centred(box, w) else "right"
+        return a
+
+    # the size each line needs to fit, then one size for lines of the same original height
+    for p in plans:
+        box, ar, st = p[0], p[1], p[2]
         text = arabic.prepare(ar, "full").replace("\n", " ")
-        if _centred(box, w):
+        if align_of(box, st) == "center":
             avail = max(box.w, int(w * 0.9) if layout.plain else box.w)
         else:
-            right = w - box.x0                   # mirror the left margin to the right
-            avail = right - left_margin
+            avail = (w - box.x0) - left_margin  # mirror the left margin to the right
         size = max(8, int(box.h * 1.15))
-        f = ImageFont.truetype(str(font), size)
         while size > 8:
-            f = ImageFont.truetype(str(font), size)
-            l, t, r, b = draw.textbbox((0, 0), text, font=f)
+            l, t, r, b = draw.textbbox((0, 0), text, font=ImageFont.truetype(str(font), size))
             if r - l <= avail:
                 break
             size -= 1
+        p[4] = size
+    for p in plans:
+        same = [q[4] for q in plans if abs(q[0].h - p[0].h) <= max(2, p[0].h * 0.15)]
+        p[4] = min(same)
+    for box, ar, st, colour, size in plans:
+        if st.get("hide") or not ar.strip():
+            continue
+        if st.get("size"):
+            size = max(6, int(st["size"]))
+        f = ImageFont.truetype(str(font), size)
+        text = arabic.prepare(ar, "full").replace("\n", " ")
         l, t, r, b = draw.textbbox((0, 0), text, font=f)
         tw, th = r - l, b - t
         cy = (box.y0 + box.y1) / 2
-        x = (w - tw) / 2 if _centred(box, w) else (w - box.x0) - tw
+        a = align_of(box, st)
+        if a == "center":
+            x = (w - tw) / 2 if _centred(box, w) else box.x0 + (box.w - tw) / 2
+        elif a == "left":
+            x = box.x0
+        else:
+            x = (w - box.x0) - tw if st.get("align", "auto") == "auto" else box.x1 - tw
+        x += int(st.get("dx") or 0)
         x = max(0, min(w - tw, x))
-        draw.text((x - l, cy - th / 2 - t), text, font=f, fill=colour)
+        draw.text((x - l, cy - th / 2 - t + int(st.get("dy") or 0)), text, font=f, fill=colour)
     out = io.BytesIO()
     fmt = fmt.upper()
     if fmt in ("JPEG", "JPG"):

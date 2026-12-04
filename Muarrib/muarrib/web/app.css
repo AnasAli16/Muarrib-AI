@@ -234,3 +234,28 @@ footer.open #log { height: 190px; padding-bottom: 10px; }
 .badge.warn { color: var(--warn); border-color: #6b5520; }
 .card.lost { border-color: #6b5520; background: rgba(227, 179, 65, .08); }
 .card.lost h2 { color: var(--warn); }
+
+/* image review */
+.img-layout { display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
+.img-list { display: flex; flex-direction: column; gap: 6px; max-height: 75vh; overflow: auto; }
+.img-item { text-align: start; padding: 8px 10px; background: var(--panel); display: flex; flex-direction: column; gap: 2px; }
+.img-item b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.img-item small { color: var(--muted); font-size: 12px; }
+.img-item.active { background: var(--panel2); border-color: var(--accent); }
+.img-item .warn { color: var(--warn); }
+.img-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0 14px; }
+.img-pair figure { margin: 0; }
+.img-pair figcaption { font-size: 13px; margin-bottom: 4px; }
+.img-stage { position: relative; background: repeating-conic-gradient(#2a2f3a 0 25%, #1e222b 0 50%) 0 0 / 16px 16px;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; line-height: 0; }
+.img-stage img { width: 100%; height: auto; display: block; }
+.img-stage img:not([src]) { display: none; }
+#imgStage { cursor: crosshair; user-select: none; }
+.img-box { position: absolute; border: 1.5px solid var(--accent); background: rgba(63, 191, 127, .12); pointer-events: none; }
+.img-box span { position: absolute; top: -1px; inset-inline-start: -1px; background: var(--accent); color: #08150e;
+  font-size: 11px; line-height: 16px; padding: 0 4px; }
+.img-box.off { border-color: var(--muted); background: rgba(167, 173, 186, .1); }
+.img-box.drag { border-style: dashed; }
+.img-lines .tr { grid-template-columns: 30px 28px 1fr 1fr 64px 92px 54px 54px 80px 30px; align-items: center; }
+.img-lines input, .img-lines select { width: 100%; padding: 4px 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+.img-lines .src-in { direction: ltr; font-family: "Segoe UI", sans-serif; font-size: 13px; }

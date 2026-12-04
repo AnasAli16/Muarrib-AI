@@ -528,22 +528,64 @@ def read_images(root: Path, ctx, reader) -> dict:
     return data
 
 
-def _image_changes(box, images: dict, tr: dict, ttf: Path, log) -> dict[str, bytes]:
-    import hashlib
+def image_bytes(root: Path, name: str) -> bytes:
+    """A game image as the game shipped it (its backup, once Muarrib changed it)."""
+    box = find_box(root)
+    if not box:
+        raise RuntimeError("لم أجد ملفات TyranoScript في مجلد اللعبة")
+    return box.read(name)
+
+
+EDITS_DIR = "images_edit"  # in the work folder: images the user finished by hand (PhotoCraft)
+
+
+def edit_path(work: Path, name: str) -> Path:
+    """Where the hand-edited version of a game image is kept (same extension as the image)."""
+    return Path(work) / EDITS_DIR / name.replace("/", "__")
+
+
+def image_lines(rec: dict, tr: dict) -> list:
+    """(box, Arabic, style) for the lines of one image record: the user's own Arabic for the line
+    if they typed one, else the translation; lines without Arabic are left as drawn."""
     from ..core import imagetr
+    out = []
+    for l in rec.get("lines", []):
+        ar = l.get("ar") or tr.get(l.get("text", ""), "")
+        style = l.get("style") or {}
+        if (ar and ar != l.get("text")) or style.get("hide"):
+            out.append((imagetr.Box(*l["box"]), ar or "", style))
+    return out
+
+
+def render_image(raw: bytes, rec: dict, tr: dict, ttf: Path) -> bytes | None:
+    from ..core import imagetr
+    lines = image_lines(rec, tr)
+    if not lines:
+        return None
+    return imagetr.render(raw, imagetr.analyze(raw), lines, ttf)
+
+
+def _image_changes(box, images: dict, tr: dict, ttf: Path, log, work: Path | None = None) -> dict[str, bytes]:
+    import hashlib
     names = set(box.names())
     out = {}
     for n, rec in images.items():
-        lines = [(imagetr.Box(*l["box"]), tr[l["text"]]) for l in rec.get("lines", [])
-                 if tr.get(l["text"]) and tr[l["text"]] != l["text"]]
-        if not lines or n not in names:
+        if n not in names:
+            continue
+        edited = edit_path(work, n) if work else None
+        if edited and edited.is_file():
+            out[n] = edited.read_bytes()  # finished by hand: used as it is
+            continue
+        if not rec.get("lines"):
             continue
         raw = box.read(n)
         if hashlib.sha1(raw).hexdigest() != rec.get("sha"):
             log(f"تغيّرت الصورة منذ قراءتها، تُترك: {n}")
             continue
         try:
-            out[n] = imagetr.render(raw, imagetr.analyze(raw), lines, ttf)
+            img = render_image(raw, rec, tr, ttf)
+            if img:
+                out[n] = img
         except Exception as e:  # noqa: BLE001
             log(f"تعذّر رسم {n}: {e}")
     return out
@@ -559,7 +601,8 @@ def run(root: Path, ctx) -> int:
     has_lang = LANG_JS in names
     lang = _read_text(box, LANG_JS) if has_lang else ""
     images = load_images(ctx)
-    image_src = [l["text"] for rec in images.values() for l in rec.get("lines", [])]
+    image_src = [l["text"] for rec in images.values() for l in rec.get("lines", [])
+                 if l.get("text") and not l.get("ar")]  # lines the user wrote Arabic for need no model
     src = [sl.text for n in texts for sl in slots[n]] + (lang_texts(lang) if has_lang else []) + image_src
     ctx.log(f"عدد ملفات السيناريو: {len(texts)}، النصوص: {len(src)}")
     tr = ctx.translator.translate_all(src, ctx.progress, ctx.should_stop, ctx.cache_only)
@@ -581,7 +624,7 @@ def run(root: Path, ctx) -> int:
     ttf = unity_fonts.arabic_ttf(ctx.font_file)
     adds = {CSS_NAME: build_css(font_families(box, names)).encode("utf-8"), FONT_NAME: ttf.read_bytes()}
     if images:
-        drawn = _image_changes(box, images, tr, ttf, ctx.log)
+        drawn = _image_changes(box, images, tr, ttf, ctx.log, getattr(ctx, "work", None))
         changes.update(drawn)
         if drawn:
             ctx.log(f"رُسمت العربية في {len(drawn)} صورة")
