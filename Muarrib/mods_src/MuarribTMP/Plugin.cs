@@ -20,6 +20,8 @@ namespace Muarrib
     {
         const BindingFlags Inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         Type tFont, tFace, tGlyph, tText, tKerning, tUtil;
+        // TMP 1.4+ (Unity 2019.4 and later, TMP 3.x in 2022): glyphs come from UnityEngine.TextCore
+        Type tFaceNew, tGlyphNew, tMetrics, tRect, tChar;
         ScriptableObject arabic;
         Texture2D atlas;
         Dictionary<string, float> face = new Dictionary<string, float>();
@@ -40,6 +42,11 @@ namespace Muarrib
                 tText = tText ?? asm.GetType("TMPro.TMP_Text");
                 tKerning = tKerning ?? asm.GetType("TMPro.KerningTable");
                 tUtil = tUtil ?? asm.GetType("TMPro.TMP_TextUtilities");
+                tFaceNew = tFaceNew ?? asm.GetType("UnityEngine.TextCore.FaceInfo");
+                tGlyphNew = tGlyphNew ?? asm.GetType("UnityEngine.TextCore.Glyph");
+                tMetrics = tMetrics ?? asm.GetType("UnityEngine.TextCore.GlyphMetrics");
+                tRect = tRect ?? asm.GetType("UnityEngine.TextCore.GlyphRect");
+                tChar = tChar ?? asm.GetType("TMPro.TMP_Character");
             }
             if (tFont == null || tText == null)
             {
@@ -49,7 +56,13 @@ namespace Muarrib
             }
             pText = tText.GetProperty("text");
             pRtl = tText.GetProperty("isRightToLeftText");
+            // ForceMeshUpdate() in old TMP; ForceMeshUpdate(bool ignoreActiveState = false,
+            // bool forceTextReparsing = false) in TMP 3.x, which has no overload without arguments
             mForce = tText.GetMethod("ForceMeshUpdate", Type.EmptyTypes);
+            if (mForce == null)
+                foreach (var m in tText.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                    if (m.Name == "ForceMeshUpdate" && Array.TrueForAll(m.GetParameters(), p => p.IsOptional))
+                    { mForce = m; break; }
             try { LoadData(); }
             catch (Exception e) { Logger.LogError("Could not load the Arabic font data: " + e); enabled = false; return; }
             HookTextChanged();
@@ -109,8 +122,115 @@ namespace Muarrib
             return m != null ? (int)m.Invoke(null, new object[] { s }) : s.GetHashCode();
         }
 
+        static FieldInfo FindField(Type t, string name)
+        {
+            for (; t != null; t = t.BaseType)
+            {
+                var f = t.GetField(name, Inst | BindingFlags.DeclaredOnly);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        static void SetField(object o, string name, object value)
+        {
+            var f = FindField(o.GetType(), name);
+            if (f == null) return;
+            if (value != null && f.FieldType.IsEnum && value is string) value = Enum.Parse(f.FieldType, (string)value);
+            else if (value != null && !f.FieldType.IsInstanceOfType(value))
+                value = Convert.ChangeType(value, f.FieldType, CultureInfo.InvariantCulture);
+            f.SetValue(o, value);
+        }
+
+        Material ArabicMaterial(Material hostMaterial)
+        {
+            var mat = new Material(hostMaterial);
+            mat.name = faceName + " Material";
+            mat.SetTexture("_MainTex", atlas);
+            mat.SetFloat("_TextureWidth", atlas.width);
+            mat.SetFloat("_TextureHeight", atlas.height);
+            float pad; face.TryGetValue("Padding", out pad);
+            mat.SetFloat("_GradientScale", pad + 1);
+            return mat;
+        }
+
+        // TMP 1.4+ keeps glyphs in m_GlyphTable (UnityEngine.TextCore.Glyph, rects measured from
+        // the atlas' bottom) and characters in m_CharacterTable; FaceInfo is TextCore's struct.
+        ScriptableObject BuildNew(Material hostMaterial)
+        {
+            Func<string, float, float> F = (k, d) => { float v; return face.TryGetValue(k, out v) ? v : d; };
+            float asc = F("Ascender", 0), desc = F("Descender", 0), aw = F("AtlasWidth", atlas.width), ah = F("AtlasHeight", atlas.height);
+            object fi = Activator.CreateInstance(tFaceNew);
+            Set(fi, "familyName", faceName);
+            Set(fi, "styleName", "Regular");
+            Set(fi, "pointSize", F("PointSize", 48));
+            Set(fi, "scale", F("Scale", 1));
+            Set(fi, "lineHeight", F("LineHeight", asc - desc));
+            Set(fi, "ascentLine", asc);
+            Set(fi, "capLine", asc * 0.75f);
+            Set(fi, "meanLine", asc * 0.5f);
+            Set(fi, "baseline", F("Baseline", 0));
+            Set(fi, "descentLine", desc);
+            Set(fi, "superscriptOffset", F("SuperscriptOffset", asc));
+            Set(fi, "superscriptSize", F("SubSize", 0.5f));
+            Set(fi, "subscriptOffset", F("SubscriptOffset", desc / 2));
+            Set(fi, "subscriptSize", F("SubSize", 0.5f));
+            Set(fi, "underlineOffset", F("Underline", desc / 2));
+            Set(fi, "underlineThickness", F("UnderlineThickness", 3));
+            Set(fi, "strikethroughOffset", asc / 3);
+            Set(fi, "strikethroughThickness", F("UnderlineThickness", 3));
+            Set(fi, "tabWidth", F("TabWidth", 40));
+
+            var fa = ScriptableObject.CreateInstance(tFont);
+            fa.name = faceName;
+            fa.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            var glyphTable = (IList)Activator.CreateInstance(FindField(tFont, "m_GlyphTable").FieldType);
+            var charTable = (IList)Activator.CreateInstance(FindField(tFont, "m_CharacterTable").FieldType);
+            var newMetrics = tMetrics.GetConstructor(new[] { typeof(float), typeof(float), typeof(float), typeof(float), typeof(float) });
+            var newRect = tRect.GetConstructor(new[] { typeof(int), typeof(int), typeof(int), typeof(int) });
+            var newGlyph = tGlyphNew.GetConstructor(new[] { typeof(uint), tMetrics, tRect, typeof(float), typeof(int) });
+            ConstructorInfo charUG = tChar.GetConstructor(new[] { typeof(uint), tGlyphNew });
+            ConstructorInfo charUFG = tChar.GetConstructor(new[] { typeof(uint), tFont, tGlyphNew });
+            for (int i = 0; i < glyphs.Count; i++)
+            {
+                var g = glyphs[i];
+                int x = (int)g[1], y = (int)g[2], w = (int)g[3], h = (int)g[4];
+                var metrics = newMetrics.Invoke(new object[] { (float)w, (float)h, g[5], g[6], g[7] });
+                var rect = newRect.Invoke(new object[] { x, (int)ah - y - h, w, h });
+                var glyph = newGlyph.Invoke(new object[] { (uint)i, metrics, rect, 1f, 0 });
+                glyphTable.Add(glyph);
+                var ch = charUG != null ? charUG.Invoke(new object[] { (uint)g[0], glyph })
+                                        : charUFG.Invoke(new object[] { (uint)g[0], fa, glyph });
+                charTable.Add(ch);
+            }
+            SetField(fa, "m_Version", "1.1.0");  // otherwise TMP "upgrades" it from the empty legacy lists
+            SetField(fa, "m_FaceInfo", fi);
+            SetField(fa, "m_GlyphTable", glyphTable);
+            SetField(fa, "m_CharacterTable", charTable);
+            var texField = FindField(tFont, "m_AtlasTextures");
+            if (texField != null) texField.SetValue(fa, new[] { atlas });
+            SetField(fa, "m_AtlasWidth", (int)aw);
+            SetField(fa, "m_AtlasHeight", (int)ah);
+            SetField(fa, "m_AtlasPadding", (int)F("Padding", 5));
+            SetField(fa, "m_AtlasRenderMode", "SDFAA");
+            SetField(fa, "m_AtlasPopulationMode", "Static");
+            var mat = ArabicMaterial(hostMaterial);
+            Set(fa, "material", mat);
+            var read = tFont.GetMethod("ReadFontAssetDefinition", Type.EmptyTypes);
+            if (read != null) read.Invoke(fa, null);
+            Logger.LogInfo("Created Arabic TMP font (TextCore) from material " + hostMaterial.name + " (" + hostMaterial.shader.name + "), "
+                           + charTable.Count + " characters");
+            return fa;
+        }
+
         ScriptableObject Build(Material hostMaterial)
         {
+            if (tFace == null || tGlyph == null)
+            {
+                if (tFaceNew == null || tGlyphNew == null || tMetrics == null || tRect == null || tChar == null)
+                    throw new Exception("Unknown TextMeshPro version: no glyph types found");
+                return BuildNew(hostMaterial);
+            }
             var fi = Activator.CreateInstance(tFace);
             Set(fi, "Name", faceName);
             foreach (var kv in face) Set(fi, kv.Key, kv.Value);
@@ -640,7 +760,10 @@ namespace Muarrib
         List<int> TmpLineStarts(Component c)
         {
             var starts = new List<int> { 0 };
-            mForce.Invoke(c, null);
+            var ps = mForce.GetParameters();
+            var args = new object[ps.Length];
+            for (int i = 0; i < ps.Length; i++) args[i] = ps[i].DefaultValue;
+            mForce.Invoke(c, args.Length > 0 ? args : null);
             var info = tText.GetProperty("textInfo").GetValue(c, null);
             int lines = (int)Get(info, "lineCount");
             var lineInfo = (Array)Get(info, "lineInfo");
