@@ -100,7 +100,7 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
 ## Unity: ما تعلمناه (مهم لأي لعبة Unity قادمة)
 - **إضافة MuarribTMP** (`mods_src/MuarribTMP/Plugin.cs`، تُبنى بـ `dotnet build -c Release -o out -p:GameDir=<لعبة فيها BepInEx 5> -p:GameManaged=<Cuphead_Data\Managed>` (مكتبات Unity القديمة حتى تعمل في الألعاب القديمة والجديدة) وتُنسخ إلى
   `tools/unity_tmp/` وإلى `BepInEx/plugins/MuarribTMP/` في اللعبة):
-  - **TMP 3.x (Unity 2022، Neva):** لا يوجد `TMPro.FaceInfo/TMP_Glyph`، فالخط يُبنى بـ `BuildNew` من أنواع `UnityEngine.TextCore` (`m_GlyphTable`, `m_CharacterTable`, `m_Version=1.1.0`، مستطيل الحرف يُقاس من أسفل الأطلس)، و`ForceMeshUpdate` له معاملات اختيارية فقط.
+  - **TMP 3.x (Unity 2022، Neva):** لا يوجد `TMPro.FaceInfo/TMP_Glyph`، فالخط يُبنى بـ `BuildNew` من أنواع `UnityEngine.TextCore` (`m_GlyphTable`, `m_CharacterTable`, `m_Version=1.1.0`، مستطيل الحرف يُقاس من أسفل الأطلس)، و`ForceMeshUpdate` له معاملات اختيارية فقط. وقائمة الخطوط الاحتياطية اسمها `m_FallbackFontAssetTable` (لا `fallbackFontAssets`). سجل `[chars]`/`[fallbacks]` يبيّن الخط الذي رسم كل حرف.
   - تضيف خط Changa SDF احتياطياً لكل خطوط TMP، وتقلب كل سطر ملفوف (TMP القديم و UI.Text لا يعرفان RTL).
   - **المحاذاة:** تُقلب فقط للنصوص متعددة الأسطر (فقرات). القلب **بالاسم** Left↔Right وليس بالرقم
     (TMP القديم يرقّم الخيارات 0..n). Center لا يُمس.

@@ -300,15 +300,22 @@ namespace Muarrib
             foreach (var f in fonts)
             {
                 if (f == arabic || !patchedFonts.Add(f.GetInstanceID())) continue;
-                var list = Get(f, "fallbackFontAssets") as IList;
-                if (list == null)
+                // old TMP: fallbackFontAssets; TMP 1.4+/3.x: fallbackFontAssetTable (m_FallbackFontAssetTable)
+                IList list = null;
+                foreach (var name in new[] { "m_FallbackFontAssetTable", "fallbackFontAssetTable", "fallbackFontAssets" })
                 {
-                    var fld = tFont.GetField("fallbackFontAssets", Inst);
-                    if (fld == null) continue;
-                    list = (IList)Activator.CreateInstance(fld.FieldType);
-                    fld.SetValue(f, list);
+                    var fld = FindField(tFont, name);
+                    if (fld == null || !typeof(IList).IsAssignableFrom(fld.FieldType)) continue;
+                    list = fld.GetValue(f) as IList;
+                    if (list == null)
+                    {
+                        list = (IList)Activator.CreateInstance(fld.FieldType);
+                        fld.SetValue(f, list);
+                    }
+                    break;
                 }
-                if (!list.Contains(arabic)) list.Add(arabic);
+                if (list == null) list = Get(f, "fallbackFontAssetTable") as IList;
+                if (list != null && !list.Contains(arabic)) list.Add(arabic);
             }
         }
 
