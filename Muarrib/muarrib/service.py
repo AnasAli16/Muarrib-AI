@@ -650,16 +650,16 @@ class Service:
                 self._unity_setup(root, fonts=not (cuphead.is_cuphead(root) or i2))
                 if i2:
                     # I2 Localization: the Arabic goes into the game's own language table
-                    ttf, atlas, size = self._unity_fonts(root)
+                    ttf, atlas, usize = self._unity_fonts(root)
                     i2loc.run(root, tr, mode, self.log, self.progress, stop, cache_only,
                               c.get("source_lang", "en"))
-                    unity_fonts.patch(root, ttf, log=self.log, size=size)
+                    unity_fonts.patch(root, ttf, log=self.log, size=usize)
                     self.log("تم. نصوص جدول I2 مكتوبة داخل اللعبة: اختر English في اللعبة. "
                              "النصوص التي ليست في الجدول (إن وُجدت) تحتاج «خادم الترجمة».")
                 elif cuphead.is_cuphead(root):
-                    ttf, atlas, size = self._unity_fonts(root)
+                    ttf, atlas, usize = self._unity_fonts(root)
                     cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font,
-                                atlas_dir=atlas, size=size)
+                                atlas_dir=atlas, size=usize)
                     self.log("تم. شغّل اللعبة مباشرة، لا حاجة لخادم الترجمة.")
                 else:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")

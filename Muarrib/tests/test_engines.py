@@ -238,5 +238,17 @@ class TyranoGame(unittest.TestCase):
             self.assertEqual(exe.read_bytes(), original)
 
 
+class ArabizeJob(unittest.TestCase):
+    def test_text_size_is_not_shadowed(self):
+        """A branch assigning `size` inside the job made every other engine fail with
+        "cannot access local variable 'size'" (Forever Time)."""
+        import types
+        from muarrib import service
+        job = next(c for c in service.Service.arabize.__code__.co_consts
+                   if isinstance(c, types.CodeType) and c.co_name == "job")
+        self.assertIn("size", job.co_freevars)
+        self.assertNotIn("size", job.co_varnames)
+
+
 if __name__ == "__main__":
     unittest.main()
