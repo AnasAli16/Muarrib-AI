@@ -28,7 +28,8 @@ _reshaper = arabic_reshaper.ArabicReshaper(configuration={
 
 ARABIC_RE = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 # Markup that must not be reshaped or reordered: <tags>, {placeholders}, [codes]
-_PROTECT_RE = re.compile(r"(<[A-Za-z/#][^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]|\\[nrt.#!?,])")
+# RPG Maker message codes come first: \C[2] \N[1] \V[3] whole (not "\C" + "[2]"), and \{ \} \| \! \> \< \^ \.
+_PROTECT_RE = re.compile(r"(\\[A-Za-z]+\[[^\[\]]*\]|\\[{}|!<>^$]|<[A-Za-z/#][^<>]*>|\{[^{}]*\}|\[[^\[\]]*\]|\\[nrt.#!?,])")
 
 
 def has_arabic(text: str) -> bool:
@@ -56,6 +57,10 @@ def _classify(tok: str) -> tuple[bool, str] | None:
     m = _BRACE_OPEN_RE.match(tok)
     if m:
         return False, "{" + (m.group(1) or m.group(2)).lower()
+    # RPG Maker text colour: \C[n] starts a colour, \C[0] goes back to normal
+    m = re.fullmatch(r"\\[Cc]\[(\d+)\]", tok)
+    if m:
+        return m.group(1) == "0", "\\c"
     return None
 
 

@@ -35,7 +35,7 @@
 |---|---|
 | `detector.py` | كشف محرك اللعبة |
 | `translator.py` | الترجمة بالدفعات عبر LM Studio، اللهجة والتشكيل، الذاكرة |
-| `arabic.py` | `prepare(text, mode)`: تشكيل الحروف وترتيبها. الأوضاع: `none` (المحرك يدعم العربية)، `full` (تشكيل + ترتيب بصري)، `rtl` (تشكيل مع بقاء الترتيب المنطقي، لـ TMP/إضافتنا)، `full_rtl`، `shape` (تشكيل فقط بلا أي ترتيب: محرك يرتّب بنفسه لكنه يفصل الحروف، مثل متصفح Tyrano) |
+| `arabic.py` | `prepare(text, mode)`: تشكيل الحروف وترتيبها (رموز RPG Maker مثل `\C[2]` محمية كاملة، وأزواج اللون تُصحَّح بعد القلب). الأوضاع: `none` (المحرك يدعم العربية)، `full` (تشكيل + ترتيب بصري)، `rtl` (تشكيل مع بقاء الترتيب المنطقي، لـ TMP/إضافتنا)، `full_rtl`، `shape` (تشكيل فقط بلا أي ترتيب: محرك يرتّب بنفسه لكنه يفصل الحروف، مثل متصفح Tyrano) |
 | `textfilter.py` | `classify(s)` ← `text`/`code`/`maybe`: يفصل نص اللاعب عن قيم الكود (مسارات، مفاتيح، معرّفات) للمحركات التي تُقرأ نصوصها بالمسح. ترجمة مفتاح يقارنه الكود تكسر اللعبة |
 | `fontmerge.py` | دمج حروف Changa العربية في خط اللعبة، `add_presentation_forms`، `_fix_final_yeh` (لا تحذفه: ياء Changa النهائية تُصلح هنا) |
 | `tmpfont.py` | أطلس SDF لـ TextMeshPro من Changa (`tools/unity_tmp/arabic_sdf.*`) |
@@ -63,6 +63,7 @@
 | Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` تحل محل لغة المصدر (english) عند التشغيل + `game/muarrib_arabic.rpy` (`config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
 
 | TyranoBuilder / TyranoScript | `tyrano.py`, `asar.py` | `shape` | ترجمة `data/scenario/*.ks` (أسطر النص، `#المتكلم`، `[glink text]`، `[chara_new jname]`…) و`tyrano/lang.js` داخل اللعبة نفسها، أينما كانت: مجلد، `resources/app.asar` (Electron)، zip ملحق بالـ exe أو `package.nw` (NW.js). `data/others/muarrib/muarrib.css` (مربوط من `index.html`) يجعل نافذة الرسائل من اليمين لليسار، ويعطي أسماء خطوط اللعبة حروف خطنا العربية فقط (`unicode-range`). النسخ الأصلية `.muarrib.bak`، والأرشيف يُعاد بناؤه من نسخته الأصلية. **لم يُجرَّب على لعبة حقيقية بعد** |
+| RPG Maker XP/VX/VX Ace | `rpgmaker_old.py`, `rgss.py`, `rmarshal.py` | `full` | الأرشيف المشفّر `Game.rgss3a/rgss2a/rgssad` (RGSSAD v1/v3) يُقرأ ويُعاد بناؤه من نسخته الأصلية؛ بيانات Ruby Marshal تُستبدل نصوصها **في مكانها** (الروابط بالفهرس لا بالموضع، فكل بايت آخر يبقى؛ النص المربوط من مكانين يُستبدل مرة). النصوص: 401/405 (أسطر الرسالة **تُجمع وتُترجم كرسالة واحدة ثم تُوزّع على نفس عدد الأسطر**)، 102/402، 320/324/325، وقاعدة البيانات وSystem. الحروف العربية تُدمج في خطوط `Fonts/` بأسمائها (VL Gothic) فلا يُمس أي سكربت |
 | Gettext (`.po`/`.mo`) | `gettext_po.py`, `core/pofile.py` | `none` | كتالوج عربي بجانب لغات اللعبة: `ar.po` بجانب القالب `messages.pot` (تخطيط flat، SuperTux) أو `<base>/ar/LC_MESSAGES/<domain>.mo` (Wesnoth). المصدر msgids القالب، أو اتحاد msgids كل اللغات بلا قالب. العربية الرسمية الموجودة تُستعمل كما هي ولا يُترجم إلا الناقص؛ الجمع العربي 6 صيغ. اللاعب يختار العربية من قائمة اللعبة. المضاف في `muarrib_gettext.json`، والمستبدل `.muarrib.bak` |
 
 **المحركات الجديدة** تُكتب كوحدة واحدة بواجهة موحّدة (`KEY, NAME, METHOD, MODE, FONT, detect, collect, run, remove, added_paths`) وتُسجَّل في `adapters/engines.py` (`ALL`)؛ الكاشف والخدمة والمُثبّت يقرؤونها من هناك. المحركات القديمة ما زالت موصولة يدوياً في `service.py`.
@@ -136,6 +137,7 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
 | Cuphead (Unity) | قيد العمل، انظر الأسفل |
 | Scarlet Hollow (Ren'Py 8.0.3، إنجليزية الأصل بلا tl) | قراءة مدعومة: 45171 سطراً فريداً (712 ألف كلمة) + 10256 نصاً للواجهة. المقدمة مترجمة (~2880 نصاً)، والحروف والاتجاه والمحاذاة معتمدة من المستخدم. الباقي لم يُترجم |
 | Forever Time (TyranoBuilder، Electron بمجلد مفتوح، يابانية الأصل) | القراءة مجرّبة: 685 نصاً (582 سطر حوار، أسماء المتكلمين، الخيارات، رسائل lang.js). اللعبة داخل `Forever_Time-win32-x64` تحت مجلد Steam. لم تُجرَّب داخل اللعبة بعد |
+| Hello Charlotte (RPG Maker VX Ace) | القراءة والكتابة مجرّبة على نسخة: 5108 نصاً (946 رسالة مجمّعة). لم تُجرَّب داخل اللعبة بعد |
 | SuperTux (Gettext flat) | القراءة مجرّبة: 8 كتالوجات، 1542 نصاً، العربية الرسمية 938 والناقص 604. لم تُجرَّب داخل اللعبة بعد |
 | Battle for Wesnoth (Gettext lc) | العربية الرسمية كاملة تقريباً (21303 نصاً، لا شيء ناقص) |
 | Neva (Unity 2022.3 Mono، TMP 3، I2 Localization) | معتمدة من المستخدم: 197 نصاً في جدول I2 داخل `resources.assets`، الحروف والاتجاه صحيحة (بعد دعم TMP 3 في MuarribTMP) |
