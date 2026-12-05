@@ -859,6 +859,7 @@ class Service:
         return {"ok": True, "changed": n}
 
     def images_list(self, all_images: bool = False) -> dict:
+        from .core import imagetr
         m = self._images_module()
         if not m:
             return {"ok": False, "error": "مراجعة الصور غير متاحة لهذا المحرك بعد"}
@@ -877,6 +878,9 @@ class Service:
             if not all_images and not rec.get("lines") and not edited:
                 continue
             lines = [dict(l, tr=tr.get(l.get("text", ""), "")) for l in rec.get("lines", [])]
+            for l in lines:  # a reply saved before Muarrib knew it (the model asking for the image)
+                if l.get("text") and not imagetr.clean_reading(l["text"]):
+                    l["text"], l["tr"], l["use"] = "", "", False
             stage = rec.get("stage")
             if stage is None and lines:
                 stage = "read"  # read before the stages existed: its text waits for approval

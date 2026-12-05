@@ -1342,7 +1342,12 @@ $("#imgReadBtn").onclick = async () => {
     await saveCur("boxes_ok");
     return call("images_read", [imgCur]);
   }
-  call("images_read", null);
+  // the images shown in the list that have boxes (approved, or read before and to read again)
+  const names = shownItems().filter(it => ["boxes_ok", "read"].includes(it.stage)).map(it => it.name);
+  if (!names.length) return toast("لا توجد في القائمة صور أماكنها معتمدة", true);
+  const again = shownItems().filter(it => it.stage === "read").length;
+  if (again && !confirm(`استخراج نص ${names.length} صورة (منها ${again} قُرئت من قبل وستُقرأ ثانية)؟`)) return;
+  call("images_read", names);
 };
 $("#imgApproveText").onclick = async () => {
   if ($("#imgScope").value === "one") { if (await saveCur("text_ok")) { toast("اعتُمد النص: «تطبيق على اللعبة» يرسمها"); loadImages(); } return; }

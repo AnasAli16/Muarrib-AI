@@ -262,9 +262,11 @@ class Reader:
         import requests
         r = requests.post(f"{self.base}/chat/completions", json={
             "model": self.model, "temperature": 0, "max_tokens": max_tokens, "reasoning_effort": "none",
+            # the image first: with the instruction first, Gemma 4 in LM Studio often doesn't see the
+            # image and answers "Please provide the image…" (Forever Time's manga pages)
             "messages": [{"role": "user", "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": _image_url(png)}}]}],
+                {"type": "image_url", "image_url": {"url": _image_url(png)}},
+                {"type": "text", "text": prompt}]}],
         }, timeout=self.timeout)
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"] or ""
@@ -325,13 +327,22 @@ def _overlap(a: Box, b: Box) -> float:
     return ix * iy / small
 
 
+# the model talking about the request instead of reading (no image seen, apologies): never text
+_META_RE = re.compile(r"(provide|upload|share|send|attach)\s+(the|an|your)\s+image|can(no|')?t\s+see|"
+                      r"no\s+image|i('m| am)\s+(sorry|unable)|as an ai|i can(no|')t\s+(read|extract|help)|"
+                      r"الصورة\s+(التي|المرفقة)|يرجى\s+(تقديم|إرفاق)", re.I)
+_CJK = r"[぀-ヿ㐀-鿿＀-￯]"
+
+
 def clean_reading(text: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
     text = text.strip("`").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1]
-    if text.upper().rstrip(".") in ("NONE", "NO TEXT", "") or len(text) > 400:
+    if text.upper().rstrip(".") in ("NONE", "NO TEXT", "") or len(text) > 400 or _META_RE.search(text):
         return ""
+    # vertical Japanese comes back one column per line: joined without spaces
+    text = re.sub(rf"(?<={_CJK})\s+(?={_CJK})", "", text)
     return " ".join(text.split())
 
 

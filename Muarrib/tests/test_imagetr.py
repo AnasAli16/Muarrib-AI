@@ -160,6 +160,32 @@ class Detection(unittest.TestCase):
         self.assertEqual(imagetr.parse_reading('{"text": "", "kind": "speech"}'), ("", "none"))
         self.assertEqual(imagetr.parse_reading("ドン"), ("ドン", "caption"))   # no JSON: whole reply is text
         self.assertEqual(imagetr.parse_reading('{"text": "x", "kind": "weird"}')[1], "caption")
+        # the model asking for the image (it didn't see it) is never taken as the text
+        self.assertEqual(imagetr.parse_reading(
+            "Please provide the image you are referring to so that I can extract the text for you."), ("", "none"))
+        # vertical Japanese, one column per line
+        self.assertEqual(imagetr.parse_reading('{"text": "一体\\nどこから\\n降りれば\\nいいのだ", "kind": "speech"}'),
+                         ("一体どこから降りればいいのだ", "speech"))
+        self.assertEqual(imagetr.clean_reading("「space」 or 「右 クリック」"), "「space」 or 「右クリック」")
+
+    def test_image_goes_before_the_instruction(self):
+        from unittest import mock
+        sent = {}
+
+        class R:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"choices": [{"message": {"content": '{"text": "x", "kind": "ui"}'}}]}
+
+        def post(url, json=None, timeout=None):
+            sent.update(json)
+            return R()
+        with mock.patch("requests.post", post):
+            imagetr.Reader("http://x/v1", "m").read_line(png(Image.new("RGB", (60, 30), "white")))
+        content = sent["messages"][0]["content"]
+        self.assertEqual([c["type"] for c in content], ["image_url", "text"])
 
     def test_fit_inside_a_box_wraps(self):
         data = png(Image.new("RGB", (400, 300), "white"))
