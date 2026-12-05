@@ -119,9 +119,11 @@ def _isolated_to_base() -> dict[int, str]:
     out = {}
     for cp in list(range(0xFB50, 0xFDFF)) + list(range(0xFE70, 0xFEFF)):
         d = unicodedata.decomposition(chr(cp))
-        if d.startswith("<isolated>"):
-            parts = d.split()[1:]
-            out[cp] = "".join(chr(int(p, 16)) for p in parts)
+        parts = d.split()[1:]
+        # one letter only: a ligature (لا لإ ...) split into its letters lands in the wrong order
+        # inside visual-order text, and fonts that lack isolated letters still have the ligatures
+        if d.startswith("<isolated>") and len(parts) == 1:
+            out[cp] = chr(int(parts[0], 16))
     return out
 
 

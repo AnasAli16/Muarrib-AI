@@ -105,6 +105,11 @@ class FullBaseMode(unittest.TestCase):
         self.assertIn("ا", out)
         self.assertIn("ﺑ", out)                           # joined forms stay (initial beh)
         self.assertEqual(out.split()[0], arabic.prepare("خروج", "full_base"))  # visual order kept
+        # lam-alef stays one ligature (split, its letters came out swapped: «بإلطارات»)
+        lam = arabic.prepare("التنبؤ بالإطارات", "full_base")
+        self.assertIn("ﻺ", lam)
+        self.assertNotIn("إل", lam)
+        self.assertNotIn("لإ", lam)
         font = Path("F:/SteamLibrary/steamapps/common/SuperTux/data/fonts/SuperTux-Medium.ttf")
         if font.is_file():
             cm = TTFont(font).getBestCmap()
