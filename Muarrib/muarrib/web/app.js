@@ -1101,7 +1101,9 @@ async function loadImages() {
       + ` · تنتظر اعتماد النص: ${by("read")} · معتمدة: ${by("text_ok")} · أسطر بلا ترجمة: ${missing}`
     : `صور اللعبة: ${r.total}. ابدأ بـ «① تحديد سريع» على كل الصور، ثم «تحديد بالذكاء الاصطناعي» لما بقي (مثل المانغا).`;
   renderImgList();
-  if (imgCur && imgItems.some(it => it.name === imgCur)) openImage(imgCur, true);
+  // reload the open image from what was saved: a job (detect, read) changes its boxes and text
+  // (every button that reloads saves the user's edits first)
+  if (imgCur && imgItems.some(it => it.name === imgCur)) openImage(imgCur);
 }
 
 function shownItems() {
@@ -1311,7 +1313,7 @@ async function saveCur(stage) {
 }
 
 $("#imgFilter").onchange = renderImgList;
-$("#imgAll").onchange = loadImages;
+$("#imgAll").onchange = async () => { await saveCur(); loadImages(); };
 $("#imgPreview").onclick = () => showImage(lineState());
 $("#imgSave").onclick = async () => { if (await saveCur()) { toast("حُفظت"); await loadImages(); } };
 $("#imgDetectFast").onclick = async () => {
