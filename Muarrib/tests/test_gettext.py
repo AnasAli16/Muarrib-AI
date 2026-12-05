@@ -115,9 +115,11 @@ class Engine(unittest.TestCase):
             self.assertNotIn("You found a secret area!", ctx.translator.asked)  # official Arabic kept
             h, e = pofile.parse_po((loc / "ar.po").read_text(encoding="utf-8"))
             got = {x.key: x.msgstr for x in e}
-            self.assertEqual(got[(None, "You found a secret area!")], ["لقد وجدتَ منطقة سرية!"])
-            self.assertEqual(got[("menu", "Quit")], ["خروج"])
-            self.assertEqual(got[(None, "%d level")][1], "%d مستوى")
+            from muarrib.core import arabic  # no bidi library shipped: shaped, visual order (SuperTux)
+            self.assertEqual(G.display_mode(root), "full")
+            self.assertEqual(got[(None, "You found a secret area!")], [arabic.prepare("لقد وجدتَ منطقة سرية!", "full")])
+            self.assertEqual(got[("menu", "Quit")], [arabic.prepare("خروج", "full")])
+            self.assertEqual(got[(None, "%d level")][1], arabic.prepare("%d مستوى", "full"))
             self.assertEqual(len(got[(None, "%d level")]), 6)
             self.assertIn("Plural-Forms: nplurals=6", h)
             # arabizing again starts from the game's own Arabic, not from ours
@@ -134,6 +136,8 @@ class Engine(unittest.TestCase):
                 p.mkdir(parents=True)
                 (p / "game.mo").write_bytes(pofile.write_mo("", [pofile.Entry(k, [v]) for k, v in strs.items()]))
             (root / "game.exe").write_bytes(b"MZ")
+            (root / "libpango-1.0-0.dll").write_bytes(b"MZ")  # Pango lays out Arabic itself (Wesnoth)
+            self.assertEqual(G.display_mode(root), "none")
             self.assertEqual(detector.detect(root).engine, "gettext")
             ctx = self.ctx()
             G.run(root, ctx)

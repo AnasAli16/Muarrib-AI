@@ -153,6 +153,26 @@ def collect(root: Path) -> list[str]:
     return out
 
 
+BIDI_LIBS = ("fribidi", "pango", "raqm", "icuuc", "icuin")
+
+
+def display_mode(root: Path) -> str:
+    """How the game draws text: a game that ships a bidi library (Pango/FriBidi/Raqm/ICU, like
+    Wesnoth) orders Arabic itself, so it gets plain text ("none"); one with only FreeType
+    (SuperTux) draws left to right, so Arabic goes shaped and in visual order ("full")."""
+    root = Path(root)
+    for p in list(root.glob("*.dll")) + list(root.glob("*/*.dll")) + list(root.glob("*.so*")) + \
+            list(root.glob("*/*.so*")):
+        if any(lib in p.name.lower() for lib in BIDI_LIBS):
+            return "none"
+    return "full"
+
+
+def _prepare(forms: list[str], mode: str) -> list[str]:
+    from ..core import arabic
+    return [arabic.prepare(f, mode) if f else f for f in forms]
+
+
 def _forms(e: pofile.Entry, tr: dict) -> list[str] | None:
     sg = tr.get(e.msgid)
     if not sg:
@@ -185,10 +205,15 @@ def run(root: Path, ctx) -> int:
     tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
     added = _added(root)
     written = 0
+    mode = display_mode(root)
+    if mode != "none":
+        ctx.log("اللعبة ترسم النص من اليسار بلا دعم للعربية: تُكتب العربية مشكّلة ومرتبة للعرض (والترجمة الرسمية كذلك)")
     for c, header, oh, entries, have in plan:
         out = []
         for e in entries:
             forms = have.get(e.key) or _forms(e, tr)
+            if forms:
+                forms = _prepare(forms, mode)
             out.append(pofile.Entry(e.msgid, forms or [""] * (6 if e.plural else 1), e.ctx, e.plural,
                                     set(e.flags) - {"fuzzy"}, list(e.comments)))
             written += bool(forms)
