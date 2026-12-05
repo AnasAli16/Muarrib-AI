@@ -27,6 +27,7 @@ _TOKEN_RE = re.compile(
     r"|\\[A-Za-z]+\[[^\]]*\]"      # RPG Maker \C[2] \N[1]
     r"|\\[nrt{}|.!<>^$]"           # \n \r \t and RPG Maker \. \! \|
     r"|\$\{[^}]+\}"                # ${var}
+    r"|\$[A-Za-z_][\w.\[\]]*\|?"   # Wesnoth WML $unit.name| $side_number
     r"|&[a-z]+;)"                  # &amp;
 )
 

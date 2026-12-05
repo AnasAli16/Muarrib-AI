@@ -1,0 +1,151 @@
+"""Gettext catalogs: reading and writing .po/.mo, and the engine on both layouts."""
+import gettext
+import io
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from muarrib.adapters import gettext_po as G  # noqa: E402
+from muarrib.core import detector, pofile  # noqa: E402
+
+POT = '''msgid ""
+msgstr ""
+"Project-Id-Version: Demo\\n"
+"Content-Type: text/plain; charset=UTF-8\\n"
+
+#: src/menu.cpp:10
+msgid "Start Game"
+msgstr ""
+
+#: src/menu.cpp:11
+msgctxt "menu"
+msgid "Quit"
+msgstr ""
+
+#, c-format
+msgid "%d level"
+msgid_plural "%d levels"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "You found a secret area!"
+msgstr ""
+'''
+
+AR_PO = '''msgid ""
+msgstr ""
+"Language: ar\\n"
+
+msgid "You found a secret area!"
+msgstr "لقد وجدتَ منطقة سرية!"
+'''
+
+TABLE = {"Start Game": "ابدأ اللعب", "Quit": "خروج", "%d level": "%d مستوى", "%d levels": "%d مستويات",
+         "You found a secret area!": "وجدت منطقة سرية"}
+
+
+class Tr:
+    def __init__(self):
+        self.asked = []
+
+    def translate_all(self, texts, *a, **k):
+        texts = list(texts)
+        self.asked += texts
+        return {t: TABLE[t] for t in texts if t in TABLE}
+
+
+class PoFile(unittest.TestCase):
+    def test_parse_write_roundtrip(self):
+        h, e = pofile.parse_po(POT)
+        self.assertIn("Project-Id-Version: Demo", h)
+        self.assertEqual([x.msgid for x in e], ["Start Game", "Quit", "%d level", "You found a secret area!"])
+        self.assertEqual(e[1].ctx, "menu")
+        self.assertEqual(e[2].plural, "%d levels")
+        self.assertIn("c-format", e[2].flags)
+        e[0].msgstr = ['قال "مرحباً"\nثم ذهب']
+        h2, e2 = pofile.parse_po(pofile.write_po(h, e))
+        self.assertEqual(e2[0].msgstr, ['قال "مرحباً"\nثم ذهب'])
+        self.assertEqual([x.key for x in e2], [x.key for x in e])
+
+    def test_mo_readable_by_python(self):
+        e = [pofile.Entry("Start Game", ["ابدأ"]), pofile.Entry("Quit", ["خروج"], ctx="menu"),
+             pofile.Entry("%d level", ["0", "1", "2", "3", "4", "5"], plural="%d levels"),
+             pofile.Entry("Untranslated", [""])]
+        mo = pofile.write_mo(pofile.arabic_header(""), e)
+        cat = gettext.GNUTranslations(io.BytesIO(mo))
+        self.assertEqual(cat.gettext("Start Game"), "ابدأ")
+        self.assertEqual(cat.pgettext("menu", "Quit"), "خروج")
+        self.assertEqual(cat.ngettext("%d level", "%d levels", 2), "2")   # Arabic plural rule: two
+        self.assertEqual(cat.ngettext("%d level", "%d levels", 11), "4")
+        h, back = pofile.read_mo(mo)
+        self.assertEqual(len(back), 3)
+        self.assertIn("nplurals=6", h)
+
+
+class WmlVariables(unittest.TestCase):
+    def test_protected(self):
+        from muarrib.core import translator as T
+        text, toks = T.protect("$player_$side_number|.name| has $gold gold, costs $5")
+        self.assertEqual("".join(toks[:2]), "$player_$side_number|")  # nested names: kept whole either way
+        self.assertEqual(toks[2:], ["$gold"])
+        self.assertEqual(T.restore(text, toks), "$player_$side_number|.name| has $gold gold, costs $5")
+        self.assertIn("$5", text)  # money, not a variable
+
+
+class Engine(unittest.TestCase):
+    def ctx(self):
+        return types.SimpleNamespace(translator=Tr(), mode="none", log=lambda m: None, progress=None,
+                                     should_stop=None, cache_only=False)
+
+    def test_flat_layout_like_supertux(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Game"
+            loc = root / "data" / "locale"
+            loc.mkdir(parents=True)
+            (loc / "messages.pot").write_text(POT, encoding="utf-8")
+            (loc / "ar.po").write_text(AR_PO, encoding="utf-8")
+            (loc / "de.po").write_text(AR_PO.replace("ar", "de"), encoding="utf-8")
+            self.assertEqual(detector.detect(root).engine, "gettext")
+            ctx = self.ctx()
+            G.run(root, ctx)
+            self.assertNotIn("You found a secret area!", ctx.translator.asked)  # official Arabic kept
+            h, e = pofile.parse_po((loc / "ar.po").read_text(encoding="utf-8"))
+            got = {x.key: x.msgstr for x in e}
+            self.assertEqual(got[(None, "You found a secret area!")], ["لقد وجدتَ منطقة سرية!"])
+            self.assertEqual(got[("menu", "Quit")], ["خروج"])
+            self.assertEqual(got[(None, "%d level")][1], "%d مستوى")
+            self.assertEqual(len(got[(None, "%d level")]), 6)
+            self.assertIn("Plural-Forms: nplurals=6", h)
+            # arabizing again starts from the game's own Arabic, not from ours
+            G.run(root, self.ctx())
+            G.remove(root, lambda m: None)
+            self.assertEqual((loc / "ar.po").read_text(encoding="utf-8"), AR_PO)
+
+    def test_lc_layout_like_wesnoth(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "Game"
+            for lang, strs in (("de", {"Start Game": "Spiel starten", "Quit": "Beenden"}),
+                               ("fr", {"Start Game": "Jouer", "Options": "Options"})):
+                p = root / "translations" / lang / "LC_MESSAGES"
+                p.mkdir(parents=True)
+                (p / "game.mo").write_bytes(pofile.write_mo("", [pofile.Entry(k, [v]) for k, v in strs.items()]))
+            (root / "game.exe").write_bytes(b"MZ")
+            self.assertEqual(detector.detect(root).engine, "gettext")
+            ctx = self.ctx()
+            G.run(root, ctx)
+            target = root / "translations" / "ar" / "LC_MESSAGES" / "game.mo"
+            cat = gettext.GNUTranslations(io.BytesIO(target.read_bytes()))
+            self.assertEqual(cat.gettext("Start Game"), "ابدأ اللعب")
+            self.assertEqual(sorted(set(ctx.translator.asked)), ["Options", "Quit", "Start Game"])
+            self.assertIn(target, G.added_paths(root))
+            G.remove(root, lambda m: None)
+            self.assertFalse(target.exists())
+            self.assertFalse((root / G.ADDED).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

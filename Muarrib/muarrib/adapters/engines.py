@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import tyrano
+from . import gettext_po, tyrano
 
-ALL = [tyrano]
+ALL = [tyrano, gettext_po]
 
 
 def by_key(key: str):

@@ -63,6 +63,7 @@
 | Ren'Py 8 | `renpy.py`, `renpy_files.py` | `none` | لغة `muarrib` في `game/tl/muarrib/*.rpy` تحل محل لغة المصدر (english) عند التشغيل + `game/muarrib_arabic.rpy` (`config.rtl`، `font_replacement_map` ← Changa). لا يُعدَّل أي ملف أصلي |
 
 | TyranoBuilder / TyranoScript | `tyrano.py`, `asar.py` | `shape` | ترجمة `data/scenario/*.ks` (أسطر النص، `#المتكلم`، `[glink text]`، `[chara_new jname]`…) و`tyrano/lang.js` داخل اللعبة نفسها، أينما كانت: مجلد، `resources/app.asar` (Electron)، zip ملحق بالـ exe أو `package.nw` (NW.js). `data/others/muarrib/muarrib.css` (مربوط من `index.html`) يجعل نافذة الرسائل من اليمين لليسار، ويعطي أسماء خطوط اللعبة حروف خطنا العربية فقط (`unicode-range`). النسخ الأصلية `.muarrib.bak`، والأرشيف يُعاد بناؤه من نسخته الأصلية. **لم يُجرَّب على لعبة حقيقية بعد** |
+| Gettext (`.po`/`.mo`) | `gettext_po.py`, `core/pofile.py` | `none` | كتالوج عربي بجانب لغات اللعبة: `ar.po` بجانب القالب `messages.pot` (تخطيط flat، SuperTux) أو `<base>/ar/LC_MESSAGES/<domain>.mo` (Wesnoth). المصدر msgids القالب، أو اتحاد msgids كل اللغات بلا قالب. العربية الرسمية الموجودة تُستعمل كما هي ولا يُترجم إلا الناقص؛ الجمع العربي 6 صيغ. اللاعب يختار العربية من قائمة اللعبة. المضاف في `muarrib_gettext.json`، والمستبدل `.muarrib.bak` |
 
 **المحركات الجديدة** تُكتب كوحدة واحدة بواجهة موحّدة (`KEY, NAME, METHOD, MODE, FONT, detect, collect, run, remove, added_paths`) وتُسجَّل في `adapters/engines.py` (`ALL`)؛ الكاشف والخدمة والمُثبّت يقرؤونها من هناك. المحركات القديمة ما زالت موصولة يدوياً في `service.py`.
 
@@ -135,6 +136,8 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
 | Cuphead (Unity) | قيد العمل، انظر الأسفل |
 | Scarlet Hollow (Ren'Py 8.0.3، إنجليزية الأصل بلا tl) | قراءة مدعومة: 45171 سطراً فريداً (712 ألف كلمة) + 10256 نصاً للواجهة. المقدمة مترجمة (~2880 نصاً)، والحروف والاتجاه والمحاذاة معتمدة من المستخدم. الباقي لم يُترجم |
 | Forever Time (TyranoBuilder، Electron بمجلد مفتوح، يابانية الأصل) | القراءة مجرّبة: 685 نصاً (582 سطر حوار، أسماء المتكلمين، الخيارات، رسائل lang.js). اللعبة داخل `Forever_Time-win32-x64` تحت مجلد Steam. لم تُجرَّب داخل اللعبة بعد |
+| SuperTux (Gettext flat) | القراءة مجرّبة: 8 كتالوجات، 1542 نصاً، العربية الرسمية 938 والناقص 604. لم تُجرَّب داخل اللعبة بعد |
+| Battle for Wesnoth (Gettext lc) | العربية الرسمية كاملة تقريباً (21303 نصاً، لا شيء ناقص) |
 | Neva (Unity 2022.3 Mono، TMP 3، I2 Localization) | معتمدة من المستخدم: 197 نصاً في جدول I2 داخل `resources.assets`، الحروف والاتجاه صحيحة (بعد دعم TMP 3 في MuarribTMP) |
 | Tiny Bunny (Ren'Py 8.4، أصلها روسي) | قيد التجربة: مُطبّقة من الذاكرة (4844 سطراً عربياً من 15032)، العربية تظهر باختيار English. ترجمة عربية رسمية ناقصة (1156 سطراً صالحاً) |
 
