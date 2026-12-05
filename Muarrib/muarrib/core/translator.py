@@ -41,6 +41,17 @@ def protect(text: str) -> tuple[str, list[str]]:
     return _TOKEN_RE.sub(repl, text), tokens
 
 
+NO_MARKERS_HINT = ("this line has no ⟦n⟧ markers: do not add any; translate every word, "
+                   "including words inside 「」 or quotes")
+MARKERS_ONLY_HINT = "keep only the ⟦n⟧ markers the line has, each once; do not add new ones"
+
+
+def invented_markers(src: str, ans: str) -> bool:
+    """The answer has a ⟦n⟧ marker the source line doesn't."""
+    have = set(re.findall(r"⟦(\d+)⟧", src))
+    return any(m not in have for m in re.findall(r"⟦\s*(\d+)\s*⟧", ans or ""))
+
+
 def restore(text: str, tokens: list[str]) -> str | None:
     """Put the original tokens back. Returns None if any token went missing."""
     for i, tok in enumerate(tokens):
@@ -362,9 +373,13 @@ class LocalLLMProvider(Provider):
                 ans = self._clean(t, self._parse(self._chat(system, msg)).get("0"))
             except Exception:
                 ans = None
-            # Retry if any protected code went missing (rich-text tags, placeholders)
-            if ans is not None and all(mk in ans for mk in markers):
+            # Retry if any protected code went missing (rich-text tags, placeholders), or the
+            # model made one up (it takes words in 「」 or quotes for code: Forever Time's controls)
+            if ans is not None and all(mk in ans for mk in markers) and not invented_markers(t, ans):
                 return ans
+            if ans is not None and invented_markers(t, ans):
+                hint = NO_MARKERS_HINT if not markers else MARKERS_ONLY_HINT
+                msg = user_message({"0": t}, before, {0: f"{note}; {hint}" if note else hint})
         return None
 
     def translate_batch(self, texts, ctx, before=None, notes=None):
@@ -378,9 +393,13 @@ class LocalLLMProvider(Provider):
         # Retry anything the batch missed, or that lost a code, one line at a time,
         # with the lines before it in the batch as context
         for i, t in enumerate(texts):
-            if out[i] is None or not all(mk in out[i] for mk in re.findall(r"⟦\d+⟧", t)):
+            if out[i] is None or not all(mk in out[i] for mk in re.findall(r"⟦\d+⟧", t)) \
+                    or invented_markers(t, out[i]):
                 ctx_lines = ((before or []) + list(texts[:i]))[-CONTEXT_LINES:]
                 note = (notes or {}).get(i)
+                if out[i] is not None and invented_markers(t, out[i]):  # warn from the first retry on
+                    hint = MARKERS_ONLY_HINT if re.search(r"⟦\d+⟧", t) else NO_MARKERS_HINT
+                    note = f"{note}; {hint}" if note else hint
                 out[i] = self._one(system, t, before=ctx_lines, note=note)
         return out
 
