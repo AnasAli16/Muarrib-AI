@@ -118,6 +118,37 @@ class FullBaseMode(unittest.TestCase):
             self.assertEqual(G.display_mode(root), "full_base")
 
 
+SUPERTUX_FONT = Path("F:/SteamLibrary/steamapps/common/SuperTux/data/fonts/SuperTux-Medium.ttf")
+
+
+class GameFont(unittest.TestCase):
+    @unittest.skipUnless(SUPERTUX_FONT.is_file(), "SuperTux is not installed")
+    def test_arabic_letters_replaced_by_chosen_font(self):
+        import shutil
+        from fontTools.ttLib import TTFont
+        from muarrib.core import arabic
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            fonts = root / "data" / "fonts"
+            fonts.mkdir(parents=True)
+            f = fonts / "SuperTux-Medium.ttf"
+            shutil.copy2(SUPERTUX_FONT, f)
+            (fonts / "Latin.ttf").write_bytes(b"not a font")  # skipped, not fatal
+            before = TTFont(f)
+            glyph_a = before["glyf"][before.getBestCmap()[0x0627]].coordinates if hasattr(
+                before["glyf"][before.getBestCmap()[0x0627]], "coordinates") else None
+            self.assertEqual(G.merge_fonts(root, None, 1.0, lambda m: None), 1)
+            after = TTFont(f)
+            cm = after.getBestCmap()
+            self.assertEqual(cm[0x41], before.getBestCmap()[0x41])          # Latin letters untouched
+            new_a = after["glyf"][cm[0x0627]]
+            self.assertNotEqual(getattr(new_a, "coordinates", None), glyph_a)  # Arabic now Changa's
+            s = arabic.prepare("ابدأ اللعبة خيارات", "full_base")
+            self.assertEqual([c for c in s if c != " " and ord(c) not in cm], [])
+            self.assertEqual(G.restore_fonts(root), 1)
+            self.assertEqual(f.read_bytes(), SUPERTUX_FONT.read_bytes())
+
+
 class Engine(unittest.TestCase):
     def ctx(self):
         return types.SimpleNamespace(translator=Tr(), mode="none", log=lambda m: None, progress=None,

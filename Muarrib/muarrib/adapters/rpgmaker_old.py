@@ -22,6 +22,7 @@ NAME = "RPG Maker XP / VX / VX Ace"
 METHOD = "ترجمة نصوص قاعدة البيانات والأحداث داخل Data (في الأرشيف المشفّر)، ودمج الحروف العربية في خطوط اللعبة"
 MODE = "full"
 FONT = True
+SIZE = True  # the per-game Arabic text size scales the merged letters
 
 BAK = integrity.BAK
 ARCHIVES = ("Game.rgss3a", "Game.rgss2a", "Game.rgssad")

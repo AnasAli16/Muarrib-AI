@@ -104,14 +104,27 @@ def _cff_to_glyf(font: TTFont) -> None:
     font.__init__(buf)
 
 
-def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15) -> None:
+def _drop_arabic_cmap(font: TTFont) -> None:
+    """Unmap the font's own Arabic letters, so merged ones take their place (glyphs stay, unused)."""
+    for table in font["cmap"].tables:
+        if not hasattr(table, "cmap"):
+            continue
+        for cp in [c for c in table.cmap if any(a <= c <= b for a, b in ARABIC_RANGES)]:
+            del table.cmap[cp]
+
+
+def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15,
+                 replace: bool = False) -> None:
     """Write base font + Arabic glyphs to out_path, the Arabic glyphs `scale` times their own size
-    against the base font's em (1.2: 20% bigger, 0.85: 15% smaller).
+    against the base font's em (1.2: 20% bigger, 0.85: 15% smaller). replace: the base font has
+    Arabic letters of its own (SuperTux-Medium), which give way to these.
     (Before 2026-12-04 this divided by scale, so 0.85 drew them bigger; games tuned then were
     re-tuned with the text size setting.)"""
     base = TTFont(base_path, fontNumber=0)
     if "CFF " in base:
         _cff_to_glyf(base)
+    if replace:
+        _drop_arabic_cmap(base)
     arab = TTFont(arabic_path, fontNumber=0)
     keep_metrics = {
         "hhea": (base["hhea"].ascent, base["hhea"].descent, base["hhea"].lineGap),

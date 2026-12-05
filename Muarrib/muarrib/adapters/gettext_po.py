@@ -26,7 +26,8 @@ KEY = "gettext"
 NAME = "Gettext (.po / .mo)"
 METHOD = "كتالوج عربي (ar.po أو ar/LC_MESSAGES/*.mo) بجانب لغات اللعبة، يُختار من قائمة اللغات في اللعبة"
 MODE = "none"
-FONT = False
+FONT = True  # games that draw Arabic with their own font file (SuperTux) get the chosen font
+SIZE = True  # the per-game Arabic text size scales the merged letters
 
 AR = "ar"
 BAK = integrity.BAK
@@ -176,6 +177,55 @@ def display_mode(root: Path) -> str:
     return "full"
 
 
+FONT_EXTS = (".ttf", ".otf")
+
+
+def _game_fonts(root: Path) -> list[Path]:
+    """The game's own font files that draw Arabic (their original, before Muarrib changed them)."""
+    from ..core import fontmerge
+    out = []
+    for p in Path(root).rglob("*"):
+        if p.suffix.lower() in FONT_EXTS and p.is_file() and len(p.relative_to(root).parts) <= 5:
+            try:
+                if fontmerge.has_arabic(_orig(p)):
+                    out.append(p)
+            except Exception:  # noqa: BLE001 - not a font fontTools can read
+                continue
+    return out
+
+
+def merge_fonts(root: Path, font_file: Path | None, size: float, log) -> int:
+    """The Arabic letters of the game's own Arabic fonts replaced by the chosen font's (Changa Bold
+    unless another was picked for this game), each merged from its untouched original."""
+    from ..core import fontmerge
+    from . import unity_fonts
+    arabic_ttf = unity_fonts.arabic_ttf(font_file)
+    n = 0
+    for f in _game_fonts(root):
+        integrity.refresh_backup(f)
+        try:
+            fontmerge.merge_arabic(f.with_name(f.name + BAK), arabic_ttf, f, scale=size, replace=True)
+            integrity.record(f)
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            log(f"تعذّر وضع الخط العربي في {f.name}: {e}")
+    if n:
+        log(f"حروف اللعبة العربية صارت من خطك ({arabic_ttf.stem}) في {n} خط")
+    return n
+
+
+def restore_fonts(root: Path) -> int:
+    n = 0
+    for bak in Path(root).rglob("*" + BAK):
+        f = bak.with_name(bak.name[:-len(BAK)])
+        if f.suffix.lower() in FONT_EXTS:
+            shutil.copy2(bak, f)
+            bak.unlink()
+            integrity.forget(f)
+            n += 1
+    return n
+
+
 def _prepare(forms: list[str], mode: str) -> list[str]:
     from ..core import arabic
     return [arabic.prepare(f, mode) if f else f for f in forms]
@@ -238,6 +288,8 @@ def run(root: Path, ctx) -> int:
         if t.with_name(t.name + BAK).is_file():
             integrity.record(t)
     _save_added(root, added)
+    if mode != "none":  # the game draws Arabic with its own font file: the user's font goes in it
+        merge_fonts(root, getattr(ctx, "font_file", None), getattr(ctx, "size", 1.0) or 1.0, ctx.log)
     ctx.log(f"كُتب الكتالوج العربي: {written} نصاً بالعربية. اختر العربية من قائمة اللغات في اللعبة.")
     return written
 
@@ -257,7 +309,7 @@ def _save_added(root: Path, added: set[str]) -> None:
 
 
 def remove(root: Path, log=print) -> bool:
-    n = 0
+    n = restore_fonts(root)
     for c in catalogs(root):
         bak = c.target.with_name(c.target.name + BAK)
         if bak.is_file():

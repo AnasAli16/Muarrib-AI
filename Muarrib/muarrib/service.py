@@ -60,6 +60,8 @@ for _m in engines.ALL:
     ENGINE_MODE[_m.KEY] = _m.MODE
     if _m.FONT:
         FONT_ENGINES.add(_m.KEY)
+    if getattr(_m, "SIZE", False):
+        FONT_SIZE_ENGINES.add(_m.KEY)
 # Lines the user chose to keep in the game's own language (reviewer's "back to the original")
 KEPT_FILE = "kept_original.json"
 # Markup the reviewer uses to resize part of one line: TMP/UI.Text (MuarribTMP converts % to px
