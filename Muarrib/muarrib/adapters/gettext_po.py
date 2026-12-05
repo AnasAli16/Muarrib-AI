@@ -165,6 +165,14 @@ def display_mode(root: Path) -> str:
             list(root.glob("*/*.so*")):
         if any(lib in p.name.lower() for lib in BIDI_LIBS):
             return "none"
+    # SuperTux: fonts marked "(rtl #t)"; it joins Arabic letters and flips each word by itself,
+    # but lays the words out from the left, so only the order of the words is reversed for it
+    for stf in list(root.glob("data/fonts/*.stf"))[:40]:
+        try:
+            if "(rtl #t)" in stf.read_text(encoding="utf-8", errors="ignore"):
+                return "words"
+        except OSError:
+            continue
     return "full"
 
 

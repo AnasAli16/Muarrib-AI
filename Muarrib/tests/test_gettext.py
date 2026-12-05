@@ -96,6 +96,23 @@ class WmlVariables(unittest.TestCase):
         self.assertIn("$5", text)  # money, not a variable
 
 
+class WordsMode(unittest.TestCase):
+    def test_only_word_order_reversed(self):
+        from muarrib.core import arabic
+        out = arabic.prepare("إعادة بدء المستوى", "words")
+        self.assertEqual(out, "المستوى بدء إعادة")        # letters as they were: the game joins them
+        self.assertNotRegex(out, "[ﭐ-﻿]")            # no presentation forms (SuperTux's font lacks some)
+        self.assertEqual(arabic.prepare("اضغط على مفتاح Escape للتخطي", "words"),
+                         "للتخطي Escape مفتاح على اضغط")
+
+    def test_supertux_fonts_pick_words(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "data" / "fonts").mkdir(parents=True)
+            (root / "data" / "fonts" / "ara-white.stf").write_text("(supertux-font\n  (rtl #t)\n)", encoding="utf-8")
+            self.assertEqual(G.display_mode(root), "words")
+
+
 class Engine(unittest.TestCase):
     def ctx(self):
         return types.SimpleNamespace(translator=Tr(), mode="none", log=lambda m: None, progress=None,
