@@ -96,21 +96,26 @@ class WmlVariables(unittest.TestCase):
         self.assertIn("$5", text)  # money, not a variable
 
 
-class WordsMode(unittest.TestCase):
-    def test_only_word_order_reversed(self):
+class FullBaseMode(unittest.TestCase):
+    def test_isolated_forms_become_base_letters(self):
+        from fontTools.ttLib import TTFont
         from muarrib.core import arabic
-        out = arabic.prepare("إعادة بدء المستوى", "words")
-        self.assertEqual(out, "المستوى بدء إعادة")        # letters as they were: the game joins them
-        self.assertNotRegex(out, "[ﭐ-﻿]")            # no presentation forms (SuperTux's font lacks some)
-        self.assertEqual(arabic.prepare("اضغط على مفتاح Escape للتخطي", "words"),
-                         "للتخطي Escape مفتاح على اضغط")
+        out = arabic.prepare("ابدأ اللعبة خيارات خروج", "full_base")
+        self.assertNotIn("ﺍ", out)                       # isolated alef: written as U+0627
+        self.assertIn("ا", out)
+        self.assertIn("ﺑ", out)                           # joined forms stay (initial beh)
+        self.assertEqual(out.split()[0], arabic.prepare("خروج", "full_base"))  # visual order kept
+        font = Path("F:/SteamLibrary/steamapps/common/SuperTux/data/fonts/SuperTux-Medium.ttf")
+        if font.is_file():
+            cm = TTFont(font).getBestCmap()
+            self.assertEqual([c for c in out if c != " " and ord(c) not in cm], [])
 
-    def test_supertux_fonts_pick_words(self):
+    def test_supertux_fonts_pick_it(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "data" / "fonts").mkdir(parents=True)
-            (root / "data" / "fonts" / "ara-white.stf").write_text("(supertux-font\n  (rtl #t)\n)", encoding="utf-8")
-            self.assertEqual(G.display_mode(root), "words")
+            (root / "data" / "fonts" / "ara-white.stf").write_text('(supertux-font\n  (rtl #t)\n)', encoding="utf-8")
+            self.assertEqual(G.display_mode(root), "full_base")
 
 
 class Engine(unittest.TestCase):

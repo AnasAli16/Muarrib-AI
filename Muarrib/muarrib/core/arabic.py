@@ -15,7 +15,7 @@ MODES = {
     "none": "بدون معالجة (المحرك يدعم العربية)",
     "reshape": "ربط الحروف فقط",
     "full": "ربط الحروف + قلب الاتجاه (للمحركات التي لا تدعم العربية)",
-    "words": "قلب ترتيب الكلمات فقط (محرك يربط الحروف ويقلب كل كلمة وحدها، مثل SuperTux)",
+    "full_base": "ربط الحروف + قلب الاتجاه، والحرف المنفصل بشكله الأساسي (خطوط بلا الأشكال المنفصلة، مثل SuperTux)",
     # For TextMeshPro with isRightToLeftText on (set by our font mod): TMP lays characters out
     # right-to-left itself and wraps lines in the right order, so Arabic stays in logical order
     # and only left-to-right runs (English, numbers) and brackets are pre-reversed.
@@ -93,14 +93,6 @@ def _process_line(line: str, mode: str, force: bool = False) -> str:
         return chr(_MARK_BASE + len(tokens) - 1)
 
     shielded = _PROTECT_RE.sub(shield, line)
-    if mode == "words":
-        # The game joins the letters and flips each Arabic word by itself, but lays the words out
-        # from the left (SuperTux): words go in visual order, each Arabic word's letters in reading order
-        vis = get_display(shielded, base_dir="R")
-        out = "".join(t[::-1] if ARABIC_RE.search(t) else t for t in re.split(r"(\s+)", vis))
-        for i, tok in enumerate(tokens):
-            out = out.replace(chr(_MARK_BASE + i), tok)
-        return out
     out = _reshaper.reshape(shielded)
     if mode in ("full", "rtl", "full_rtl"):
         if mode == "rtl":
@@ -121,10 +113,29 @@ def _process_line(line: str, mode: str, force: bool = False) -> str:
     return out
 
 
+def _isolated_to_base() -> dict[int, str]:
+    """Isolated presentation forms (U+FE8D ا ...) -> their base letters (look the same)."""
+    import unicodedata
+    out = {}
+    for cp in list(range(0xFB50, 0xFDFF)) + list(range(0xFE70, 0xFEFF)):
+        d = unicodedata.decomposition(chr(cp))
+        if d.startswith("<isolated>"):
+            parts = d.split()[1:]
+            out[cp] = "".join(chr(int(p, 16)) for p in parts)
+    return out
+
+
+_ISOLATED = _isolated_to_base()
+
+
 def prepare(text: str, mode: str = "none") -> str:
     """Prepare translated Arabic text for display in an engine, per mode."""
     if mode == "none" or not text:
         return text
+    if mode == "full_base":
+        # joined and in visual order, but a letter standing alone is written as its base letter:
+        # some game fonts (SuperTux) have every joined form except the isolated ones
+        return prepare(text, "full").translate(_ISOLATED)
     # Process each line on its own so line order stays top-to-bottom
     parts = re.split(r"(\r\n|\n|\\n)", text)
     # In rtl mode the game flips the whole text once any of it is Arabic, so English-only
