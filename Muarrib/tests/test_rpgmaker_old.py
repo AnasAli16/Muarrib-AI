@@ -173,7 +173,10 @@ class Engine(unittest.TestCase):
             src = CHARLOTTE / "Game.rgss3a"
             shutil.copy2(src.with_name(src.name + ".muarrib.bak") if src.with_name(src.name + ".muarrib.bak").is_file()
                          else src, root / "Game.rgss3a")
-            shutil.copy2(CHARLOTTE / "Fonts" / "VL-Gothic-Regular.ttf", root / "Fonts" / "VL-Gothic-Regular.ttf")
+            for name in ("VL-Gothic-Regular.ttf", "coders_crux.ttf"):  # the originals (the game may be arabized)
+                font = CHARLOTTE / "Fonts" / name
+                bak = font.with_name(font.name + ".muarrib.bak")
+                shutil.copy2(bak if bak.is_file() else font, root / "Fonts" / name)
             texts = R.collect(root)
             self.assertGreater(len(texts), 4000)
 
@@ -191,6 +194,15 @@ class Engine(unittest.TestCase):
                     loader.load()                            # every file still reads to its end
             from muarrib.core import fontmerge
             self.assertTrue(fontmerge.has_arabic(root / "Fonts" / "VL-Gothic-Regular.ttf"))
+            from fontTools.ttLib import TTFont
+            cc = TTFont(root / "Fonts" / "coders_crux.ttf")
+            from fontTools.pens.boundsPen import BoundsPen
+            gs, cm = cc.getGlyphSet(), cc.getBestCmap()
+            for cp in (0x0627, 0xFEF2, 0xFEDF):          # alef, final yeh, initial lam: inside the declared height
+                pen = BoundsPen(gs)
+                gs[cm[cp]].draw(pen)
+                self.assertLessEqual(pen.bounds[3], cc["hhea"].ascent)
+                self.assertGreaterEqual(pen.bounds[1], cc["hhea"].descent)
             R.remove(root, lambda m: None)
             self.assertFalse(fontmerge.has_arabic(root / "Fonts" / "VL-Gothic-Regular.ttf"))
 

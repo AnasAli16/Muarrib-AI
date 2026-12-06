@@ -114,7 +114,7 @@ def _drop_arabic_cmap(font: TTFont) -> None:
 
 
 def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15,
-                 replace: bool = False) -> None:
+                 replace: bool = False, grow: bool = False) -> None:
     """Write base font + Arabic glyphs to out_path, the Arabic glyphs `scale` times their own size
     against the base font's em (1.2: 20% bigger, 0.85: 15% smaller). replace: the base font has
     Arabic letters of its own (SuperTux-Medium), which give way to these.
@@ -155,6 +155,15 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
      os2.usWinAscent, os2.usWinDescent) = keep_metrics["os2"]
     # Let Arabic draw below the Latin descender without being clipped on Windows renderers
     os2.usWinDescent = max(os2.usWinDescent, int(abs(arab["hhea"].descent) * 1.0))
+    if grow:
+        # Engines that draw each line only inside the height the font declares (RPG Maker's RGSS):
+        # a pixel font like Coder's Crux declares 448/-128 while Arabic reaches 742/-572, so the
+        # declared height grows to hold the Arabic letters (Latin letters are unchanged)
+        top = max(hh.ascent, arab["head"].yMax)
+        bottom = min(hh.descent, arab["head"].yMin)
+        hh.ascent, hh.descent = top, bottom
+        os2.sTypoAscender, os2.sTypoDescender = top, bottom
+        os2.usWinAscent, os2.usWinDescent = max(os2.usWinAscent, top), max(os2.usWinDescent, -bottom)
     merged.save(out_path)
 
 

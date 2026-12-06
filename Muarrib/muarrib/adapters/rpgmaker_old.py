@@ -277,7 +277,8 @@ def merge_fonts(root: Path, font_file: Path | None, size: float, log) -> int:
         if fontmerge.has_arabic(src):
             continue
         try:
-            fontmerge.merge_arabic(src, arabic_ttf, f, scale=1.15 * size)  # merge's default, times the user's size
+            # merge's default size times the user's; grow: RGSS clips glyphs to the font's declared height
+            fontmerge.merge_arabic(src, arabic_ttf, f, scale=1.15 * size, grow=True)
             integrity.record(f)
             n += 1
         except Exception as e:  # noqa: BLE001
