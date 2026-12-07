@@ -143,6 +143,34 @@ class Marshal(unittest.TestCase):
         self.assertEqual(R.split_lines("واحد", 2), ["واحد", ""])
 
 
+def scripts(*titles):
+    """A Scripts.rvdata2 array of [id, title, zlib(code)] (titles and code as plain strings)."""
+    import zlib
+    out = bytearray(b"\x04\x08[" + M._long(len(titles)))
+    for i, t in enumerate(titles):
+        out += M.script_entry(i + 1, t, f"# {t}\n")
+    return bytes(out)
+
+
+class RtlScript(unittest.TestCase):
+    def test_inserted_before_main(self):
+        import zlib
+        data = scripts("Vocab", "Scene_Title", "Main", "")      # an empty script after Main, like Hello Charlotte
+        new = R.add_rtl_script(data)
+        items = M.load(new)
+        self.assertEqual([it[1].text for it in items], ["Vocab", "Scene_Title", R.RTL_TITLE, "Main", ""])
+        code = zlib.decompress(items[2][2].raw).decode()
+        self.assertIn("def process_character", code)
+        self.assertEqual(R.add_rtl_script(new), new)            # never twice
+        loader = M.Loader(new)
+        loader.load()
+        self.assertEqual(loader.p, len(new))
+
+    def test_no_main_goes_last(self):
+        new = R.add_rtl_script(scripts("A", "B"))
+        self.assertEqual([it[1].text for it in M.load(new)], ["A", "B", R.RTL_TITLE])
+
+
 class Engine(unittest.TestCase):
     def test_archive_game(self):
         with tempfile.TemporaryDirectory() as d:
@@ -188,6 +216,8 @@ class Engine(unittest.TestCase):
             R.run(root, ctx)
             a = rgss.Archive(root / "Game.rgss3a")
             self.assertEqual(len(a.names()), len(rgss.Archive(root / "Game.rgss3a.muarrib.bak").names()))
+            titles = [it[1].text for it in M.load(a.read("Data/Scripts.rvdata2"))]
+            self.assertEqual(titles[titles.index(R.RTL_TITLE) + 1], "Main")  # runs before the game starts
             for n in a.names():
                 if n.startswith("Data/") and n.endswith(".rvdata2"):
                     loader = M.Loader(a.read(n))

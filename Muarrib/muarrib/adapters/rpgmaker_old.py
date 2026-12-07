@@ -233,6 +233,25 @@ def slots(name: str, obj) -> list[M.RStr]:
     return [s for s in out if s.text.strip()]
 
 
+RTL_SCRIPT = Path(__file__).with_name("rgss_rtl.rb")
+RTL_TITLE = "Muarrib RTL"
+RTL_ID = 77002201
+
+
+def add_rtl_script(scripts: bytes) -> bytes:
+    """VX Ace's Scripts.rvdata2 with Muarrib's right-to-left script inserted before Main
+    (which starts the game and must stay last). Only RGSS3 (Ruby 1.9: \\u in regular expressions)."""
+    items = M.load(scripts)
+    titles = [it[1].text if isinstance(it, list) and len(it) > 1 and isinstance(it[1], M.RStr) else ""
+              for it in items]
+    if RTL_TITLE in titles:
+        return scripts
+    # before Main wherever it is (games keep empty scripts after it): scripts after Main never run
+    at = len(titles) - 1 - titles[::-1].index("Main") if "Main" in titles else len(items)
+    entry = M.script_entry(RTL_ID, RTL_TITLE, RTL_SCRIPT.read_text(encoding="utf-8"))
+    return M.insert_item(scripts, at, entry)
+
+
 def _order(names: list[str]) -> list[str]:
     """System and the database first, then common events, troops and the maps in number order."""
     def key(n):
@@ -340,6 +359,13 @@ def run(root: Path, ctx) -> int:
             total += 1
         if edits:
             changes[n] = M.replace(data[n], edits)
+    # RGSS3 draws from the left: a small script puts Arabic lines at the right edge
+    if total and "Data/Scripts.rvdata2" in data and ctx.mode in ("full", "full_base"):
+        try:
+            changes["Data/Scripts.rvdata2"] = add_rtl_script(data["Data/Scripts.rvdata2"])
+            ctx.log("أُضيف سكربت المحاذاة من اليمين (Muarrib RTL)")
+        except Exception as e:  # noqa: BLE001 - the text is still written without it
+            ctx.log(f"تعذّر إضافة سكربت المحاذاة من اليمين: {e}")
     box.write(changes)
     ctx.log(f"كُتبت {total} ترجمة داخل بيانات اللعبة ({box.kind})")
     merge_fonts(root, ctx.font_file, getattr(ctx, "size", 1.0) or 1.0, ctx.log)

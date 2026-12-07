@@ -201,6 +201,41 @@ def _long(n: int) -> bytes:
     return bytes([len(out)]) + out
 
 
+def array_items(data: bytes) -> tuple[int, list[int], int]:
+    """For a file holding one top-level Array: (byte offset of its length field, start offset of
+    each item, end of the data)."""
+    loader = Loader(data)
+    if data[2:3] != b"[":
+        raise ValueError("الملف ليس مصفوفة Marshal")
+    loader.p = 3
+    count_at = loader.p
+    n = loader.long()
+    starts = []
+    for _ in range(n):
+        starts.append(loader.p)
+        loader.load()
+    return count_at, starts, loader.p
+
+
+def script_entry(script_id: int, title: str, code: str) -> bytes:
+    """One RPG Maker script entry [id, title, zlib(code)] as Marshal bytes. Plain Strings, no
+    symbols: a new symbol here would shift the numbers of the symbols defined after it."""
+    import zlib
+    t = title.encode("utf-8")
+    z = zlib.compress(code.encode("utf-8"))
+    return (b"[" + _long(3) + b"i" + _long(script_id) + b'"' + _long(len(t)) + t
+            + b'"' + _long(len(z)) + z)
+
+
+def insert_item(data: bytes, index: int, item: bytes) -> bytes:
+    """data (one top-level Array) with item inserted before item number index."""
+    count_at, starts, end = array_items(data)
+    at = starts[index] if index < len(starts) else end
+    head = data[:3] + _long(len(starts) + 1)
+    old_count_end = starts[0] if starts else end
+    return head + data[old_count_end:at] + item + data[at:]
+
+
 def replace(data: bytes, changes: list[tuple[RStr, str]]) -> bytes:
     """data with each string's text replaced (its length field rewritten)."""
     out, pos = bytearray(), 0
