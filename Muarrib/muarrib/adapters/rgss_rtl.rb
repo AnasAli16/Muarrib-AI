@@ -39,7 +39,10 @@ class Window_Base
     if pos[:x] == pos[:new_x] && c != "\n"
       line = c + (text[/\A[^\n]*/] || "")
       if MuarribRTL.arabic?(line)
-        w = text_size(MuarribRTL.plain(line)).width
+        # measured as it is drawn: one character at a time, each moving on by its own width
+        # (the whole line measured at once comes out narrower, and its start ran off the edge)
+        w = 0
+        MuarribRTL.plain(line).each_char { |ch| w += text_size(ch).width }
         x = contents_width - w - MuarribRTL::MARGIN
         pos[:x] = x if x > pos[:new_x]
       end
