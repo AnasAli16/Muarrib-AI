@@ -15,6 +15,7 @@ Muarrib/tools/ubol/
 Muarrib/tools/installer/
 Muarrib/tools/packages/
 Muarrib/tools/dl_*/
+Muarrib/tools/gdre/
 Muarrib/tools/*.exe
 Muarrib/tools/*.dll
 
