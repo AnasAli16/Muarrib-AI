@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import gettext_po, rpgmaker_old, tyrano
+from . import gettext_po, godot, rpgmaker_old, tyrano
 
-ALL = [tyrano, rpgmaker_old, gettext_po]
+ALL = [tyrano, rpgmaker_old, gettext_po, godot]
 
 
 def by_key(key: str):
