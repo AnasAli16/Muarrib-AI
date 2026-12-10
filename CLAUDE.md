@@ -98,6 +98,7 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
   فنرقّع `Layout.__init__`/`rtl_paragraph` وقت التشغيل في `muarrib_arabic.rpy` (يُتخطى إن اختلف الكود). وألعاب القالب
   تؤجّل أوامر `style` لما بعد كودنا (`config.defer_styles`)، فالمحاذاة لليمين تُعاد من `config.change_language_callbacks`.
   للتجربة بلا تشغيل اللعبة: `lib/py3-windows-x86_64/python.exe` فيه `_renpybidi` و`renpy.text.textsupport` مدمجة.
+- **Ren'Py 6/7 (Python 2، مثل ألعاب Winged Cloud: Sakura Angels 6.99، Sakura Spirit 6.17):** لا تُحفظ المعرّفات في `.rpyc`، فـ `renpy_files.compute_translates` يحسبها كما يفعل `Restructurer` عند التحميل (md5 لـ `Say.get_code` + `\r\n`، بعد اسم آخر label غير مخفي، و`_1` عند التكرار). طابقت 3226 معرّفاً من 3226 في الترجمة اليابانية لـ Sakura Angels. ولا يوجد فيها `config.ftfont_scale` ولا وحدة `gui`: الإعداد يتحقق منهما، ونسخة `muarrib_changa_old.ttf` فيها الحجم وارتفاع السطر، وبلا `gui` يُعطى `say_dialogue` محاذاة يمين و`xfill`.
 - لا تهرّب المسافات بـ `\ ` في النصوص: Ren'Py يقيّم بعض النصوص كـ Python فتظهر تحذيرات `invalid escape sequence` في `log.txt`.
 - إزالة التعريب تعيد English إنجليزية كما كانت.
 
@@ -143,6 +144,7 @@ Bakin ← GameMaker، و**أخيراً** محركات Shift-JIS (YU-RIS، AliceS
 | Battle for Wesnoth (Gettext lc) | العربية الرسمية كاملة تقريباً (21303 نصاً، لا شيء ناقص) |
 | Neva (Unity 2022.3 Mono، TMP 3، I2 Localization) | معتمدة من المستخدم: 197 نصاً في جدول I2 داخل `resources.assets`، الحروف والاتجاه صحيحة (بعد دعم TMP 3 في MuarribTMP) |
 | Tiny Bunny (Ren'Py 8.4، أصلها روسي) | قيد التجربة: مُطبّقة من الذاكرة (4844 سطراً عربياً من 15032)، العربية تظهر باختيار English. ترجمة عربية رسمية ناقصة (1156 سطراً صالحاً) |
+| Sakura Angels (Ren'Py 6.99.3) و Sakura Spirit (6.17.3) | القراءة مجرّبة: 3226 و2239 سطر حوار (+28 و69 نصاً للواجهة). لم تُجرَّبا داخل اللعبة بعد |
 | Buckshot Roulette (Godot 4.1.1، الحزمة داخل الـ exe) | معتمدة من المستخدم: 193 نصاً في 3 ملفات لغة (`multiplayer24` هو المحمّل من الإعدادات)، العربية مكان English، والحروف في 18 خطاً |
 
 ## أفكار مؤجلة (طلبها المستخدم، لا تُنفَّذ قبل أن يطلبها)

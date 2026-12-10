@@ -353,14 +353,40 @@ class RenpyRun(unittest.TestCase):
             em = renpy.line_em(other)
             self.assertIn(f"= {round(renpy.LINE_TARGET / (renpy.FONT_SCALE * em), 3)}", setup)
 
-    def test_english_original_without_ids_is_refused_clearly(self):
+    def test_setup_runs_on_renpy_6(self):
+        """Ren'Py 6 has no config.ftfont_scale and no gui module: the setup checks for both, and
+        a font copy with the size built in is there for it."""
+        with tempfile.TemporaryDirectory() as d:
+            g = Path(d)
+            renpy.write_setup(g, ["a.ttf"], renpy._font(None), None, lambda m: None)
+            setup = (g / renpy.SETUP_FILE).read_text(encoding="utf-8")
+            self.assertIn('if hasattr(config, "ftfont_scale"):', setup)
+            self.assertIn('_muarrib_gui = globals().get("gui")', setup)
+            self.assertNotIn("getattr(gui,", setup)
+            self.assertTrue((g / renpy.OLD_FONT_FILE).is_file())
+            em = renpy.line_em(g / renpy.OLD_FONT_FILE)
+            self.assertAlmostEqual(em, renpy.LINE_TARGET, delta=0.05)
+
+    def test_old_renpy_ids_computed_like_renpy(self):
+        """Ren'Py 6/7 keeps no ids in the .rpyc: they are the md5 of each line's code after the
+        last label, as Ren'Py's Restructurer computes them (Sakura Angels: all 3226 matched)."""
+        import hashlib
+
+        def ident(label, code):
+            return label + "_" + hashlib.md5(code.encode("utf-8") + b"\r\n").hexdigest()[:8]
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / "G"
             (root / "renpy").mkdir(parents=True)
             (root / "game").mkdir()
-            (root / "game" / "script.rpyc").write_bytes(rpyc([node(Say, who=None, what="Hello there")]))
-            with self.assertRaises(RuntimeError):
-                renpy.read_source(root, lambda m: None)
+            say = [node(Say, who="e", what="Hi  there", attributes=None, with_=None, interact=True),
+                   node(Say, who="e", what="Hi  there", attributes=None, with_=None, interact=True)]
+            script = [node(Label, name="start", hide=False, block=say)]
+            (root / "game" / "script.rpyc").write_bytes(rpyc(script))
+            src = renpy.read_source(root, lambda m: None)
+            first = ident("start", 'e "Hi \\ there"')
+            self.assertEqual([b.identifier for b in src.blocks], [first, first + "_1"])
+            self.assertEqual(src.blocks[0].texts, ["Hi  there"])
 
     def test_english_original_game(self):
         """A game written in English with no tl: its lines (slot 2 of the .rpyc, in translate None

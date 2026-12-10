@@ -39,11 +39,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.names import character_names, character_vars
-from .renpy_files import GameFiles, Node, load_rpyc, walk
+from .renpy_files import GameFiles, Node, compute_translates, load_rpyc, walk
 
 LANG = "muarrib"                 # our language's name inside Ren'Py
 SETUP_FILE = "muarrib_arabic.rpy"
 FONT_FILE = "muarrib_changa.ttf"
+# Ren'Py 6 has no config.ftfont_scale: a copy with the letter size and line height built in
+OLD_FONT_FILE = "muarrib_changa_old.ttf"
 # Changa Bold: ascent 1.227 + descent 0.613 em = 1.84 em per line, against ~1.1 em in most game
 # fonts, so Arabic overflowed dialogue boxes. Letters at 0.85 (as for Unity UI fonts) and the
 # line extent at 0.7 give 1.84 * 0.85 * 0.7 = 1.1 em.
@@ -141,11 +143,22 @@ def _read_default(gf: GameFiles):
     files: dict[str, str] = {}
     label_file: dict[str, str] = {}   # label -> script it is in
     goes: dict[str, list[str]] = {}   # script -> labels it jumps to or calls, in order
+    taken: set[str] = set()  # ids computed so far (Ren'Py 6/7: computed at load, in load order)
     for n in _rpyc_names(gf, ""):
         if n.startswith(("tl/", "renpy/")) or n.startswith("muarrib"):
             continue
         rel = n[:-1]
-        for s in walk(load_rpyc(gf.read(n))):
+        stmts = load_rpyc(gf.read(n))
+        if not any(s._cls.endswith(".Translate") for s in walk(stmts)):
+            # compiled by Ren'Py 6/7: no ids kept in the file, so they are computed the same way
+            for ident, group in compute_translates(stmts, taken):
+                b = Block(rel, ident)
+                for st in group:
+                    b.stmts.append(st)
+                    if st._cls.endswith(".Say"):
+                        b.texts.append(st.get("what") or "")
+                blocks.setdefault(ident, b)
+        for s in walk(stmts):
             if s._cls.endswith(".Label") and isinstance(s.get("name"), str):
                 label_file.setdefault(s.get("name"), rel)
             elif s._cls.endswith((".Jump", ".Call")) and not s.get("expression"):
@@ -372,6 +385,24 @@ def install_font(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def old_font(src: Path, dst: Path, scale: float, line_scale: float) -> None:
+    """For Ren'Py 6 (no config.ftfont_scale): letters `scale` times their size and lines
+    scale * line_scale as tall, written into the font file itself."""
+    try:
+        from fontTools.ttLib import TTFont
+        from ..core.fontmerge import scale_glyphs
+        scale_glyphs(src, dst, scale)
+        f = TTFont(str(dst))
+        k = scale * line_scale
+        hh, os2 = f["hhea"], f["OS/2"]
+        hh.ascent, hh.descent = round(hh.ascent * k), round(hh.descent * k)
+        os2.sTypoAscender, os2.sTypoDescender = round(os2.sTypoAscender * k), round(os2.sTypoDescender * k)
+        os2.usWinAscent, os2.usWinDescent = round(os2.usWinAscent * k), round(os2.usWinDescent * k)
+        f.save(str(dst))
+    except Exception:  # noqa: BLE001 - not a font fontTools reads: the plain copy
+        shutil.copy2(src, dst)
+
+
 def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, log=print,
                 text_scale: float = 1.0) -> None:
     """Our translation takes the place of `base` (the language it was made from), text is laid
@@ -383,9 +414,10 @@ def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, l
     line_scale = round(LINE_TARGET / (FONT_SCALE * em), 3) if em else LINE_SCALE
     base_py = "None" if base is None else quote(base)
     install_font(font, gdir / FONT_FILE)
+    old_font(gdir / FONT_FILE, gdir / OLD_FONT_FILE, scale, line_scale)
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
-    maps = "\n".join(f"                ({quote(f)}, b, i): ({quote(FONT_FILE)}, False, False),"
-                     for f in fonts if f != FONT_FILE)
+    maps = "\n".join(f"                ({quote(f)}, b, i): (_muarrib_font, False, False),"
+                     for f in fonts if f not in (FONT_FILE, OLD_FONT_FILE))
     (gdir / SETUP_FILE).write_text(f'''# Muarrib: the Arabic translation in game/tl/{LANG} shows when the game's language is "{base}".
 # Delete this file, {FONT_FILE} and game/tl/{LANG} to go back to the original.
 
@@ -411,6 +443,8 @@ init 1500 python:
     # gui.*_xalign of Ren'Py's template, 0.0) is aligned right; centered text is left alone.
     # A one-line text is only as wide as itself, so aligning it does nothing: min_width makes
     # every line as wide as the text box (its gui.*_width), padded on the left.
+    _muarrib_gui = globals().get("gui")  # Ren'Py 6 games have no gui module
+
     def _muarrib_align_right():
         for gui_name, style_name, prop, width_name in (
                 ("dialogue_text_xalign", "say_dialogue", "text_align", "dialogue_width"),
@@ -418,14 +452,16 @@ init 1500 python:
                 ("history_text_xalign", "history_text", "text_align", "history_text_width"),
                 ("choice_button_text_xalign", "choice_button_text", "xalign", None),
                 ("choice_button_text_xalign", "choice_button_text", "text_align", None)):
-            if getattr(gui, gui_name, 0.0) != 0.0:
+            if getattr(_muarrib_gui, gui_name, 0.0) != 0.0:
                 continue
             try:
                 s = getattr(style, style_name)
                 setattr(s, prop, 1.0)
-                width = getattr(gui, width_name, None) if width_name else None
+                width = getattr(_muarrib_gui, width_name, None) if width_name else None
                 if isinstance(width, int) and width > 0:
                     s.min_width = width
+                elif _muarrib_gui is None and style_name == "say_dialogue":
+                    s.xfill = True  # Ren'Py 6 (no gui): the line spans the text box
             except Exception:
                 pass
 
@@ -473,8 +509,12 @@ init 1500 python:
 
     # {font.stem}'s lines are {em} em tall (games' fonts ~1.1): smaller letters, normal line height.
     # Text size chosen in Muarrib: {round(text_scale * 100)}%
-    config.ftfont_scale[{quote(FONT_FILE)}] = {scale}
-    config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {line_scale}
+    if hasattr(config, "ftfont_scale"):
+        config.ftfont_scale[{quote(FONT_FILE)}] = {scale}
+        config.ftfont_vertical_extent_scale[{quote(FONT_FILE)}] = {line_scale}
+        _muarrib_font = {quote(FONT_FILE)}
+    else:  # Ren'Py 6: {OLD_FONT_FILE} has this size in it
+        _muarrib_font = {quote(OLD_FONT_FILE)}
 
     # an earlier Muarrib version switched to "{LANG}" itself: go back to the game's own language
     if _preferences.language == {quote(LANG)}:
@@ -618,7 +658,7 @@ def run(root: Path, tr, mode: str, log, progress, stop, cache_only: bool = False
 
 def added_paths(root: Path) -> list[Path]:
     g = game_dir(root)
-    return [g / "tl" / LANG, g / SETUP_FILE, g / (SETUP_FILE + "c"), g / FONT_FILE]
+    return [g / "tl" / LANG, g / SETUP_FILE, g / (SETUP_FILE + "c"), g / FONT_FILE, g / OLD_FONT_FILE]
 
 
 def remove(root: Path, log=print) -> None:

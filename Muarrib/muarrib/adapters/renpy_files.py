@@ -241,3 +241,99 @@ def walk(stmts):
                     if isinstance(part, list):
                         kids += part
         stack += reversed(kids)
+
+
+# ---- translation ids for scripts compiled without them (Ren'Py 6 / 7) --------------------------
+# Ren'Py 8 keeps each dialogue line's translation id in the .rpyc (slot 2). Older versions compute
+# it while loading (renpy/translation.py, Restructurer): the md5 of the statement's code, after the
+# name of the last label. This repeats that computation on the inert statements.
+
+def _say_string(s: str) -> str:
+    """renpy.translation.encode_say_string"""
+    import re
+    s = s.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+    s = re.sub(r"(?<= ) ", "\\\\ ", s)
+    return '"' + s + '"'
+
+
+def say_code(n: Node) -> str:
+    """Say.get_code (Ren'Py 6.99 - 7)."""
+    rv = []
+    if n.get("who"):
+        rv.append(str(n.get("who")))
+    if n.get("attributes") is not None:
+        rv += [str(a) for a in n.get("attributes")]
+    if n.get("temporary_attributes"):
+        rv.append("@")
+        rv += [str(a) for a in n.get("temporary_attributes")]
+    rv.append(_say_string(n.get("what") or ""))
+    if n.get("interact", True) is False:
+        rv.append("nointeract")
+    if n.get("with_"):
+        rv += ["with", str(n.get("with_"))]
+    return " ".join(rv)
+
+
+def _child_blocks(n: Node) -> list[list]:
+    """The statement lists inside a node, as its restructure() visits them."""
+    cls = n._cls
+    if cls.endswith(".Translate"):
+        return []
+    if cls.endswith(".Menu"):
+        return [e[2] for e in (n.get("items") or []) if isinstance(e, (tuple, list)) and len(e) > 2
+                and isinstance(e[2], list)]
+    if cls.endswith(".If"):
+        return [e[1] for e in (n.get("entries") or []) if isinstance(e, (tuple, list)) and len(e) > 1
+                and isinstance(e[1], list)]
+    out = []
+    if isinstance(n.get("block"), list):
+        out.append(n.get("block"))
+    if isinstance(n.get("code_block"), list):
+        out.append(n.get("code_block"))
+    return out
+
+
+def compute_translates(stmts, taken: set[str] | None = None) -> list[tuple[str, list]]:
+    """[(identifier, statements)] of a script's dialogue, as Ren'Py 6/7 names them at load time.
+    taken: identifiers of scripts loaded before this one (Ren'Py adds _1, _2 on a clash)."""
+    import hashlib
+    taken = taken if taken is not None else set()
+    out: list[tuple[str, list]] = []
+    state = {"label": None}
+
+    def make(group):
+        md5 = hashlib.md5()
+        for i in group:
+            code = say_code(i) if i._cls.endswith(".Say") else str(i.get("line") or "")
+            md5.update(code.encode("utf-8") + b"\r\n")
+        base = (state["label"] + "_" if state["label"] else "") + md5.hexdigest()[:8]
+        ident, k = base, 0
+        while ident in taken:
+            k += 1
+            ident = f"{base}_{k}"
+        taken.add(ident)
+        out.append((ident, list(group)))
+
+    def callback(children):
+        group = []
+        for i in children:
+            if not isinstance(i, Node):
+                continue
+            if i._cls.endswith(".Label") and not i.get("hide") and isinstance(i.get("name"), str):
+                state["label"] = i.get("name")
+            for b in _child_blocks(i):
+                callback(b)
+            if i._cls.endswith(".Say"):
+                group.append(i)
+                make(group)
+                group = []
+            elif i.get("translatable"):
+                group.append(i)
+            elif group:
+                make(group)
+                group = []
+        if group:
+            make(group)
+
+    callback(list(stmts or []))
+    return out
