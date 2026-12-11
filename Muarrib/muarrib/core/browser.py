@@ -53,6 +53,21 @@ def available() -> bool:
         return False
 
 
+def ensure_chromium(log: Callable[[str], None] = print) -> None:
+    """The released Muarrib ships without Chromium (it is ~450 MB): the first time the browser is
+    needed, Playwright's own installer downloads it into tools/ms-playwright."""
+    if any(BROWSERS.glob("chromium-*/chrome-win*/chrome.exe")):
+        return
+    import subprocess
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+    log("تنزيل متصفح Chromium لأول مرة (حوالي 150MB)…")
+    node, cli = compute_driver_executable()
+    env = get_driver_env()
+    env["PLAYWRIGHT_BROWSERS_PATH"] = str(BROWSERS)
+    subprocess.run([node, cli, "install", "chromium"], env=env, check=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
 class Browser:
     def __init__(self, log: Callable[[str], None] = print, notify: Callable[[str], None] | None = None,
                  profile: Path | None = None, headless: bool = HEADLESS):
@@ -101,6 +116,7 @@ class Browser:
         if self._ctx is not None:
             return self._ctx
         if self._pw is None:
+            ensure_chromium(self.log)
             from playwright.sync_api import sync_playwright
             self._pw = sync_playwright().start()
         headless = self.headless if headless is None else headless

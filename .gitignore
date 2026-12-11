@@ -26,3 +26,6 @@ __pycache__/
 **/obj/
 **/bin/
 Muarrib/mods_src/**/out/
+
+# PyInstaller output
+Muarrib/dist/
