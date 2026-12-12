@@ -485,6 +485,12 @@ class Service:
                 after = tc.counts()
             finally:
                 tc.close()
+            if texts and self.project.get("source_lang", "auto") == "auto":
+                from .core import langguess
+                code = langguess.guess(texts)
+                if code:  # «auto»: the language the texts are written in
+                    self.project = projects.update(self.project["id"], source_lang=code)
+                    self.log(f"لغة النصوص: {code}")
             if found:
                 old, ignored = names.load(self._work())
                 names.save(self._work(), names.merge(old, found, ignored), ignored)

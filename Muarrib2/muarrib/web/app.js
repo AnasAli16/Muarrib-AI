@@ -243,6 +243,7 @@ async function setProject(p, game) {
   if (!p) return;
   $("#pcardName").textContent = p.name;
   $("#pcardSub").textContent = `${p.engine_name || App.game?.engine_name || p.engine || "—"} · ${langName(p.source_lang)} ${arrow()} ${langName(p.target_lang)}`;
+  if (App.page) setPageHead();  // the open page's title may show the project (name, languages)
   const pct = p.stats?.progress ?? 0;
   $("#pcardBar").style.width = pct + "%";
   $("#pcardPct").textContent = pct + "%";

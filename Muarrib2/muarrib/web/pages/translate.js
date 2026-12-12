@@ -70,7 +70,7 @@ Pages.translate = {
       else if (e.key === "Enter" && this.cur) { e.preventDefault(); this.edit(this.cur); }
     });
     on("done:translate", () => this.reload(true));
-    on("done:scan", () => { refreshProject(); this.reload(); });
+    on("done:scan", async () => { await refreshProject(); if (App.page === "translate") this.show(); else this.reload(); });
     FindReplace.init();
   },
   show() {

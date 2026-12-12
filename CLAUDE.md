@@ -11,6 +11,8 @@
 - اسم البرنامج «مُعرّب» فقط؛ `Muarrib2` اسم المجلد. الأصل `Muarrib` لا يُمس.
 - الترجمة السحابية مسموحة في Muarrib2 فقط (2026-12-12)؛ LM Studio الافتراضي، و Claude لا يكتب ترجمات اللعبة.
 - الاختبارات: `python -X utf8 -m unittest discover -s tests` من `Muarrib2`.
+- معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
+  (الخدمة الحقيقية، والمشاريع والإعدادات في مجلد مؤقت؛ `--real` للحقيقية).
 
 ## قواعد المستخدم (إلزامية)
 - (للأصل `Muarrib`) الترجمة **محلية فقط** عبر LM Studio. ممنوع Google للترجمة، و**Claude لا يترجم**: أي صياغة
