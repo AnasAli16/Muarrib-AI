@@ -42,18 +42,18 @@ def _new_id(name: str) -> str:
     return f"{slug}-{uuid.uuid4().hex[:6]}" if slug else uuid.uuid4().hex[:10]
 
 
-def pdir(pid: str, root: Path = PROJECTS_DIR) -> Path:
+def pdir(pid: str, root: Path | None = None) -> Path:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", pid or ""):
         raise ValueError(f"معرّف مشروع غير صالح: {pid!r}")
-    return root / pid
+    return (root or PROJECTS_DIR) / pid
 
 
-def db_path(pid: str, root: Path = PROJECTS_DIR) -> Path:
+def db_path(pid: str, root: Path | None = None) -> Path:
     return pdir(pid, root) / DB_FILE
 
 
 def create(name: str, game_path: str, engine: str = "", source_lang: str = "auto", target_lang: str = "ar",
-           shared: dict | None = None, settings: dict | None = None, root: Path = PROJECTS_DIR,
+           shared: dict | None = None, settings: dict | None = None, root: Path | None = None,
            pid: str | None = None) -> dict:
     pid = pid or _new_id(name)
     d = pdir(pid, root)
@@ -75,7 +75,7 @@ def _write(d: Path, p: dict) -> None:
     tmp.replace(d / PROJECT_FILE)
 
 
-def load(pid: str, root: Path = PROJECTS_DIR) -> dict:
+def load(pid: str, root: Path | None = None) -> dict:
     d = pdir(pid, root)
     p = json.loads((d / PROJECT_FILE).read_text(encoding="utf-8"))
     p["id"] = pid  # the folder is the truth (a copied folder keeps working)
@@ -84,14 +84,14 @@ def load(pid: str, root: Path = PROJECTS_DIR) -> dict:
     return p
 
 
-def save(p: dict, root: Path = PROJECTS_DIR) -> dict:
+def save(p: dict, root: Path | None = None) -> dict:
     p = dict(p)
     p["updated"] = _now()
     _write(pdir(p["id"], root), p)
     return p
 
 
-def update(pid: str, root: Path = PROJECTS_DIR, **changes) -> dict:
+def update(pid: str, root: Path | None = None, **changes) -> dict:
     p = load(pid, root)
     for k, v in changes.items():
         if k in ("settings", "shared") and isinstance(v, dict):
@@ -101,19 +101,19 @@ def update(pid: str, root: Path = PROJECTS_DIR, **changes) -> dict:
     return save(p, root)
 
 
-def rename(pid: str, name: str, root: Path = PROJECTS_DIR) -> dict:
+def rename(pid: str, name: str, root: Path | None = None) -> dict:
     if not name.strip():
         raise ValueError("الاسم فارغ")
     return update(pid, root, name=name.strip())
 
 
-def delete(pid: str, root: Path = PROJECTS_DIR) -> None:
+def delete(pid: str, root: Path | None = None) -> None:
     d = pdir(pid, root)
     if (d / PROJECT_FILE).is_file():
         shutil.rmtree(d)
 
 
-def stats(pid: str, root: Path = PROJECTS_DIR) -> dict:
+def stats(pid: str, root: Path | None = None) -> dict:
     """Line counts by status, without creating a database for a project that has none."""
     out = {s: 0 for s in STATUSES}
     f = db_path(pid, root)
@@ -130,8 +130,9 @@ def stats(pid: str, root: Path = PROJECTS_DIR) -> dict:
     return out
 
 
-def list_all(root: Path = PROJECTS_DIR, with_stats: bool = True) -> list[dict]:
+def list_all(root: Path | None = None, with_stats: bool = True) -> list[dict]:
     out = []
+    root = root or PROJECTS_DIR
     if not root.is_dir():
         return out
     for d in root.iterdir():
@@ -152,7 +153,7 @@ def list_all(root: Path = PROJECTS_DIR, with_stats: bool = True) -> list[dict]:
 
 
 # ------------------------------------------------------------------ .mproj (zip of the folder)
-def export_zip(pid: str, out: str | Path, root: Path = PROJECTS_DIR) -> Path:
+def export_zip(pid: str, out: str | Path, root: Path | None = None) -> Path:
     d = pdir(pid, root)
     out = Path(out)
     if out.suffix.lower() != EXT:
@@ -188,7 +189,7 @@ def peek_zip(path: str | Path) -> dict:
             "game_path": p.get("game_path", "")}
 
 
-def import_zip(path: str | Path, root: Path = PROJECTS_DIR) -> dict:
+def import_zip(path: str | Path, root: Path | None = None) -> dict:
     with zipfile.ZipFile(path) as z:
         members = _safe_members(z)
         if PROJECT_FILE not in z.namelist():

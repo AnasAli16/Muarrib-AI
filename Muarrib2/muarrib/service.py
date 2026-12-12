@@ -18,7 +18,8 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, engines, i2loc, klei, langfolder, renpy, rpgmaker, textfiles, unity,
                        unity_fonts, unity_setup, unreal)
-from .core import arabic, integrity, lmstudio, names, packager, prompts, review, steam
+from .core import arabic, integrity, lmstudio, names, packager, projects, prompts, review, steam
+from .core import cache as cache_mod
 from .core.cache import TranslationCache
 from .core.detector import detect
 from .core.translator import PLAYER_GENDER, TASHKEEL, Settings, Translator
@@ -96,6 +97,7 @@ class Service:
         self.cfg = load_settings()
         prompts.set_user(self.cfg.get("prompts"))  # the user's edits of the model's instructions
         self.detection = None
+        self.project: dict | None = None  # the open project (projects.load)
         self.server: unity.TranslationServer | None = None
         self._stop = threading.Event()
         self._busy = False
@@ -151,6 +153,7 @@ class Service:
             "player_genders": PLAYER_GENDER,
             "busy": self._busy, "server": bool(self.server),
             "game": self._game_info() if self.detection else None,
+            "project": self._project_info(),
             "recent": self.cfg.get("recent", []),
             "lm_roles": lmstudio.ROLES, "lm_contexts": lmstudio.CONTEXT_CHOICES, "review_web_modes": review.WEB_MODES,
         }
@@ -239,7 +242,10 @@ class Service:
     def _cached_count(self) -> int:
         """Saved translations, without creating an empty cache file for a new game."""
         from .core.cache import CACHE_DIR, _safe_name
-        if not (CACHE_DIR / f"{_safe_name(self._game_name())}_cache.db").exists():
+        if self.project:
+            if not projects.db_path(self.project["id"]).exists():
+                return 0
+        elif not (CACHE_DIR / f"{_safe_name(self._game_name())}_cache.db").exists():
             return 0
         tc = TranslationCache(self._game_name())
         try:
@@ -248,6 +254,8 @@ class Service:
             tc.close()
 
     def _work(self) -> Path:
+        if self.project:
+            return projects.pdir(self.project["id"]) / "work"
         return WORK_DIR / self._game_name()
 
     def _installed(self) -> bool:
@@ -306,6 +314,252 @@ class Service:
                             "mode": ENGINE_MODE.get(self.detection.engine, "full")})
         return {"ok": True, "game": self._game_info()}
 
+    # ------------------------------------------------------------------ projects
+    OLD_APP_DIR = APP_DIR.parent / "Muarrib"  # the original Muarrib, for «import from Muarrib»
+
+    def _use_project(self, p: dict | None) -> None:
+        """Make `p` the open project: every TranslationCache opens its database from now on."""
+        self.project = p
+        self._assistant = None
+        if p:
+            d = projects.pdir(p["id"])
+            cache_mod.set_resolver(lambda name, d=d: d / ("translations_tashkeel.db" if str(name).endswith(
+                "__tashkeel") else projects.DB_FILE))
+        else:
+            cache_mod.set_resolver(None)
+
+    def _art_for(self, game_path: str) -> str:
+        root = str(game_path).lower().rstrip("\\/")
+        return next((g["appid"] for g in self._steam_cached() if g["path"].lower().rstrip("\\/") == root), "")
+
+    def _steam_cached(self) -> list[dict]:
+        if getattr(self, "_steam_list", None) is None:
+            self._steam_list = self.steam_games()
+        return self._steam_list
+
+    def _project_info(self, p: dict | None = None) -> dict | None:
+        p = p or self.project
+        if not p:
+            return None
+        info = dict(p)
+        info["stats"] = projects.stats(p["id"])
+        info["appid"] = self._art_for(p.get("game_path", ""))
+        info["game_found"] = Path(p.get("game_path") or "").is_dir()
+        info["open"] = bool(self.project and self.project["id"] == p["id"])
+        return info
+
+    def projects_list(self) -> dict:
+        out = []
+        for p in projects.list_all():
+            p["appid"] = self._art_for(p.get("game_path", ""))
+            p["game_found"] = Path(p.get("game_path") or "").is_dir()
+            p["open"] = bool(self.project and self.project["id"] == p["id"])
+            out.append(p)
+        return {"ok": True, "projects": out}
+
+    def detect_game(self, path: str) -> dict:
+        """For the «create project» dialog: the engine, whether Muarrib supports it, a name for the project."""
+        try:
+            d = detect(path)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+        from .core import methods
+        name = next((g["name"] for g in self._steam_cached()
+                     if g["path"].lower().rstrip("\\/") == str(d.root).lower().rstrip("\\/")), "") or Path(d.root).name
+        return {"ok": True, "path": str(d.root), "engine": d.engine, "engine_name": d.engine_name,
+                "supported": d.engine in SUPPORTED or bool(engines.by_key(d.engine)), "name": name,
+                "evidence": d.evidence, "methods": methods.for_engine(d.engine, Path(d.root))}
+
+    def project_create(self, game_path: str, name: str = "", source_lang: str = "auto", target_lang: str = "ar",
+                       shared: dict | None = None, extract: bool = True) -> dict:
+        det = self.detect_game(game_path)
+        if not det.get("ok"):
+            return det
+        p = projects.create(name or det["name"], det["path"], engine=det["engine"], source_lang=source_lang,
+                            target_lang=target_lang, shared=shared)
+        r = self.project_open(p["id"])
+        if r.get("ok") and extract:
+            self.project_scan()
+        return r
+
+    def project_open(self, pid: str) -> dict:
+        try:
+            p = projects.load(pid)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"تعذّر فتح المشروع: {e}"}
+        self._use_project(p)
+        self.detection = None
+        warn = ""
+        if Path(p.get("game_path") or "").is_dir():
+            try:
+                self.detection = detect(p["game_path"])
+            except Exception as e:  # noqa: BLE001
+                warn = f"تعذّر كشف محرك اللعبة: {e}"
+        else:
+            warn = "مجلد اللعبة غير موجود. يمكنك تعديل الترجمات، ولتطبيقها اختر مكان اللعبة من جديد."
+        self.save_settings({"last_project": pid})
+        return {"ok": True, "project": self._project_info(), "game": self._game_info() if self.detection else None,
+                "warning": warn}
+
+    def project_set_game(self, game_path: str) -> dict:
+        """The game moved (another drive, reinstalled): point the open project at its new folder."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        det = self.detect_game(game_path)
+        if not det.get("ok"):
+            return det
+        projects.update(self.project["id"], game_path=det["path"], engine=det["engine"])
+        return self.project_open(self.project["id"])
+
+    def project_close(self) -> dict:
+        self._use_project(None)
+        self.detection = None
+        self.save_settings({"last_project": ""})
+        return {"ok": True}
+
+    def project_update(self, pid: str, values: dict) -> dict:
+        allowed = {k: v for k, v in (values or {}).items() if k in ("name", "source_lang", "target_lang",
+                                                                      "settings", "shared")}
+        if "name" in allowed and not str(allowed["name"]).strip():
+            return {"ok": False, "error": "الاسم فارغ"}
+        p = projects.update(pid, **allowed)
+        if self.project and self.project["id"] == pid:
+            self.project = p
+        return {"ok": True, "project": self._project_info(p)}
+
+    def project_delete(self, pid: str) -> dict:
+        if self.project and self.project["id"] == pid:
+            self.project_close()
+        projects.delete(pid)
+        return {"ok": True}
+
+    def project_export(self, pid: str, out: str) -> dict:
+        try:
+            return {"ok": True, "path": str(projects.export_zip(pid, out))}
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def project_peek(self, path: str) -> dict:
+        try:
+            info = projects.peek_zip(path)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"ليس ملف مشروع صالحاً: {e}"}
+        return {"ok": True, **info}
+
+    def project_import(self, path: str) -> dict:
+        try:
+            p = projects.import_zip(path)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "project": self._project_info(p)}
+
+    def project_scan(self) -> dict:
+        """Find the game's texts and register them in the project (new lines show as untranslated)."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        if not self.detection:
+            return {"ok": False, "error": "مجلد اللعبة غير موجود أو محركها غير معروف"}
+
+        def job():
+            d = self.detection
+            if d.engine == "unreal" and not unreal.find_locres(self._work() / "extracted",
+                                                              self.cfg.get("source_lang", "en")):
+                self._unreal_extract()
+            self.log("أبحث عن نصوص اللعبة…")
+            texts, found = self._source_texts()
+            tc = TranslationCache(path=projects.db_path(self.project["id"]))
+            try:
+                before = tc.counts()
+                tc.register(list(dict.fromkeys(texts)))
+                after = tc.counts()
+            finally:
+                tc.close()
+            if found:
+                old, ignored = names.load(self._work())
+                names.save(self._work(), names.merge(old, found, ignored), ignored)
+            total = sum(after.values())
+            new = total - sum(before.values())
+            self.log(f"النصوص: {total} سطراً ({max(new, 0)} جديد)." if texts else
+                     "لم أجد نصوصاً لهذه اللعبة بعد.")
+            if d.engine.startswith("unity") and not texts:
+                self.log("ألعاب Unity بلا جدول نصوص تُترجم أثناء اللعب: طبّق التعريب ثم شغّل «خادم الترجمة».")
+            return {"project": self._project_info()}
+        return self._bg("scan", job)
+
+    def _unreal_extract(self) -> None:
+        d = self.detection
+        root, paks = Path(d.root), Path(d.extra["paks_dir"])
+        aes = self.cfg.get("aes_key", "")
+        game_paks = [p for p in paks.rglob("*.pak") if "~mods" not in p.parts]
+        if not aes and game_paks and unreal.pak_needs_key(
+                unreal.find_tool("repak.exe"), max(game_paks, key=lambda p: p.stat().st_size)):
+            aes = unreal.find_aes_key(root, paks, self.log)
+            if aes is None:
+                raise RuntimeError("لم أجد مفتاح AES يفتح ملفات اللعبة. أدخله يدوياً في الإعدادات المتقدمة.")
+            self.save_settings({"aes_key": aes})
+        self.log("أفك ملفات اللعبة (pak)…")
+        unreal.extract_paks(paks, self._work() / "extracted", aes or None, self.log, self.cfg.get("source_lang", "en"))
+
+    # «import from Muarrib»: the original program's translations, work files and chats as a project
+    def muarrib_old_list(self) -> dict:
+        from .core.cache import _safe_name
+        old = self.OLD_APP_DIR
+        cache = old / "cache"
+        if not cache.is_dir():
+            return {"ok": False, "error": f"لم أجد مُعرّب الأصلي في {old}"}
+        try:
+            cfg = json.loads((old / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
+        paths = {}
+        for r in cfg.get("recent", []) + [{"path": cfg.get("last_game", "")}]:
+            if r.get("path"):
+                paths.setdefault(_safe_name(Path(r["path"]).name), r["path"])
+        out = []
+        for f in sorted(cache.glob("*_cache.db")):
+            name = f.name[:-len("_cache.db")]
+            if name.endswith("__tashkeel"):
+                continue
+            out.append({"name": name, "game_path": paths.get(name, ""), "mb": round(f.stat().st_size / 1e6, 1),
+                        "has_work": (old / "work" / name).is_dir()})
+        return {"ok": True, "games": out}
+
+    def muarrib_old_import(self, name: str, game_path: str = "") -> dict:
+        from .core.cache import _safe_name
+        old = self.OLD_APP_DIR
+        src_db = old / "cache" / f"{_safe_name(name)}_cache.db"
+        if not src_db.is_file():
+            return {"ok": False, "error": "لا توجد ذاكرة بهذا الاسم"}
+        engine = ""
+        if game_path and Path(game_path).is_dir():
+            try:
+                engine = detect(game_path).engine
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            cfg = json.loads((old / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
+        settings = {"font": (cfg.get("game_fonts") or {}).get(name, ""),
+                    "font_size": (cfg.get("game_font_sizes") or {}).get(name, 100),
+                    "player_gender": (cfg.get("player_gender") or {}).get(name, "")}
+        p = projects.create(name, game_path, engine=engine, settings=settings)
+        d = projects.pdir(p["id"])
+        import sqlite3
+        with sqlite3.connect(src_db) as a:  # a consistent copy even if the old program is open
+            with sqlite3.connect(d / projects.DB_FILE) as b:
+                a.backup(b)
+        tash = old / "cache" / f"{_safe_name(name)}__tashkeel_cache.db"
+        if tash.is_file():
+            shutil.copy2(tash, d / "translations_tashkeel.db")
+        if (old / "work" / name).is_dir():
+            shutil.copytree(old / "work" / name, d / "work", dirs_exist_ok=True)
+        if (old / "chats" / name).is_dir():
+            shutil.copytree(old / "chats" / name, d / "chats", dirs_exist_ok=True)
+        TranslationCache(path=d / projects.DB_FILE).close()  # adds the status tables
+        self.log(f"استُورد «{name}» من مُعرّب الأصلي.")
+        return {"ok": True, "project": self._project_info(projects.load(p["id"]))}
+
     # ------------------------------------------------------------------ translation
     def _translator(self) -> Translator:
         c = self.cfg
@@ -336,7 +590,19 @@ class Service:
                         context=bool(c.get("translate_context", False)),
                         player_gender=self._player_gender() if self.detection else "")
 
+    def _pset(self, key: str):
+        """A per-game setting of the open project (None = not set there)."""
+        if self.project:
+            v = self.project.get("settings", {}).get(key)
+            return v if v not in ("", None) else None
+        return None
+
+    def _pset_save(self, **values) -> None:
+        self.project = projects.update(self.project["id"], settings=values)
+
     def _player_gender(self) -> str:
+        if self.project:
+            return self._pset("player_gender") or ""
         return self.cfg.get("player_gender", {}).get(self._game_name(), "")
 
     def set_player_gender(self, value: str) -> dict:
@@ -345,6 +611,9 @@ class Service:
             return {"ok": False, "error": "اختر لعبة أولاً"}
         if value not in PLAYER_GENDER:
             return {"ok": False, "error": "قيمة غير معروفة"}
+        if self.project:
+            self._pset_save(player_gender=value if value in PLAYER_GENDER else "")
+            return {"ok": True}
         genders = dict(self.cfg.get("player_gender", {}))
         if value:
             genders[self._game_name()] = value
@@ -419,6 +688,9 @@ class Service:
                 texts = unreal.collect_texts(files) if files else []
             elif engines.by_key(d.engine):
                 texts = engines.by_key(d.engine).collect(root)
+            elif self._text_files():
+                for f in self._text_files():
+                    texts += textfiles.extract(f)
         except Exception as e:  # noqa: BLE001 - fall back on the saved translations
             self.log(f"تعذّرت قراءة نصوص اللعبة: {e}")
         if not texts:
@@ -591,14 +863,143 @@ class Service:
         f.write_text(json.dumps(gloss, ensure_ascii=False, indent=1), encoding="utf-8")
         return {"ok": True, "approved": sum(1 for n in lst if n.approved), "pending": sum(1 for n in lst if not n.approved)}
 
-    def arabize(self, cache_only: bool = False, export: bool = False) -> dict:
+    def _known(self) -> bool:
+        d = self.detection
+        return bool(d) and (d.engine in SUPPORTED or bool(engines.by_key(d.engine)))
+
+    def _text_files(self) -> list[Path]:
+        """The files the user chose for a game whose engine Muarrib doesn't know."""
+        if not self.project or not self.detection:
+            return []
+        root = Path(self.detection.root)
+        return [root / r for r in (self.project.get("settings", {}).get("text_files") or []) if (root / r).is_file()]
+
+    def text_files_scan(self) -> dict:
+        """Files in the game that hold text, with how many strings each has, for the user to tick."""
+        if not self.detection:
+            return {"ok": False, "error": "مجلد اللعبة غير موجود"}
+        root = Path(self.detection.root)
+        chosen = set(self.project.get("settings", {}).get("text_files") or []) if self.project else set()
+        out = []
+        for f in textfiles.scan(root):
+            n, text = textfiles.count(f)
+            if n:
+                rel = f.relative_to(root).as_posix()
+                out.append({"path": rel, "ext": f.suffix.lower(), "strings": n, "text": text,
+                            "kb": round(f.stat().st_size / 1024, 1), "chosen": rel in chosen})
+        out.sort(key=lambda x: (-x["text"], x["path"]))
+        return {"ok": True, "files": out, "known": self._known(),
+                "engine_name": self.detection.engine_name}
+
+    def text_files_set(self, paths: list[str]) -> dict:
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        root = Path(self.detection.root) if self.detection else None
+        clean = []
+        for r in paths or []:
+            f = (root / r).resolve() if root else None
+            if f and root.resolve() in f.parents and f.is_file():
+                clean.append(Path(r).as_posix())
+        self._pset_save(text_files=clean)
+        return {"ok": True, "count": len(clean)}
+
+    def _apply_text_files(self, method: str, out_dir: str, keep_in_game: bool) -> dict:
+        from .core import methods
+        if method == methods.INJECT:
+            return {"ok": False, "error": methods.check("textfiles", methods.INJECT)[1]}
+        files = self._text_files()
+        out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if method == methods.FOLDER else None)
+        mode = "none" if (self.project and self.project.get("target_lang", "ar") != "ar") else self.cfg.get("mode", "full")
+
+        def job():
+            tc = TranslationCache(self._game_name())
+            try:
+                tr = dict(tc.all())
+            finally:
+                tc.close()
+            n = sum(1 for f in files if textfiles.apply(f, tr, mode, self.log))
+            self.log(f"كُتبت {n} ملفات من {len(files)}.")
+            if out_folder:
+                if out_folder.exists():
+                    shutil.rmtree(out_folder)
+                root = Path(self.detection.root)
+                for f in files:
+                    dst = out_folder / f.relative_to(root)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dst)
+                if not keep_in_game:
+                    for f in files:
+                        textfiles.restore(f)
+                self.log(f"نُسخت الملفات المعرّبة إلى {out_folder}")
+                os.startfile(out_folder)
+            return {"game": self._game_info()}
+        return self._bg("arabize", job)
+
+    def apply_methods(self) -> dict:
+        """The apply methods of the open game's engine, which works, and the project's choice."""
+        from .core import methods
+        d = self.detection
+        if not d:
+            return {"ok": False, "error": "مجلد اللعبة غير موجود أو محركها غير معروف"}
+        lst = methods.for_engine(d.engine, Path(d.root))
+        chosen = (self._pset("apply_method") if self.project else "") or methods.default(d.engine, Path(d.root))
+        return {"ok": True, "methods": lst, "chosen": chosen, "engine_name": d.engine_name,
+                "known": d.engine in SUPPORTED or bool(engines.by_key(d.engine))}
+
+    def set_apply_method(self, method: str) -> dict:
+        from .core import methods
+        d = self.detection
+        if not d or not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        works, why = methods.check(d.engine, method, Path(d.root))
+        if not works:
+            return {"ok": False, "error": why}
+        self._pset_save(apply_method=method)
+        return {"ok": True, "chosen": method}
+
+    def _copy_out(self, out: Path) -> int:
+        """Copy what the Arabization added or changed in the game to `out`, keeping the game's layout."""
+        mf = packager.collect(self.detection)
+        g = Path(self.detection.root)
+        n = 0
+        for root, p in mf.added:
+            rel = p.relative_to(g) if g in p.parents else Path(root) / p.name
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, out / rel)
+            n += 1
+        for root, cur, _bak in mf.patched:
+            rel = cur.relative_to(g) if g in cur.parents else Path(root) / cur.name
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cur, out / rel)
+            n += 1
+        return n
+
+    def arabize(self, cache_only: bool = False, export: bool = False, method: str = "", out_dir: str = "",
+                keep_in_game: bool = True) -> dict:
+        """Write the translation into the game. `method`: inject / replace / folder (core.methods);
+        folder also copies the Arabized files to `out_dir` (and, unless keep_in_game, puts the game back)."""
+        from .core import methods
         d = self.detection
         if not d:
             return {"ok": False, "error": "اختر لعبة أولاً"}
-        if d.engine not in SUPPORTED:
-            return {"ok": False, "error": "هذا المحرك غير مدعوم للتعريب التلقائي. جرّب صفحة «ملفات نصية»."}
+        if not self._known():
+            if not self._text_files():
+                return {"ok": False, "error": "محرك هذه اللعبة غير معروف: اختر ملفات النصوص من صفحة «التطبيق على اللعبة» أولاً."}
+            return self._apply_text_files(method, out_dir, keep_in_game)
+        to_folder = method == methods.FOLDER
+        if not method or to_folder:
+            method = (self._pset("apply_method") if self.project else "") or methods.default(d.engine, Path(d.root))
+            if method == methods.FOLDER:
+                method = methods.default(d.engine, Path(d.root))
+        works, why = methods.check(d.engine, method, Path(d.root))
+        if not works:
+            return {"ok": False, "error": f"«{methods.LABELS.get(method, method)}» لا تعمل مع هذه اللعبة: {why}"}
+        out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if to_folder else None)
+        was_installed = self._installed()
         c = dict(self.cfg)
         mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
+        if self.project and self.project.get("target_lang", "ar") != "ar":
+            mode = "none"  # another language: no Arabic shaping (the engine draws the text as it is)
         root = Path(d.root)
         work = self._work()
         game_font = self._game_font()
@@ -651,8 +1052,10 @@ class Service:
                           glossary_file=work / "glossary.json", text_scale=self._font_size() / 100)
             elif d.engine.startswith("unity"):
                 # Cuphead rewrites resources.assets from the original, then adds fonts itself
-                i2 = not cuphead.is_cuphead(root) and i2loc.find(root)
-                self._unity_setup(root, fonts=not (cuphead.is_cuphead(root) or i2))
+                use_table = method == methods.REPLACE
+                is_cup = use_table and cuphead.is_cuphead(root)
+                i2 = use_table and not is_cup and i2loc.find(root)
+                self._unity_setup(root, fonts=not (is_cup or i2))
                 if i2:
                     # I2 Localization: the Arabic goes into the game's own language table
                     ttf, atlas, usize = self._unity_fonts(root)
@@ -661,7 +1064,7 @@ class Service:
                     unity_fonts.patch(root, ttf, log=self.log, size=usize)
                     self.log("تم. نصوص جدول I2 مكتوبة داخل اللعبة: اختر English في اللعبة. "
                              "النصوص التي ليست في الجدول (إن وُجدت) تحتاج «خادم الترجمة».")
-                elif cuphead.is_cuphead(root):
+                elif is_cup:
                     ttf, atlas, usize = self._unity_fonts(root)
                     cuphead.run(root, tr, mode, self.log, self.progress, stop, cache_only, font=game_font,
                                 atlas_dir=atlas, size=usize)
@@ -673,6 +1076,15 @@ class Service:
                     tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work))
             if exp:
                 os.startfile(exp)
+            if out_folder:
+                if out_folder.exists() and any(out_folder.iterdir()):
+                    shutil.rmtree(out_folder)
+                n = self._copy_out(out_folder)
+                self.log(f"نُسخ {n} ملفاً معرّباً إلى {out_folder}")
+                if not keep_in_game and not was_installed:
+                    self._remove_files()
+                    self.log("أُعيدت ملفات اللعبة كما كانت (الملفات المعرّبة في المجلد فقط).")
+                os.startfile(out_folder)
             self.log("انتهى التعريب ✓")
             return {"game": self._game_info()}
 
@@ -1013,6 +1425,16 @@ class Service:
             return {"ok": False, "error": "اختر لعبة أولاً"}
 
         def job():
+            self._remove_files()
+            self.log("أُزيل التعريب وعادت اللعبة كما كانت. الترجمات محفوظة ويمكن إعادة التعريب بلا انتظار.")
+            return {"game": self._game_info()}
+
+        return self._bg("remove", job)
+
+    def _remove_files(self) -> None:
+        """Put the game back: originals from their backups, everything Muarrib added deleted."""
+        d = self.detection
+        if True:  # noqa: SIM108 - kept as one block with the engine branches
             root = Path(d.root)
             if d.engine == "unreal":
                 unreal.remove_mod(Path(d.extra["paks_dir"]))
@@ -1032,12 +1454,25 @@ class Service:
                 for p in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
                     if (root / p).is_file():
                         (root / p).unlink()
+            elif d.engine == "rpgmaker_mvmz":
+                data = Path(d.extra["data_dir"])
+                backup = data.parent / (data.name + "_backup_original")
+                if backup.is_dir():
+                    shutil.rmtree(data)
+                    backup.rename(data)
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).remove(root, self.log)
-            self.log("أُزيل التعريب وعادت اللعبة كما كانت. الترجمات محفوظة ويمكن إعادة التعريب بلا انتظار.")
-            return {"game": self._game_info()}
-
-        return self._bg("remove", job)
+            # any original still beside its Arabic version goes back too (one button undoes everything)
+            n = 0
+            for _r, cur, bak in packager.collect(d).patched:
+                try:
+                    shutil.move(str(bak), str(cur))
+                    integrity.forget(cur)
+                    n += 1
+                except OSError as e:
+                    self.log(f"تعذّرت إعادة {cur.name}: {e}")
+            if n:
+                self.log(f"أُعيدت {n} ملفات أصلية من نسخها الاحتياطية.")
 
     # ------------------------------------------------------------------ per-game cache
     def _cache_parts(self) -> dict[str, list[Path]]:
@@ -1046,8 +1481,11 @@ class Service:
         name = _safe_name(self._game_name())
         work = self._work()
         parts = {
-            "translations": [p for p in (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db",
-                                         work / KEPT_FILE) if p.exists()],
+            "translations": [p for p in ((projects.db_path(self.project["id"]),
+                                          projects.pdir(self.project["id"]) / "translations_tashkeel.db")
+                                         if self.project else
+                                         (CACHE_DIR / f"{name}_cache.db", CACHE_DIR / f"{name}__tashkeel_cache.db"))
+                             + (work / KEPT_FILE,) if p.exists()],
             # the user's own decisions (glossary, names, notes) go only with "glossary"
             "work": [p for p in work.iterdir() if p.name not in ("glossary.json", KEPT_FILE, names.NAMES_FILE,
                                                                   self.NOTES_FILE)] if work.is_dir() else [],
@@ -1141,6 +1579,8 @@ class Service:
     def _font_size(self) -> int:
         """The Arabic text size for the selected game, in percent of Muarrib's default."""
         try:
+            if self.project:
+                return int(self._pset("font_size") or 100)
             return int((self.cfg.get("game_font_sizes") or {}).get(self._game_name(), 100))
         except (TypeError, ValueError):
             return 100
@@ -1150,7 +1590,7 @@ class Service:
         """The font file chosen for the selected game (in the fonts folder), or None for the default."""
         if not self.detection:
             return None
-        name = (self.cfg.get("game_fonts") or {}).get(self._game_name())
+        name = self._pset("font") if self.project else (self.cfg.get("game_fonts") or {}).get(self._game_name())
         p = FONTS_DIR / name if name else None
         return p if p and p.is_file() else None
 
@@ -1177,6 +1617,9 @@ class Service:
             fonts[self._game_name()] = p.name
         else:
             fonts.pop(self._game_name(), None)
+        if self.project:
+            self._pset_save(font=p.name if file else "")
+            return {"ok": True, "font": file and Path(file).name}
         self.save_settings({"game_fonts": fonts})
         return {"ok": True, "font": file and Path(file).name}
 
@@ -1212,6 +1655,9 @@ class Service:
             pct = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, int(round(float(percent) / 5) * 5)))
         except (TypeError, ValueError):
             return {"ok": False, "error": "قيمة غير صالحة"}
+        if self.project:
+            self._pset_save(font_size=pct)
+            return {"ok": True, "font_size": pct}
         sizes = dict(self.cfg.get("game_font_sizes") or {})
         sizes[self._game_name()] = pct
         self.save_settings({"game_font_sizes": sizes})
@@ -1508,6 +1954,8 @@ class Service:
     # conversation history: chats/<game>/<id>.json
     def _chat_dir(self) -> Path:
         from .core.cache import _safe_name
+        if self.project:
+            return projects.pdir(self.project["id"]) / "chats"
         return CHATS_DIR / _safe_name(self._game_name())
 
     def _save_chat(self) -> None:

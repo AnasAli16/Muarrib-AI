@@ -16,7 +16,8 @@ from pathlib import Path
 from ..core import arabic
 from ..core.translator import Translator
 
-SUPPORTED = {".json", ".csv", ".tsv", ".po", ".ini", ".txt", ".lang", ".properties", ".cfg"}
+SUPPORTED = {".json", ".csv", ".tsv", ".po", ".ini", ".txt", ".lang", ".properties", ".cfg", ".xml"}
+BAK = ".muarrib.bak"
 _KV_RE = re.compile(r"^(\s*[^#;=\s][^=]*?\s*=\s*)(.*?)(\s*)$")
 
 
@@ -106,6 +107,30 @@ def _do_kv(text, tr_fn, opts):
     return "\n".join(out) + "\n"
 
 
+_XML_TEXT = re.compile(r">([^<>]+)<")
+
+
+def _do_xml(text, tr_fn, opts):
+    """Text between tags only (attributes and markup stay byte for byte)."""
+    import html
+    items = []
+    for m in _XML_TEXT.finditer(text):
+        v = m.group(1)
+        if v.strip() and not text[:m.start()].rstrip().endswith("<!--"):
+            items.append(html.unescape(v.strip()))
+    tr = tr_fn(items)
+
+    def sub(m):
+        v = m.group(1)
+        key = html.unescape(v.strip())
+        if not v.strip() or key not in tr:
+            return m.group(0)
+        lead = v[:len(v) - len(v.lstrip())]
+        trail = v[len(v.rstrip()):]
+        return ">" + lead + html.escape(tr[key], quote=False) + trail + "<"
+    return _XML_TEXT.sub(sub, text)
+
+
 # ---------------------------------------------------------------- driver
 def _read(path: Path) -> tuple[str, str]:
     raw = path.read_bytes()
@@ -115,6 +140,72 @@ def _read(path: Path) -> tuple[str, str]:
         except UnicodeDecodeError:
             continue
     return raw.decode("latin-1"), "latin-1"
+
+
+def _process(text: str, ext: str, tr_fn, opts: dict) -> str:
+    if ext == ".json":
+        return _do_json(text, tr_fn, opts)
+    if ext in (".csv", ".tsv"):
+        return _do_csv(text, tr_fn, opts, "\t" if ext == ".tsv" else ",")
+    if ext == ".po":
+        return _do_po(text, tr_fn, opts)
+    if ext == ".xml":
+        return _do_xml(text, tr_fn, opts)
+    return _do_kv(text, tr_fn, opts)
+
+
+def extract(path: Path, opts: dict | None = None) -> list[str]:
+    """The file's translatable strings, in order, without changing anything."""
+    text, _ = _read(Path(path))
+    found: list[str] = []
+
+    def rec(items):
+        found.extend(items)
+        return {}
+    _process(text.replace("\r\n", "\n"), Path(path).suffix.lower(), rec, opts or {})
+    return [t for t in found if isinstance(t, str) and t.strip()]
+
+
+def count(path: Path) -> tuple[int, int]:
+    """(strings, of which look like player text) for the file list of an unknown game."""
+    from ..core.textfilter import classify
+    try:
+        items = extract(path)
+    except Exception:  # noqa: BLE001 - not a file of this format after all
+        return 0, 0
+    return len(items), sum(1 for t in items if classify(t) != "code")
+
+
+def apply(path: Path, translations: dict[str, str], mode: str = "none", log=print) -> bool:
+    """Write the file's Arabic version over it, keeping the original as <file>.muarrib.bak (once).
+    Always reads the original, so applying twice gives the same file."""
+    path = Path(path)
+    bak = path.with_name(path.name + BAK)
+    src = bak if bak.exists() else path
+    text, enc = _read(src)
+    newline = "\r\n" if "\r\n" in text else "\n"
+    text = text.replace("\r\n", "\n")
+
+    def tr_fn(items):
+        return {k: arabic.prepare(translations[k], mode) for k in items
+                if translations.get(k) and translations[k] != k}
+    out = _process(text, path.suffix.lower(), tr_fn, {})
+    if out == text and not bak.exists():
+        return False
+    if not bak.exists():
+        shutil.copy2(path, bak)
+    path.write_text(out, encoding="utf-16" if enc == "utf-16" else "utf-8", newline=newline)
+    log(f"كُتب: {path.name}")
+    return True
+
+
+def restore(path: Path) -> bool:
+    path = Path(path)
+    bak = path.with_name(path.name + BAK)
+    if bak.exists():
+        shutil.move(str(bak), str(path))
+        return True
+    return False
 
 
 def translate_file(path: Path, translator: Translator, mode: str = "none", in_place: bool = False,
@@ -129,14 +220,7 @@ def translate_file(path: Path, translator: Translator, mode: str = "none", in_pl
         got = translator.translate_all(items, progress, should_stop)
         return {k: arabic.prepare(v, mode) for k, v in got.items()}
 
-    if ext == ".json":
-        out = _do_json(text, tr_fn, opts)
-    elif ext in (".csv", ".tsv"):
-        out = _do_csv(text, tr_fn, opts, "\t" if ext == ".tsv" else ",")
-    elif ext == ".po":
-        out = _do_po(text, tr_fn, opts)
-    else:
-        out = _do_kv(text, tr_fn, opts)
+    out = _process(text, ext, tr_fn, opts)
 
     if in_place:
         bak = path.with_suffix(path.suffix + ".bak")
@@ -157,7 +241,7 @@ def scan(root: Path, limit: int = 500) -> list[Path]:
     for p in root.rglob("*"):
         if p.suffix.lower() in SUPPORTED and p.is_file() and p.stat().st_size < 50_000_000:
             low = str(p).lower()
-            if any(s in low for s in ("bepinex", "\\mono\\", "steam_", "unins", "crash")):
+            if p.name.endswith(BAK) or any(s in low for s in ("bepinex", "\\mono\\", "steam_", "unins", "crash")):
                 continue
             found.append(p)
             if len(found) >= limit:

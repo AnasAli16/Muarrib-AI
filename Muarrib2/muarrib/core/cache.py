@@ -13,8 +13,20 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\s]+', "_", name).strip("_") or "default"
 
 
+# While a project is open, every TranslationCache(name) opens that project's database
+# (service.open_project sets this), so engines, the translator and the assistant need no change.
+_RESOLVER = None
+
+
+def set_resolver(fn) -> None:
+    global _RESOLVER
+    _RESOLVER = fn
+
+
 class TranslationCache:
     def __init__(self, game_name: str = "", cache_dir: Path = CACHE_DIR, path: Path | str | None = None):
+        if path is None and _RESOLVER is not None:
+            path = _RESOLVER(game_name)
         if path is not None:  # a project's own database (projects/<id>/translations.db)
             self.path = Path(path)
             self.path.parent.mkdir(parents=True, exist_ok=True)
