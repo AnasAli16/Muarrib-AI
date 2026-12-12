@@ -440,6 +440,7 @@ class Translator:
         self.cache = cache or TranslationCache(name + ("__tashkeel" if settings.tashkeel == "full" else ""))
         self.log = log
         self._provider: Provider | None = None
+        self.retranslate = False  # True: translate again even what the memory has (not reviewed lines)
 
     @property
     def provider(self) -> Provider:
@@ -468,9 +469,14 @@ class Translator:
         """Translate unique texts. Returns {source: arabic} for everything that succeeded.
         cache_only=True uses saved translations and the glossary only (rebuild without the model)."""
         unique = list(dict.fromkeys(t for t in texts if should_translate(t)))
-        if len(unique) >= 50:  # a whole game's text (not a live server's single line): keep its order
+        if len(unique) >= 50 and not self.cache.has_order():
+            # a whole game's text (not a live server's single line): keep its order. A project's order
+            # comes from extracting the game's texts (it has every line, this run may have fewer)
             self.cache.set_order(unique)
-        result = self.cache.get_many(unique)
+        result = {} if self.retranslate else self.cache.get_many(unique)
+        if self.retranslate:  # lines a person reviewed stay as they are
+            locked = self.cache.with_status(unique, "reviewed")
+            result = {t: a for t, a in self.cache.get_many(list(locked)).items()}
         # Glossary entries that match a whole line win over the cache and the provider
         gloss = {k.strip().lower(): v for k, v in self.s.glossary.items()}
         for t in unique:
@@ -504,7 +510,7 @@ class Translator:
                     failed += 1
                     continue
                 fresh[src] = restored
-            self.cache.put_many(fresh)  # saved per batch, so a stopped run resumes here
+            self.cache.set_lines(fresh, source="translator")  # per batch: a stopped run resumes here
             return batch, fresh, failed
 
         done = failed_total = 0

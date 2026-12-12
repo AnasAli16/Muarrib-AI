@@ -560,6 +560,212 @@ class Service:
         self.log(f"استُورد «{name}» من مُعرّب الأصلي.")
         return {"ok": True, "project": self._project_info(projects.load(p["id"]))}
 
+    # ------------------------------------------------------------------ editor (the translation table)
+    def _tc(self) -> TranslationCache:
+        return TranslationCache(path=projects.db_path(self.project["id"]))
+
+    def _editor(self):
+        from .core.editor import Editor
+        ed = getattr(self, "_ed", None)
+        if not ed or ed[0] != self.project["id"]:
+            self._ed = (self.project["id"], Editor(self._tc))
+        return self._ed[1]
+
+    def _need_project(self) -> dict | None:
+        return None if self.project else {"ok": False, "error": "افتح مشروعاً أولاً"}
+
+    def counts(self) -> dict:
+        if err := self._need_project():
+            return err
+        st = projects.stats(self.project["id"])
+        return {"ok": True, "counts": st, **self._editor().state()}
+
+    def rows(self, query: str = "", field: str = "both", regex: bool = False, case: bool = False,
+             status=None, speaker: str = "", has_note: bool = False, sort: str = "order", desc: bool = False,
+             offset: int = 0, limit: int = 200) -> dict:
+        """A page of the project's lines for the table, with quality warnings for the lines shown."""
+        if err := self._need_project():
+            return err
+        from .core import editor
+        q = editor.Query(query, field, bool(regex), bool(case),
+                         [status] if isinstance(status, str) and status else list(status or []),
+                         speaker, bool(has_note), sort if sort in editor.SORTS else "order", bool(desc))
+        tc = self._tc()
+        try:
+            lines = tc.lines()
+        finally:
+            tc.close()
+        try:
+            speakers = self._speaker_of() if (speaker or query) else {}
+        except Exception:  # noqa: BLE001 - speakers are a help, not needed
+            speakers = {}
+        try:
+            out = editor.filter_rows(lines, q, speakers)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        page = out[offset:offset + limit]
+        gloss = self._glossary()
+        for r in page:
+            r["issues"] = ([review.ISSUES[i] for i in review.find_issues(r["src"], r["ar"], gloss)]
+                           if r["ar"] and r["status"] != "reviewed" else [])
+        return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
+
+    def _changed(self, n: int) -> dict:
+        return {"ok": True, "changed": n, "counts": projects.stats(self.project["id"]), **self._editor().state()}
+
+    def set_translation(self, src: str, ar: str) -> dict:
+        """Typed by the user in the table: written even over a reviewed line (it stays reviewed only
+        if the text did not change)."""
+        if err := self._need_project():
+            return err
+        n = self._editor().change("تعديل ترجمة", [src], lambda tc: tc.set_lines({src: ar}, source="user", force=True))
+        tc = self._tc()
+        try:
+            st = tc.status(src)
+        finally:
+            tc.close()
+        return {**self._changed(n), "status": st}
+
+    def set_status(self, srcs: list[str], status: str) -> dict:
+        from .core.editor import STATUSES
+        if err := self._need_project():
+            return err
+        if status not in STATUSES:
+            return {"ok": False, "error": "حالة غير معروفة"}
+
+        def fn(tc):
+            if status in ("untranslated",):
+                tc.set_lines({s: "" for s in srcs}, source="user", force=True)
+            elif status in ("translated", "copied"):  # back to what the text says
+                tc.set_status(srcs, None)
+            else:
+                tc.set_status(srcs, status, source="user")
+        return self._changed(self._editor().change("تعيين الحالة", srcs, fn))
+
+    def set_note(self, src: str, text: str) -> dict:
+        if err := self._need_project():
+            return err
+        tc = self._tc()
+        try:
+            tc.set_note(src, (text or "").strip())
+        finally:
+            tc.close()
+        return {"ok": True}
+
+    def copy_source(self, srcs: list[str]) -> dict:
+        if err := self._need_project():
+            return err
+        return self._changed(self._editor().change(
+            "نسخ الأصل", srcs, lambda tc: tc.set_lines({s: s for s in srcs}, source="user")))
+
+    def clear_translation(self, srcs: list[str]) -> dict:
+        if err := self._need_project():
+            return err
+        return self._changed(self._editor().change(
+            "مسح الترجمة", srcs, lambda tc: tc.set_lines({s: "" for s in srcs}, source="user")))
+
+    def undo(self) -> dict:
+        if err := self._need_project():
+            return err
+        op = self._editor().undo()
+        return {**self._changed(len(op["before"]) if op else 0), "label": op["label"] if op else ""}
+
+    def redo(self) -> dict:
+        if err := self._need_project():
+            return err
+        op = self._editor().redo()
+        return {**self._changed(len(op["after"]) if op else 0), "label": op["label"] if op else ""}
+
+    def find_replace(self, find: str, repl: str, regex: bool = False, case: bool = False,
+                     include_reviewed: bool = False, srcs: list[str] | None = None, apply: bool = False) -> dict:
+        """Preview (apply=False) or apply «find and replace» in the translations."""
+        if err := self._need_project():
+            return err
+        from .core import editor
+        tc = self._tc()
+        try:
+            lines = tc.lines()
+        finally:
+            tc.close()
+        try:
+            hits = editor.replace_preview(lines, find, repl, bool(regex), bool(case), bool(include_reviewed),
+                                          set(srcs) if srcs else None)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        if not apply:
+            return {"ok": True, "hits": hits[:500], "count": len(hits)}
+        pairs = {h["src"]: h["after"] for h in hits}
+        n = self._editor().change("بحث واستبدال", list(pairs),
+                                  lambda tc: tc.set_lines(pairs, source="user", force=bool(include_reviewed)))
+        return self._changed(n)
+
+    def line_detail(self, src: str) -> dict:
+        """The side panel: lines around this one, its speaker, the glossary terms in it, similar lines."""
+        if err := self._need_project():
+            return err
+        from .core.translator import glossary_for
+        tc = self._tc()
+        try:
+            lines = tc.lines()
+        finally:
+            tc.close()
+        idx = next((i for i, l in enumerate(lines) if l[0] == src), None)
+        if idx is None:
+            return {"ok": False, "error": "السطر غير موجود"}
+        ctx = lambda a, b: [{"src": l[0], "ar": l[1] or ""} for l in lines[max(0, a):max(0, b)]]  # noqa: E731
+        try:
+            speaker = self._speaker_of().get(src, "")
+        except Exception:  # noqa: BLE001
+            speaker = ""
+        import difflib
+        words = set(re.findall(r"\w{4,}", src.lower()))
+        cands = [l for l in lines if l[0] != src and l[1] and words & set(re.findall(r"\w{4,}", l[0].lower()))]
+        sims = sorted(((difflib.SequenceMatcher(None, src, l[0]).ratio(), l) for l in cands[:3000]),
+                      key=lambda x: -x[0])[:3]
+        line = lines[idx]
+        return {"ok": True, "src": src, "ar": line[1] or "", "status": line[2], "note": line[3], "n": idx + 1,
+                "before": ctx(idx - 3, idx), "after": ctx(idx + 1, idx + 4), "speaker": speaker,
+                "glossary": glossary_for(self._glossary(), [src]),
+                "similar": [{"src": l[0], "ar": l[1], "score": round(r * 100)} for r, l in sims if r >= 0.5]}
+
+    def translate_lines(self, which="untranslated", retranslate: bool = False) -> dict:
+        """Translate lines of the open project: a list of lines, "untranslated" or "all"
+        (with retranslate: again, except reviewed lines)."""
+        if err := self._need_project():
+            return err
+        tc = self._tc()
+        try:
+            lines = tc.lines()
+        finally:
+            tc.close()
+        if isinstance(which, list):
+            want = set(which)
+            texts = [l[0] for l in lines if l[0] in want and l[2] != "reviewed"]
+            retranslate = True
+        elif which == "all":
+            texts = [l[0] for l in lines if l[2] != "reviewed"]
+        else:
+            texts = [l[0] for l in lines if l[2] == "untranslated"]
+        if not texts:
+            return {"ok": False, "error": "لا أسطر للترجمة"}
+        notes = None
+
+        def job():
+            nonlocal notes
+            self._lm_prepare()
+            tr = self._translator()
+            tr.retranslate = bool(retranslate)
+            try:
+                sp = self._speaker_of()
+                notes = {t: f"spoken by {sp[t]}" for t in texts if sp.get(t)} or None
+            except Exception:  # noqa: BLE001
+                notes = None
+            got = tr.translate_all(texts, self.progress, self._stop.is_set, notes=notes)
+            failed = [t for t in texts if t not in got]
+            self.log(f"تُرجم {len(got)} من {len(texts)} سطراً." + (f" لم يُترجم {len(failed)}." if failed else ""))
+            return {"counts": projects.stats(self.project["id"])}
+        return self._bg("translate", job)
+
     # ------------------------------------------------------------------ translation
     def _translator(self) -> Translator:
         c = self.cfg

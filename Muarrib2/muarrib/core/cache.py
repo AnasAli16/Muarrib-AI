@@ -119,6 +119,58 @@ class TranslationCache:
             self._db.commit()
         return written
 
+    def has_order(self) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM line_order LIMIT 1").fetchone() is not None
+
+    def with_status(self, texts: list[str], status: str) -> set[str]:
+        """Which of `texts` have this explicit status (e.g. the reviewed, locked ones)."""
+        out: set[str] = set()
+        with self._lock:
+            for i in range(0, len(texts), 500):
+                chunk = texts[i:i + 500]
+                q = ",".join("?" * len(chunk))
+                out.update(r[0] for r in self._db.execute(
+                    f"SELECT original_text FROM line_status WHERE status=? AND original_text IN ({q})",
+                    [status, *chunk]))
+        return out
+
+    def snapshot(self, texts: list[str]) -> dict[str, tuple[str | None, str | None]]:
+        """{text: (translation or None, explicit status or None)}, to undo a change exactly."""
+        out = {t: (None, None) for t in texts}
+        with self._lock:
+            for i in range(0, len(texts), 500):
+                chunk = texts[i:i + 500]
+                q = ",".join("?" * len(chunk))
+                for o, a in self._db.execute(
+                        f"SELECT original_text, translated_text FROM translations WHERE original_text IN ({q})", chunk):
+                    out[o] = (a, out[o][1])
+                for o, st in self._db.execute(
+                        f"SELECT original_text, status FROM line_status WHERE original_text IN ({q})", chunk):
+                    out[o] = (out[o][0], st)
+        return out
+
+    def restore(self, snap: dict[str, tuple[str | None, str | None]]) -> None:
+        with self._lock:
+            for t, (a, st) in snap.items():
+                if a is None:
+                    self._db.execute("DELETE FROM translations WHERE original_text=?", (t,))
+                else:
+                    self._db.execute("INSERT OR REPLACE INTO translations VALUES (?, ?)", (t, a))
+                self._db.execute(
+                    "INSERT INTO line_status (original_text, status) VALUES (?, ?) "
+                    "ON CONFLICT(original_text) DO UPDATE SET status=excluded.status", (t, st))
+            self._db.commit()
+
+    def lines(self) -> list[tuple[str, str | None, str, str, str, int | None]]:
+        """Every line: (original, translation, status, note, updated, seq) in the game's order."""
+        with self._lock:
+            return list(self._db.execute(
+                f"SELECT a.original_text, t.translated_text, {self._STATUS_SQL}, COALESCE(s.note, ''), "
+                f"COALESCE(s.updated, ''), o.seq FROM {self._ALL_SQL} "
+                "LEFT JOIN line_order o ON o.original_text = a.original_text "
+                "ORDER BY o.seq IS NULL, o.seq, a.original_text"))
+
     def register(self, texts: list[str]) -> None:
         """The game's lines in its order (after extraction): new lines show as untranslated."""
         self.set_order(texts)
