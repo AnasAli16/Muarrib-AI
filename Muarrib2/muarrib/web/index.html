@@ -74,8 +74,8 @@
         <button class="btn icon" id="btnUndo" data-i18n-title="ed.undo"><i data-icon="undo-2"></i></button>
         <button class="btn icon" id="btnRedo" data-i18n-title="ed.redo"><i data-icon="redo-2"></i></button>
         <button class="btn" id="btnScan"><i data-icon="scan-search"></i><span data-i18n="ed.scan"></span></button>
-        <button class="btn" id="btnExport" disabled data-i18n-title="common.soon"><i data-icon="upload"></i><span data-i18n="ed.export"></span><i data-icon="chevron-down" class="sm"></i></button>
-        <button class="btn" id="btnImportTr" disabled data-i18n-title="common.soon"><i data-icon="download"></i><span data-i18n="ed.import"></span><i data-icon="chevron-down" class="sm"></i></button>
+        <button class="btn" id="btnExport"><i data-icon="upload"></i><span data-i18n="ed.export"></span></button>
+        <button class="btn" id="btnImportTr"><i data-icon="download"></i><span data-i18n="ed.import"></span></button>
         <div class="split">
           <button class="btn primary" id="btnTranslate"><i data-icon="sparkles"></i><span data-i18n="ed.translateUntranslated"></span></button>
           <button class="btn primary" id="btnTranslateMenu"><i data-icon="chevron-down" class="sm"></i></button>
@@ -730,6 +730,39 @@
     <button class="btn primary" id="frApply" disabled data-i18n="fr.apply"></button></div>
 </dialog>
 
+<dialog class="modal" id="dlgExport">
+  <div class="modal-head"><i data-icon="upload"></i><h2 data-i18n="x.exportTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <div class="field"><label data-i18n="x.format"></label><select class="input" id="xpFmt"></select></div>
+    <div class="field"><label data-i18n="x.columns"></label><div class="row gap-3 wrap" id="xpCols"></div></div>
+    <div class="field"><label data-i18n="x.statuses"></label><div class="row gap-3 wrap" id="xpStat"></div></div>
+    <label class="check hidden" id="xpSelBox"><input type="checkbox" id="xpSel"><span id="xpSelLabel"></span></label>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="xpGo"><i data-icon="upload" class="sm"></i><span data-i18n="x.exportGo"></span></button></div>
+</dialog>
+
+<dialog class="modal wide" id="dlgImportTr">
+  <div class="modal-head"><i data-icon="download"></i><h2 data-i18n="x.importTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <p class="small text-2" data-i18n="x.importText"></p>
+    <div class="row gap-2"><button class="btn" id="imPick"><i data-icon="file-up" class="sm"></i><span data-i18n="x.pick"></span></button><span class="small muted truncate grow" id="imFile" dir="ltr"></span></div>
+    <div class="col gap-3 hidden" id="imBody">
+      <div class="field"><label data-i18n="x.mapping"></label><div class="im-map" id="imMap"></div></div>
+      <div class="alert warn hidden" id="imNoSrc"><i data-icon="triangle-alert"></i><div data-i18n="x.noSrc"></div></div>
+      <div class="field"><label data-i18n="x.mode"></label>
+        <div class="col gap-1" id="imModes">
+          <label class="check"><input type="radio" name="imMode" value="keep_reviewed"><span data-i18n="x.m.keep_reviewed"></span></label>
+          <label class="check"><input type="radio" name="imMode" value="empty_only"><span data-i18n="x.m.empty_only"></span></label>
+          <label class="check"><input type="radio" name="imMode" value="replace_all"><span data-i18n="x.m.replace_all"></span></label>
+        </div></div>
+      <div class="setting" style="padding:0;border:0"><div><div class="bold small" data-i18n="x.addNew"></div><div class="hint" data-i18n="x.addNewHint"></div></div><button class="toggle" id="imAddNew"></button></div>
+      <div class="stats" id="imStats"></div>
+      <div class="field"><label data-i18n="x.sample"></label><div class="im-sample" id="imSample"></div></div>
+    </div>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="imGo" disabled><i data-icon="download" class="sm"></i><span id="imGoLabel"></span></button></div>
+</dialog>
+
 <dialog class="modal" id="dlgClear">
   <div class="modal-head"><i data-icon="trash-2"></i><h2 data-i18n="clear.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body"><p class="small text-2" data-i18n="clear.text"></p><div class="col gap-3" id="clearKinds"></div></div>
@@ -776,6 +809,7 @@
 <script src="pages/installer.js"></script>
 <script src="pages/images.js"></script>
 <script src="pages/sizebar.js"></script>
+<script src="pages/exchange.js"></script>
 <script src="pages/qa.js"></script>
 <script src="pages/engines.js"></script>
 <script src="pages/settings.js"></script>

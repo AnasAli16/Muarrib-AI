@@ -50,6 +50,11 @@ class I18n(unittest.TestCase):
         for k, v in self.ar.items():
             self.assertEqual(sorted(re.findall(r"\{(\w+)\}", v)), sorted(re.findall(r"\{(\w+)\}", self.en[k])), k)
 
+    def test_unique_ids(self):
+        """Two elements with one id: $("#x") finds the first (the import dialog opened the project one)."""
+        ids = re.findall(r'\sid="([^"]+)"', (WEB / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual(sorted({i for i in ids if ids.count(i) > 1}), [])
+
     def test_icons_built(self):
         from muarrib.web import build_icons
         built = set(re.findall(r'"([a-z0-9-]+)":', (WEB / "icons.js").read_text(encoding="utf-8")))

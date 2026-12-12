@@ -586,3 +586,14 @@ html[dir="rtl"] .bulkbar { padding: 6px 14px 6px 8px; }
 .fb-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--border-subtle); border-radius: var(--r-sm); font-size: var(--fs-sm); }
 .fb-n { width: 18px; height: 18px; border-radius: 50%; background: var(--bg-hover); display: grid; place-items: center; font-size: 11px; flex-shrink: 0; }
 @media (max-width: 1100px) { .eng-grid { grid-template-columns: 1fr; } .eng-side { position: static; } }
+
+/* ---------------------------------------------------------------- import / export */
+.im-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.im-sample { border: 1px solid var(--border-subtle); border-radius: var(--r-md); overflow: hidden; }
+.im-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 6px 10px; font-size: var(--fs-sm); border-bottom: 1px solid var(--border-subtle); }
+.im-row:last-child { border-bottom: 0; }
+.im-row bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#imStats { grid-template-columns: repeat(4, 1fr); }
+#imStats .stat { padding: var(--sp-2) var(--sp-3); }
+.stat.warn .stat-n { color: var(--danger); }
+.stat.accent .stat-n { color: var(--accent); }
