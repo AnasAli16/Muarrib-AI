@@ -14,15 +14,24 @@ def _safe_name(name: str) -> str:
 
 
 class TranslationCache:
-    def __init__(self, game_name: str, cache_dir: Path = CACHE_DIR):
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        self.path = cache_dir / f"{_safe_name(game_name)}_cache.db"
+    def __init__(self, game_name: str = "", cache_dir: Path = CACHE_DIR, path: Path | str | None = None):
+        if path is not None:  # a project's own database (projects/<id>/translations.db)
+            self.path = Path(path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            self.path = cache_dir / f"{_safe_name(game_name)}_cache.db"
         self._lock = threading.Lock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS translations "
             "(original_text TEXT PRIMARY KEY, translated_text TEXT) WITHOUT ROWID"
         )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS line_status (original_text TEXT PRIMARY KEY, status TEXT, "
+            "note TEXT DEFAULT '', updated TEXT DEFAULT '', by TEXT DEFAULT '') WITHOUT ROWID")
+        self._db.execute("CREATE TABLE IF NOT EXISTS line_order (original_text TEXT PRIMARY KEY, seq INTEGER)"
+                         " WITHOUT ROWID")
         self._db.commit()
 
     def get(self, text: str) -> str | None:
@@ -45,13 +54,98 @@ class TranslationCache:
         return out
 
     def put_many(self, pairs: dict[str, str]) -> None:
+        """The old write (engines, translator): always writes; the status follows the text."""
+        self.set_lines(pairs, source="", force=True)
+
+    # ------------------------------------------------------------------ line statuses
+    # untranslated / translated / reviewed (locked) / copied (translation == original) / needs_review.
+    # A line with no row here gets its status from its text (old caches keep working).
+    def set_lines(self, pairs: dict[str, str], source: str = "", force: bool = False,
+                  status: str | None = None) -> dict[str, str]:
+        """Every write of translations goes here. A reviewed line is left as it is unless `force`
+        (a reviewed line that keeps its text stays reviewed even then). Returns what was written."""
         if not pairs:
-            return
+            return {}
+        import datetime
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        written: dict[str, str] = {}
+        with self._lock:
+            old = {}
+            items = list(pairs.items())
+            for i in range(0, len(items), 500):
+                chunk = [k for k, _ in items[i:i + 500]]
+                q = ",".join("?" * len(chunk))
+                for o, t, st in self._db.execute(
+                        f"SELECT s.original_text, t.translated_text, s.status FROM line_status s "
+                        f"LEFT JOIN translations t ON t.original_text = s.original_text "
+                        f"WHERE s.original_text IN ({q})", chunk):
+                    old[o] = (t, st)
+            rows, stat = [], []
+            for src, ar in items:
+                ar = "" if ar is None else str(ar)
+                prev_text, prev_status = old.get(src, (None, None))
+                if prev_status == "reviewed" and not force:
+                    continue
+                if status:
+                    st = status
+                elif prev_status == "reviewed" and prev_text == ar:
+                    st = "reviewed"
+                elif not ar.strip():
+                    st = "untranslated"
+                elif ar.strip() == src.strip():
+                    st = "copied"
+                else:
+                    st = "translated"
+                rows.append((src, ar))
+                stat.append((src, st, now, source))
+                written[src] = ar
+            self._db.executemany("INSERT OR REPLACE INTO translations VALUES (?, ?)", rows)
+            self._db.executemany(
+                "INSERT INTO line_status (original_text, status, updated, by) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(original_text) DO UPDATE SET status=excluded.status, updated=excluded.updated, "
+                "by=excluded.by", stat)
+            self._db.commit()
+        return written
+
+    def register(self, texts: list[str]) -> None:
+        """The game's lines in its order (after extraction): new lines show as untranslated."""
+        self.set_order(texts)
+
+    def set_status(self, texts: list[str], status: str, source: str = "") -> None:
+        import datetime
+        now = datetime.datetime.now().isoformat(timespec="seconds")
         with self._lock:
             self._db.executemany(
-                "INSERT OR REPLACE INTO translations VALUES (?, ?)", list(pairs.items())
-            )
+                "INSERT INTO line_status (original_text, status, updated, by) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(original_text) DO UPDATE SET status=excluded.status, updated=excluded.updated, "
+                "by=excluded.by", [(t, status, now, source) for t in texts])
             self._db.commit()
+
+    def set_note(self, text: str, note: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO line_status (original_text, status, note) VALUES (?, NULL, ?) "
+                "ON CONFLICT(original_text) DO UPDATE SET note=excluded.note", (text, note))
+            self._db.commit()
+
+    _STATUS_SQL = ("COALESCE(s.status, CASE WHEN t.translated_text IS NULL OR TRIM(t.translated_text)='' "
+                   "THEN 'untranslated' WHEN TRIM(t.translated_text)=TRIM(a.original_text) THEN 'copied' "
+                   "ELSE 'translated' END)")
+    # every known line: the game's order, plus translations whose line is not (or no longer) in it
+    _ALL_SQL = ("(SELECT original_text FROM line_order UNION SELECT original_text FROM translations) a "
+                "LEFT JOIN translations t ON t.original_text = a.original_text "
+                "LEFT JOIN line_status s ON s.original_text = a.original_text")
+
+    def status(self, text: str) -> str:
+        with self._lock:
+            row = self._db.execute(
+                f"SELECT {self._STATUS_SQL} FROM {self._ALL_SQL} WHERE a.original_text=?", (text,)).fetchone()
+        return row[0] if row else "untranslated"
+
+    def counts(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self._db.execute(
+                f"SELECT {self._STATUS_SQL} AS st, COUNT(*) FROM {self._ALL_SQL} GROUP BY st"))
 
     def all(self) -> list[tuple[str, str]]:
         with self._lock:
@@ -61,8 +155,6 @@ class TranslationCache:
     # schema). Used to show the reviewer the lines that come before a line.
     def set_order(self, texts: list[str]) -> None:
         with self._lock:
-            self._db.execute("CREATE TABLE IF NOT EXISTS line_order (original_text TEXT PRIMARY KEY, seq INTEGER)"
-                             " WITHOUT ROWID")
             self._db.execute("DELETE FROM line_order")
             self._db.executemany("INSERT OR REPLACE INTO line_order VALUES (?, ?)",
                                  [(t, i) for i, t in enumerate(texts)])
