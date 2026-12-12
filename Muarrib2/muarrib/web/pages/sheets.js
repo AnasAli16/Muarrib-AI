@@ -10,7 +10,7 @@ const Sheets = {
       if (!f) return;
       if ((await call("sheets_client", f))?.ok) { toast(t("sh.clientOk"), "ok"); this.refresh(); }
     };
-    $("#shConnect").onclick = () => call("sheets_connect");
+    $("#shConnect").onclick = async () => { if ((await call("sheets_connect"))?.ok) toast(t("sh.waiting")); };
     $("#shDisconnect").onclick = async () => {
       if (!(await ask({ title: t("sh.disconnectTitle"), yes: t("sh.disconnect"), danger: true }))) return;
       await call("sheets_disconnect"); this.refresh();
@@ -31,7 +31,7 @@ const Sheets = {
       await call("sheets_unlink"); this.refresh();
     };
     $("#shGuide").onclick = () => call("open_url", "https://developers.google.com/workspace/guides/create-credentials#desktop-app");
-    on("done:sheets_connect", () => this.refresh());
+    on("done:sheets_connect", (e) => { this.refresh(); toast(e.ok ? t("sh.connected") : e.error, e.ok ? "ok" : "err"); });
     on("done:sheets", (e) => {
       this.refresh();
       if (e.ok && e.result?.stats) {

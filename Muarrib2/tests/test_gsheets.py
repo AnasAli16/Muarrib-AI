@@ -69,5 +69,57 @@ class Merge(unittest.TestCase):
             sheet_id("https://example.com/x")
 
 
+class Connect(unittest.TestCase):
+    """The wait for Google can be cancelled, and a refusal sent back gives its reason."""
+
+    def run_connect(self, act):
+        import json
+        import threading
+        import time
+        import urllib.request
+        from unittest import mock
+
+        from muarrib.core import gsheets
+        client = {"installed": {"client_id": "x.apps.googleusercontent.com", "client_secret": "s",
+                                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                                "token_uri": "https://oauth2.googleapis.com/token", "redirect_uris": ["http://localhost"]}}
+        opened = []
+        cancel = threading.Event()
+        out = {}
+
+        def go():
+            try:
+                gsheets.connect(cancel, wait=20)
+            except Exception as e:  # noqa: BLE001
+                out["err"] = str(e)
+        with mock.patch.object(gsheets.secrets, "get", return_value=[json.dumps(client)]), \
+                mock.patch("webbrowser.open", side_effect=lambda u, new=0: opened.append(u)):
+            th = threading.Thread(target=go)
+            t0 = time.time()
+            th.start()
+            while not opened and time.time() - t0 < 5:
+                time.sleep(0.05)
+            act(opened[0], cancel, urllib.request)
+            th.join(10)
+        self.assertFalse(th.is_alive())
+        self.assertLess(time.time() - t0, 8)
+        return out.get("err", "")
+
+    def test_cancel(self):
+        err = self.run_connect(lambda url, cancel, ur: cancel.set())
+        self.assertIn("أُلغي", err)
+
+    def test_refused(self):
+        from urllib.parse import parse_qs, urlparse
+
+        def deny(url, cancel, ur):
+            back = parse_qs(urlparse(url).query)["redirect_uri"][0]
+            try:
+                ur.urlopen(back + "?error=access_denied", timeout=5).read()
+            except Exception:  # noqa: BLE001
+                pass
+        self.assertIn("access_denied", self.run_connect(deny))
+
+
 if __name__ == "__main__":
     unittest.main()

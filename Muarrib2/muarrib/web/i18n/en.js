@@ -741,5 +741,7 @@ window.I18N.en = {
   "sh.unlinkText": "The sheet and the project's translations stay as they are.",
   "sh.synced": "Synced: pulled {p}, pushed {u}, added {a}, conflicts {c}",
   "job.sheets": "Working on Google Sheets…",
-  "job.sheets_connect": "Waiting for permission in the browser…"
+  "job.sheets_connect": "Waiting for permission in the browser…",
+  "sh.waiting": "Google's page is open in the browser: allow access. If Google refuses, click «Connect» again once the cause is fixed.",
+  "sh.connected": "Google account connected"
 };

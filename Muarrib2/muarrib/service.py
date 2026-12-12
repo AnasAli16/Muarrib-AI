@@ -2071,13 +2071,27 @@ class Service:
         return {"ok": True}
 
     def sheets_connect(self) -> dict:
+        """Google's page in the browser. Not a job that holds the program: it only waits for the
+        browser, and a second click cancels the first wait (a page Google refused never answers)."""
+        import threading
         from .core import gsheets
-        def job():
-            self.log("صفحة Google مفتوحة في المتصفح: اسمح لمُعرّب بالوصول إلى جداولك…")
-            gsheets.connect()
-            self.log("رُبط حساب Google ✓")
-            return {"connected": True}
-        return self._bg("sheets_connect", job)
+        old = getattr(self, "_sheets_cancel", None)
+        if old is not None:
+            old.set()
+        cancel = self._sheets_cancel = threading.Event()
+
+        def run():
+            try:
+                self.log("صفحة Google مفتوحة في المتصفح: اسمح لمُعرّب بالوصول إلى جداولك…")
+                gsheets.connect(cancel)
+                self.log("رُبط حساب Google ✓")
+                self.emit("done", job="sheets_connect", ok=True, result={"connected": True})
+            except Exception as e:  # noqa: BLE001
+                if not cancel.is_set():
+                    self.log(f"ربط Google: {e}")
+                    self.emit("done", job="sheets_connect", ok=False, error=str(e))
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True}
 
     def sheets_disconnect(self) -> dict:
         from .core import gsheets

@@ -122,16 +122,42 @@ def disconnect() -> None:
     secrets.set(TOKEN_KEY, [])
 
 
-def connect() -> None:
-    """Google's consent page in the browser; the token is saved encrypted. Blocks until done."""
-    from google_auth_oauthlib.flow import InstalledAppFlow
+def connect(cancel=None, wait: int = 300) -> None:
+    """Google's consent page in the browser; the token is saved encrypted. Waits for Google to send
+    the browser back (up to `wait` seconds), checking `cancel` (a threading.Event) every second: a
+    page Google refused (403 for a user who isn't a test user) never comes back."""
+    import time
+    import webbrowser
+    import wsgiref.simple_server
+    from urllib.parse import parse_qs, urlparse
+
+    from google_auth_oauthlib.flow import InstalledAppFlow, _RedirectWSGIApp, _WSGIRequestHandler
     raw = secrets.get(CLIENT_KEY)
     if not raw:
         raise RuntimeError("اختر ملف OAuth client أولاً")
     flow = InstalledAppFlow.from_client_config(json.loads(raw[0]), SCOPES)
-    creds = flow.run_local_server(port=0, open_browser=True, timeout_seconds=300,
-                                  success_message="تم ربط مُعرّب بحسابك. يمكنك إغلاق هذه الصفحة.")
-    secrets.set(TOKEN_KEY, [creds.to_json()])
+    app = _RedirectWSGIApp("تم ربط مُعرّب بحسابك. يمكنك إغلاق هذه الصفحة.")
+    server = wsgiref.simple_server.make_server("localhost", 0, app, handler_class=_WSGIRequestHandler)
+    try:
+        flow.redirect_uri = f"http://localhost:{server.server_port}/"
+        auth_url, _ = flow.authorization_url(prompt="consent")
+        webbrowser.open(auth_url, new=1)
+        server.timeout = 1
+        end = time.time() + wait
+        while app.last_request_uri is None:
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("أُلغي الربط")
+            if time.time() > end:
+                raise RuntimeError("لم يصل رد Google. إن ظهر خطأ 403 access_denied فأضف بريدك في Test users ثم أعد الربط")
+            server.handle_request()
+        err = parse_qs(urlparse(app.last_request_uri).query).get("error")
+        if err:
+            raise RuntimeError(f"رفض Google الربط ({err[0]})")
+        # oauthlib only accepts https addresses; the loopback is http
+        flow.fetch_token(authorization_response=app.last_request_uri.replace("http", "https", 1))
+    finally:
+        server.server_close()
+    secrets.set(TOKEN_KEY, [flow.credentials.to_json()])
 
 
 def _service():

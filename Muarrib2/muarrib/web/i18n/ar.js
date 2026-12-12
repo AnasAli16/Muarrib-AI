@@ -741,5 +741,7 @@ window.I18N.ar = {
   "sh.unlinkText": "الجدول وترجمات المشروع يبقيان كما هما.",
   "sh.synced": "زومن: سُحب {p}، دُفع {u}، أضيف {a}، تعارض {c}",
   "job.sheets": "جارٍ العمل على Google Sheets…",
-  "job.sheets_connect": "بانتظار السماح في المتصفح…"
+  "job.sheets_connect": "بانتظار السماح في المتصفح…",
+  "sh.waiting": "صفحة Google مفتوحة في المتصفح: اسمح بالوصول. إن رفض Google، اضغط «ربط» مرة أخرى بعد إصلاح السبب.",
+  "sh.connected": "رُبط حساب Google"
 };
