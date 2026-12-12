@@ -269,7 +269,7 @@ html[dir="ltr"] .toggle.on::after { transform: translateX(18px); }
 .empty .art { width: 72px; height: 72px; border-radius: var(--r-xl); background: var(--accent-soft); color: var(--accent);
   display: grid; place-items: center; }
 .empty .art .ic { width: 34px; height: 34px; }
-.empty h3 { color: var(--text); font-size: var(--fs-lg); }
+.empty h2 { color: var(--text); font-size: var(--fs-lg); }
 
 .alert { display: flex; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); font-size: var(--fs-sm);
   border: 1px solid; align-items: flex-start; }
@@ -308,12 +308,11 @@ dialog.modal[open] { display: flex; flex-direction: column; animation: pop var(-
 /* toasts */
 .toasts { position: fixed; bottom: calc(var(--statusbar-h) + 14px); inset-inline-end: 16px; z-index: 120; display: flex;
   flex-direction: column; gap: 8px; }
-.toast { display: flex; align-items: center; gap: 10px; background: var(--bg-surface); border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--accent); border-radius: var(--r-md); padding: 10px 14px; box-shadow: var(--shadow-lg);
+.toast { display: flex; align-items: center; gap: 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 14px; box-shadow: var(--shadow-lg);
   font-size: var(--fs-sm); max-width: 420px; animation: pop var(--ease); }
-.toast.ok { border-inline-start-color: var(--success); }
+.toast.ok { border-color: rgba(16, 185, 129, 0.45); }
 .toast.ok .ic { color: var(--success); }
-.toast.err { border-inline-start-color: var(--danger); }
+.toast.err { border-color: rgba(239, 68, 68, 0.5); }
 .toast.err .ic { color: var(--danger); }
 
 [data-tip] { position: relative; }

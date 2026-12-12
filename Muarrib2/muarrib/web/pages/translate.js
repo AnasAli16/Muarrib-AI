@@ -157,8 +157,8 @@ Pages.translate = {
     $("#gridBody").innerHTML = this.rows.map((r) => this.rowHtml(r)).join("");
     $("#edEmpty").classList.toggle("hidden", this.rows.length > 0);
     $("#grid").classList.toggle("hidden", !this.rows.length && !this.loading);
-    if (!this.total) { $("#edEmpty h3").textContent = t("ed.noLinesTitle"); $("#edEmpty p").textContent = t("ed.noLinesText"); }
-    else { $("#edEmpty h3").textContent = t("ed.emptyTitle"); $("#edEmpty p").textContent = t("ed.emptyText"); }
+    if (!this.total) { $("#edEmpty h2").textContent = t("ed.noLinesTitle"); $("#edEmpty p").textContent = t("ed.noLinesText"); }
+    else { $("#edEmpty h2").textContent = t("ed.emptyTitle"); $("#edEmpty p").textContent = t("ed.emptyText"); }
     this.footer();
     this.paintSel();
   },

@@ -57,7 +57,7 @@ Pages.qa = {
   render() {
     const manual = App.S.settings?.review_web === "manual";
     if (!this.rows.length) {
-      $("#qaTable").innerHTML = `<div class="empty"><div class="art">${icon("shield-check")}</div><h3>${esc(t("qa.cleanTitle"))}</h3><p>${esc(t("qa.cleanText"))}</p></div>`;
+      $("#qaTable").innerHTML = `<div class="empty"><div class="art">${icon("shield-check")}</div><h2>${esc(t("qa.cleanTitle"))}</h2><p>${esc(t("qa.cleanText"))}</p></div>`;
       return;
     }
     $("#qaTable").innerHTML = `<div class="qa-row head"><input type="checkbox" id="qaChkAll"><span>${esc(t("ed.colSrc"))}</span><span>${esc(t("ed.colAr"))}</span><span></span></div>`

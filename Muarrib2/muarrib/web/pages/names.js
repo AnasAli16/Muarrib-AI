@@ -77,7 +77,7 @@ Pages.names = {
       ? t("nm.count", { n: fmt(this.rows.length), ok: fmt(done), wait: fmt(this.rows.length - done), shown: fmt(rows.length) })
       : "";
     if (!this.rows.length) {
-      $("#nmTable").innerHTML = `<div class="empty"><div class="art">${icon("users")}</div><h3>${esc(t("nm.emptyTitle"))}</h3><p>${esc(t("nm.emptyText"))}</p></div>`;
+      $("#nmTable").innerHTML = `<div class="empty"><div class="art">${icon("users")}</div><h2>${esc(t("nm.emptyTitle"))}</h2><p>${esc(t("nm.emptyText"))}</p></div>`;
       return;
     }
     const kindName = (k) => t("nm.kind." + k);
