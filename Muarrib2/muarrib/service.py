@@ -1962,7 +1962,83 @@ class Service:
         self.save_settings({"lm_profiles": profiles})
         return {"ok": True, "profile": prof}
 
-    # ------------------------------------------------------------------ translation providers
+    # ------------------------------------------------------------------ import / export (core/exchange.py)
+    def export_lines(self, path: str, fmt: str = "", columns: list | None = None, statuses: list | None = None,
+                     only: list | None = None) -> dict:
+        """Write the project's lines to a file: the columns chosen, the statuses chosen (none = all),
+        or only the given lines (the editor's selection)."""
+        from .core import exchange
+        if err := self._need_project():
+            return err
+        want = set(statuses or [])
+        pick = set(only or [])
+        data = [{"key": "", "src": src, "ar": ar or "", "status": st, "note": note}
+                for src, ar, st, note, _upd, _seq in self._lines()
+                if (not want or st in want) and (not pick or src in pick)]
+        if not data:
+            return {"ok": False, "error": "لا أسطر بهذه الحالات"}
+        p = self.project
+        try:
+            exchange.write(path, data, fmt or None, columns or ("src", "ar", "status", "note"),
+                           src_lang=p.get("source_lang") if p.get("source_lang") not in (None, "", "auto") else "en",
+                           tgt_lang=p.get("target_lang") or "ar")
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"تعذّر التصدير: {e}"}
+        self.log(f"صُدّر {len(data)} سطراً إلى {path}")
+        return {"ok": True, "count": len(data), "path": path}
+
+    def _import_table(self, path: str, mapping: dict | None):
+        from .core import exchange
+        t = exchange.read(path)
+        m = {k: v for k, v in (mapping or {}).items() if v in t.columns} or exchange.guess_mapping(t.columns)
+        return t, m, exchange.rows(t, m)
+
+    def import_preview(self, path: str, mapping: dict | None = None, mode: str = "keep_reviewed",
+                       add_new: bool = False) -> dict:
+        """What importing this file would do, without changing anything: its columns, the guessed
+        (or given) column for each field, a few rows, and the counts for the merge mode."""
+        from .core import exchange
+        if err := self._need_project():
+            return err
+        try:
+            t, m, data = self._import_table(path, mapping)
+        except Exception as e:  # noqa: BLE001 - shown in the dialog
+            return {"ok": False, "error": f"تعذّر قراءة الملف: {e}"}
+        current = {src: (ar, st) for src, ar, st, *_ in self._lines()}
+        *_, stats = exchange.plan_import(data, current, mode, add_new)
+        return {"ok": True, "format": t.fmt, "columns": t.columns, "mapping": m, "stats": stats,
+                "sample": data[:6], "needs_src": "src" not in m}
+
+    def import_apply(self, path: str, mapping: dict | None = None, mode: str = "keep_reviewed",
+                     add_new: bool = False) -> dict:
+        from .core import exchange
+        if err := self._need_project():
+            return err
+        try:
+            _t, _m, data = self._import_table(path, mapping)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"تعذّر قراءة الملف: {e}"}
+        lines = self._lines()
+        current = {src: (ar, st) for src, ar, st, *_ in lines}
+        writes, statuses, notes, new, stats = exchange.plan_import(data, current, mode, add_new)
+        tc = self._tc()
+        try:
+            if new:  # lines the project didn't have (brought from outside): after the others
+                tc.set_order([l[0] for l in lines] + new)
+            tc.set_lines(writes, source="import", force=(mode == "replace_all"))
+            by_status: dict = {}
+            for src, st in statuses.items():
+                by_status.setdefault(st, []).append(src)
+            for st, srcs in by_status.items():
+                tc.set_status(srcs, st, source="import")
+            for src, note in notes.items():
+                tc.set_note(src, note)
+        finally:
+            tc.close()
+        self.log(f"استيراد {Path(path).name}: كُتب {stats['write']} سطراً، أُبقي {stats['kept']}، "
+                 f"جديد {stats['new']}{'' if add_new else ' (لم يُضف)'}.")
+        return {"ok": True, "stats": stats, "counts": projects.stats(self.project["id"])}
+
     @staticmethod
     def open_url(url: str) -> dict:
         """A documentation or «get a key» page in the default browser (https only)."""
