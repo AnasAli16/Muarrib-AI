@@ -5,7 +5,7 @@
 Then open http://127.0.0.1:8766/index.html?dev. The page's calls (window.pywebview.api.x(...)) become
 POST /api/x, and Service events reach it through GET /events (long polling). File dialogs answer
 "" (no dialog). Listens on 127.0.0.1 only: a tool for development, never shipped.
-Without --real, projects and settings live in a temporary folder, so nothing of the user's changes.
+Without --real, projects, settings and keys live in a temporary folder, so nothing of the user's changes.
 """
 from __future__ import annotations
 
@@ -83,6 +83,8 @@ def main():
         tmp = Path(tempfile.mkdtemp(prefix="muarrib-dev-"))
         svc.SETTINGS_FILE = tmp / "settings.json"
         projects.PROJECTS_DIR = tmp / "projects"
+        from .core import secrets
+        secrets.FILE = tmp / "secrets.bin"
         print(f"sandbox: {tmp}")
     s = svc.Service()
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(s))

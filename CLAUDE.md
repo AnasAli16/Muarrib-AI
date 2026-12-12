@@ -10,6 +10,8 @@
   ومثالا الشكل في `docs/مثال لواجهة البرنامج 1.html` و`2.html` (يُنقل الشكل إلى CSS محلي، بلا Tailwind CDN ولا خطوط من الإنترنت).
 - اسم البرنامج «مُعرّب» فقط؛ `Muarrib2` اسم المجلد. الأصل `Muarrib` لا يُمس.
 - الترجمة السحابية مسموحة في Muarrib2 فقط (2026-12-12)؛ LM Studio الافتراضي، و Claude لا يكتب ترجمات اللعبة.
+- محركات الترجمة في `muarrib/core/providers/` (`registry.ALL`)، والمفاتيح مشفّرة بـ DPAPI في `Muarrib2/secrets.bin` (`core/secrets.py`)،
+  لا في `settings.json`. المحرك لكل مشروع (`project.settings.provider`) أو الافتراضي (`provider`)، والسلسلة الاحتياطية `fallback`.
 - الاختبارات: `python -X utf8 -m unittest discover -s tests` من `Muarrib2`.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
   (الخدمة الحقيقية، والمشاريع والإعدادات في مجلد مؤقت؛ `--real` للحقيقية).

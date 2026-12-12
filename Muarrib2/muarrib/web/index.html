@@ -432,22 +432,89 @@
 
     <!-- ===================================== translation engines -->
     <section class="page" id="page-engines">
-      <div class="page-body col gap-4" style="max-width:900px">
-        <div class="card">
-          <div class="card-title"><i data-icon="cpu" class="sm"></i><span>LM Studio</span><span class="badge ok" data-i18n="lm.default"></span>
-            <span class="grow"></span><button class="btn sm ghost" id="lmCheck"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="lm.check"></span></button></div>
-          <p class="hint" style="margin-bottom:12px" data-i18n="lm.intro"></p>
-          <div id="lmState"></div>
-          <div class="row gap-3 wrap" style="margin-top:14px">
-            <div class="field grow"><label data-i18n="lm.mainModel"></label><select class="input" id="lmModel"></select></div>
-            <div class="field grow"><label data-i18n="lm.url"></label><input class="input ltr" id="lmUrl"></div>
+      <div class="page-body eng-grid">
+        <aside class="col gap-3">
+          <div class="card flush eng-side">
+            <div class="toolbar"><div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="engSearch" data-i18n-ph="eng.search"></div></div>
+            <div class="eng-list" id="engList"></div>
           </div>
-          <div class="row gap-2 wrap" style="margin-top:14px">
-            <button class="btn" id="lmPrepare"><i data-icon="play" class="sm"></i><span data-i18n="lm.prepare"></span></button>
-            <button class="btn" id="lmDownload"><i data-icon="download" class="sm"></i><span data-i18n="lm.download"></span></button>
+          <div class="card">
+            <div class="card-title"><i data-icon="list-ordered" class="sm"></i><span data-i18n="eng.fbTitle"></span></div>
+            <p class="hint" style="margin-bottom:8px" data-i18n="eng.fbHint"></p>
+            <div class="col gap-1" id="fbList"></div>
+            <select class="input sm" id="fbAdd" style="margin-top:8px"></select>
+            <div class="setting" style="padding-bottom:0"><div><div class="bold small" data-i18n="eng.keepGoing"></div><div class="hint" data-i18n="eng.keepGoingHint"></div></div><button class="toggle" id="fbKeep"></button></div>
+          </div>
+        </aside>
+        <div class="col gap-4 eng-panel">
+          <div class="card">
+            <div class="row gap-3 wrap">
+              <div class="grow"><div class="h-lg bold" id="engName"></div><div class="hint" id="engDesc"></div></div>
+              <button class="btn sm ghost" id="engDocs"><i data-icon="external-link" class="sm"></i><span></span></button>
+              <button class="btn sm" id="engProject"><i data-icon="folder-check" class="sm"></i><span></span></button>
+              <button class="btn sm primary" id="engDefault"><i data-icon="star" class="sm"></i><span></span></button>
+            </div>
+            <div class="alert warn hidden" id="engUnofficial" style="margin-top:12px"><i data-icon="triangle-alert"></i><div data-i18n="eng.unofficialText"></div></div>
+          </div>
+          <div class="card hidden" id="lmCard">
+            <div class="card-title"><i data-icon="cpu" class="sm"></i><span>LM Studio</span><span class="badge ok" data-i18n="lm.default"></span>
+              <span class="grow"></span><button class="btn sm ghost" id="lmCheck"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="lm.check"></span></button></div>
+            <p class="hint" style="margin-bottom:12px" data-i18n="lm.intro"></p>
+            <div id="lmState"></div>
+            <div class="row gap-3 wrap" style="margin-top:14px">
+              <div class="field grow"><label data-i18n="lm.mainModel"></label><select class="input" id="lmModel"></select></div>
+              <div class="field grow"><label data-i18n="lm.url"></label><input class="input ltr" id="lmUrl"></div>
+            </div>
+            <div class="row gap-2 wrap" style="margin-top:14px">
+              <button class="btn" id="lmPrepare"><i data-icon="play" class="sm"></i><span data-i18n="lm.prepare"></span></button>
+              <button class="btn" id="lmDownload"><i data-icon="download" class="sm"></i><span data-i18n="lm.download"></span></button>
+            </div>
+          </div>
+          <div class="card" id="engKeysBox">
+            <div class="card-title"><i data-icon="key-round" class="sm"></i><span data-i18n="eng.keys"></span></div>
+            <div class="row gap-2 wrap" id="engKeysSaved"></div>
+            <textarea class="input ltr" id="engKeys" rows="2" spellcheck="false" style="margin-top:10px" data-i18n-ph="eng.keysPh"></textarea>
+            <div class="row gap-2" style="margin-top:8px"><span class="hint grow" data-i18n="eng.keysHint"></span>
+              <button class="btn sm" id="engKeysSave"><i data-icon="lock" class="sm"></i><span data-i18n="eng.saveKeys"></span></button></div>
+          </div>
+          <div class="card" id="engConn">
+            <div class="card-title"><i data-icon="plug" class="sm"></i><span data-i18n="eng.conn"></span></div>
+            <div class="eng-fields">
+              <div class="field"><label data-i18n="eng.url"></label><input class="input ltr" id="engUrl"></div>
+              <div class="field"><label data-i18n="eng.region"></label><input class="input ltr" id="engRegion" placeholder="westeurope"></div>
+              <div class="field"><label data-i18n="eng.email"></label><input class="input ltr" id="engEmail" type="email"></div>
+              <div class="field"><label data-i18n="eng.model"></label>
+                <div class="pathfield"><input class="input ltr" id="engModel" list="engModelList"><button class="btn" id="engModels"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="eng.models"></span></button></div>
+                <datalist id="engModelList"></datalist></div>
+            </div>
+            <div class="setting hidden" id="engAiBox" style="padding-bottom:0"><div class="bold small" data-i18n="eng.temp"></div>
+              <div class="row gap-2"><input type="range" class="range" id="engTemp" min="0" max="1.5" step="0.1" style="width:180px"><span class="mono small" id="engTempV"></span></div></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i data-icon="layers" class="sm"></i><span data-i18n="eng.batches"></span></div>
+            <p class="hint" style="margin-bottom:10px" data-i18n="eng.batchesHint"></p>
+            <div class="eng-nums">
+              <div class="field"><label data-i18n="eng.b.batch_size"></label><input class="input num" type="number" min="1" data-b="batch_size"></div>
+              <div class="field"><label data-i18n="eng.b.max_chars"></label><input class="input num" type="number" min="100" data-b="max_chars"></div>
+              <div class="field"><label data-i18n="eng.b.parallel"></label><input class="input num" type="number" min="1" max="16" data-b="parallel"></div>
+              <div class="field"><label data-i18n="eng.b.timeout"></label><input class="input num" type="number" min="5" data-b="timeout"></div>
+              <div class="field"><label data-i18n="eng.b.delay"></label><input class="input num" type="number" min="0" step="0.1" data-b="delay"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i data-icon="flask-conical" class="sm"></i><span data-i18n="eng.trial"></span></div>
+            <div class="row gap-2"><button class="btn" id="engTest"><i data-icon="plug-zap" class="sm"></i><span data-i18n="eng.test"></span></button>
+              <div class="eng-result hidden grow" id="engResult"></div></div>
+            <div class="row gap-2" style="margin-top:10px"><input class="input ltr grow" id="engTryText" data-i18n-ph="eng.tryPh">
+              <button class="btn" id="engTry"><i data-icon="languages" class="sm"></i><span data-i18n="eng.try"></span></button></div>
+            <div class="eng-try" id="engTryOut" dir="auto"></div>
+          </div>
+          <div class="row gap-2">
+            <span class="grow"></span>
+            <button class="btn ghost" id="engReset"><i data-icon="rotate-ccw" class="sm"></i><span data-i18n="eng.reset"></span></button>
+            <button class="btn primary" id="engSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button>
           </div>
         </div>
-        <div class="alert info"><i data-icon="info"></i><div data-i18n="lm.more"></div></div>
       </div>
     </section>
 

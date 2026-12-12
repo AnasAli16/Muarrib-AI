@@ -39,8 +39,11 @@ def _protected(p: Path) -> bool:
     p = Path(p).resolve()
     return any(p == d.resolve() or d.resolve() in p.parents for d in PROTECTED_DIRS)
 
-# Translation is local only (LM Studio): Google and Claude are not offered for translating
+# The old settings page's choice (the engines page lists every provider: core/providers/registry.py)
 PROVIDERS = {"local": "LM Studio على جهازك (مجاني، بدون إنترنت)"}
+# What a provider's settings may hold (its keys go to secrets.bin, never here)
+PROVIDER_FIELDS = ("url", "model", "region", "email", "temperature", "batch_size", "max_chars", "parallel",
+                   "timeout", "delay")
 DIALECT_LABELS = {"msa": "فصحى", "gulf": "خليجي", "egyptian": "مصري", "levantine": "شامي"}
 # Text processing each engine needs: Unreal shapes Arabic itself (HarfBuzz); most others don't
 ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste": "full_rtl",
@@ -777,7 +780,8 @@ class Service:
 
         def job():
             nonlocal notes
-            self._lm_prepare()
+            if self._uses_local():
+                self._lm_prepare()
             tr = self._translator()
             tr.retranslate = bool(retranslate)
             try:
@@ -813,10 +817,22 @@ class Service:
         gloss.update(self.cfg.get("glossary", {}))
         return gloss
 
+    def _provider_id(self) -> str:
+        """The open project's provider, else the app's default, else LM Studio."""
+        from .core.providers import registry
+        pid = self._pset("provider") or self.cfg.get("provider") or "local"
+        return pid if pid in registry.ALL else "local"
+
+    def _uses_local(self) -> bool:
+        return self._provider_id() == "local" or "local" in (self.cfg.get("fallback") or [])
+
     def _settings(self) -> Settings:
         c = self.cfg
-        return Settings(game_name=self._game_name(), provider="local",
-                        dialect=c.get("dialect", "msa"), source_lang=c.get("source_lang", "en"),
+        src = (self.project or {}).get("source_lang") or c.get("source_lang", "en")
+        return Settings(game_name=self._game_name(), provider=self._provider_id(),
+                        providers=c, fallback=list(c.get("fallback") or []), keep_going=bool(c.get("keep_going")),
+                        target_lang=(self.project or {}).get("target_lang") or "ar",
+                        dialect=c.get("dialect", "msa"), source_lang=src if src != "auto" else "en",
                         glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
                         context=bool(c.get("translate_context", False)),
                         player_gender=self._player_gender() if self.detection else "")
@@ -1945,6 +1961,111 @@ class Service:
         profiles[role] = prof
         self.save_settings({"lm_profiles": profiles})
         return {"ok": True, "profile": prof}
+
+    # ------------------------------------------------------------------ translation providers
+    @staticmethod
+    def open_url(url: str) -> dict:
+        """A documentation or «get a key» page in the default browser (https only)."""
+        import webbrowser
+        if not str(url).startswith("https://"):
+            return {"ok": False, "error": "رابط غير مسموح"}
+        webbrowser.open(url)
+        return {"ok": True}
+
+    def providers_list(self) -> dict:
+        """Every provider with its settings (never its keys: how many are saved, and their ends)."""
+        from .core import secrets
+        from .core.providers import registry
+        saved = self.cfg.get("providers") or {}
+        out = []
+        for pid, cls in registry.ALL.items():
+            keys = secrets.get(pid) if cls.needs_key else []
+            out.append({**cls.info(), "cfg": saved.get(pid) or {}, "keys": [secrets.mask(k) for k in keys],
+                        "ready": cls.needs_key is not True or bool(keys)})
+        return {"ok": True, "providers": out, "default": self.cfg.get("provider") or "local",
+                "project": self._pset("provider") or "", "fallback": list(self.cfg.get("fallback") or []),
+                "keep_going": bool(self.cfg.get("keep_going"))}
+
+    def provider_save(self, pid: str, values: dict) -> dict:
+        from .core.providers import registry
+        if pid not in registry.ALL:
+            return {"ok": False, "error": "محرك غير معروف"}
+        cur = dict((self.cfg.get("providers") or {}).get(pid) or {})
+        for k, v in (values or {}).items():
+            if k in PROVIDER_FIELDS:
+                if v in ("", None):
+                    cur.pop(k, None)
+                else:
+                    cur[k] = v
+        allp = dict(self.cfg.get("providers") or {})
+        allp[pid] = cur
+        self.save_settings({"providers": allp})
+        return {"ok": True}
+
+    def provider_keys(self, pid: str, keys: list) -> dict:
+        """Replace a provider's keys (one per line in the page; [] removes them)."""
+        from .core import secrets
+        from .core.providers import registry
+        if pid not in registry.ALL:
+            return {"ok": False, "error": "محرك غير معروف"}
+        try:
+            secrets.set(pid, [str(k) for k in keys or []])
+        except OSError as e:
+            return {"ok": False, "error": f"تعذّر حفظ المفتاح: {e}"}
+        return {"ok": True, "keys": [secrets.mask(k) for k in secrets.get(pid)]}
+
+    def provider_default(self, pid: str, scope: str = "app") -> dict:
+        """The provider used to translate: for every project, or only the open one ("" = the app's)."""
+        from .core.providers import registry
+        if pid and pid not in registry.ALL:
+            return {"ok": False, "error": "محرك غير معروف"}
+        if scope == "project":
+            if not self.project:
+                return {"ok": False, "error": "افتح مشروعاً أولاً"}
+            self.project = projects.update(self.project["id"], settings={"provider": pid})
+        else:
+            self.save_settings({"provider": pid or "local"})
+        return {"ok": True}
+
+    def provider_fallback(self, chain: list, keep_going: bool | None = None) -> dict:
+        from .core.providers import registry
+        values = {"fallback": [p for p in dict.fromkeys(chain or []) if p in registry.ALL]}
+        if keep_going is not None:
+            values["keep_going"] = bool(keep_going)
+        self.save_settings(values)
+        return {"ok": True}
+
+    def _provider(self, pid: str):
+        from .core.providers import registry
+        if pid == "local":
+            prof = lmstudio.profile(self.cfg, "translate")
+            os.environ["MUARRIB_LOCAL_URL"] = self.cfg.get("local_url") or "http://localhost:1234/v1"
+            os.environ["MUARRIB_LOCAL_MODEL"] = prof.get("model") or self.cfg.get("local_model", "")
+        return registry.create(pid, self.cfg)
+
+    def provider_test(self, pid: str, text: str = "") -> dict:
+        """Translate one sentence with this provider (its settings and keys as saved): a fixed one to
+        test the connection, or the user's own to try it."""
+        import time as _t
+        try:
+            p = self._provider(pid)
+            t0 = _t.time()
+            if text.strip():
+                out = p.translate_batch([text.strip()[:2000]], self._settings())
+                ar = (out or [None])[0]
+                if not ar:
+                    raise RuntimeError("لم يُرجع ترجمة")
+            else:
+                ar = p.test(self._settings())
+            return {"ok": True, "text": ar, "ms": int((_t.time() - t0) * 1000)}
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            return {"ok": False, "error": str(e)}
+
+    def provider_models(self, pid: str) -> dict:
+        try:
+            return {"ok": True, "models": self._provider(pid).models()}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
 
     def lm_status(self) -> dict:
         try:

@@ -32,6 +32,8 @@ Muarrib/dist/
 
 # Muarrib2 (new version): same exclusions
 Muarrib2/settings.json
+Muarrib2/secrets.bin
+Muarrib2/secrets.tmp
 Muarrib2/cache/
 Muarrib2/chats/
 Muarrib2/work/
