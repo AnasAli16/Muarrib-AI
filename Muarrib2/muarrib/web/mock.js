@@ -1,0 +1,61 @@
+// A stand-in service for previewing the interface in a browser (index.html?mock). Never used in the app.
+"use strict";
+(function () {
+  if (!/[?&]mock\b/.test(location.search)) return;
+  const lines = [
+    ["Press {button_start} to begin your ascent.", "اضغط {button_start} لتبدأ رحلة الصعود.", "reviewed", "", "Hornet"],
+    ["You dare tread upon Pharloom, little spider?\\nYour silk will unravel here.", "أتجرئين على وطء أرض فارلوم أيتها العنكبوتة الصغيرة؟\\nسيتلاشى حريرك هنا.", "translated", "مخاطبة أنثى", "Lace"],
+    ["Grants +{amount}% Nail damage when HP is below 25%.", "يمنح ضرر مسمار إضافي عندما تقل الصحة.", "needs_review", "", ""],
+    ["OK", "OK", "copied", "", ""],
+    ["Sing loud, sing clear, until the Citadel gates open!", "", "untranslated", "", "Sherma"],
+    ["A traveler! It has been ages since anyone came down the well.", "", "untranslated", "", "Elder"],
+    ["Show me you can accept this kingdom's past, <b>{PLAYER_NAME}</b>!", "أرني أنك قادر على تقبّل ماضي هذه المملكة يا <b>{PLAYER_NAME}</b>!", "translated", "", ""],
+  ];
+  for (let i = 0; i < 60; i++) lines.push([`Item description number ${i + 1}: a relic of the old kingdom.`, i % 3 ? `وصف الغرض رقم ${i + 1}: أثر من المملكة القديمة.` : "", i % 3 ? "translated" : "untranslated", "", ""]);
+  const counts = () => {
+    const c = { untranslated: 0, translated: 0, reviewed: 0, copied: 0, needs_review: 0 };
+    lines.forEach((l) => c[l[2]]++);
+    c.total = lines.length;
+    c.progress = Math.round((100 * (c.translated + c.reviewed + c.copied)) / c.total);
+    return c;
+  };
+  let project = null;
+  const projects = [
+    { id: "silksong-1a2b3c", name: "Hollow Knight: Silksong", engine: "unity_il2cpp", engine_name: "Unity (IL2CPP)", source_lang: "en", target_lang: "ar", updated: "2026-12-12T20:10:00", game_path: "D:\\Steam\\Silksong", game_found: true, shared: {}, settings: {} },
+    { id: "celeste-9f8e7d", name: "Celeste", engine: "celeste", engine_name: "Celeste", source_lang: "en", target_lang: "ar", updated: "2026-12-01T10:00:00", game_path: "D:\\Steam\\Celeste", game_found: false, shared: {}, settings: {} },
+  ];
+  projects.forEach((p) => { p.stats = counts(); });
+  projects[1].stats = { untranslated: 120, translated: 800, reviewed: 3000, copied: 40, needs_review: 12, total: 3972, progress: 97 };
+  const ok = (x = {}) => Promise.resolve({ ok: true, ...x });
+  const api = {
+    state: () => Promise.resolve({ settings: { onboarded: false }, project, game: project ? { path: project.game_path, engine_name: project.engine_name, installed: false } : null,
+      dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" } }),
+    save_settings: () => ok(),
+    projects_list: () => ok({ projects: projects.map((p) => ({ ...p, open: project && project.id === p.id })) }),
+    project_open: (id) => { project = { ...projects.find((p) => p.id === id), stats: counts() }; return ok({ project, game: { path: project.game_path, engine_name: project.engine_name, installed: false } }); },
+    game_art: () => Promise.resolve(""),
+    steam_games: () => Promise.resolve([{ name: "Hollow Knight", path: "D:\\Steam\\Hollow Knight", appid: "367520" }]),
+    detect_game: (p) => ok({ path: p, engine: "unity_mono", engine_name: "Unity (Mono)", supported: true, name: "Hollow Knight" }),
+    counts: () => ok({ counts: counts(), undo: "تعديل ترجمة", redo: "" }),
+    rows: (q, field, rx, cs, st, sp, notes, sort, desc, off, lim) => {
+      let out = lines.map((l, i) => ({ n: i + 1, src: l[0], ar: l[1], status: l[2], note: l[3], speaker: l[4], issues: l[2] === "needs_review" ? ["رمز ناقص: {amount}"] : [] }));
+      if (st && st.length) out = out.filter((r) => st.includes(r.status));
+      if (q) out = out.filter((r) => r.src.toLowerCase().includes(q.toLowerCase()) || r.ar.includes(q));
+      return ok({ rows: out.slice(off, off + lim), matched: out.length, total: lines.length, offset: off });
+    },
+    line_detail: (src) => { const i = lines.findIndex((l) => l[0] === src); const l = lines[i];
+      return ok({ src, ar: l[1], status: l[2], note: l[3], n: i + 1, speaker: l[4], before: lines.slice(Math.max(0, i - 2), i).map((x) => ({ src: x[0], ar: x[1] })),
+        after: lines.slice(i + 1, i + 3).map((x) => ({ src: x[0], ar: x[1] })), glossary: { Pharloom: "فارلوم" }, similar: [{ src: "Your silk will fade here.", ar: "سيتلاشى حريرك هنا.", score: 84 }] }); },
+    set_translation: (src, ar) => { const l = lines.find((x) => x[0] === src); l[1] = ar; l[2] = ar ? (ar === src ? "copied" : "translated") : "untranslated"; return ok({ status: l[2], counts: counts() }); },
+    set_status: (srcs, st) => { lines.filter((l) => srcs.includes(l[0])).forEach((l) => { l[2] = st; }); return ok({ counts: counts() }); },
+    apply_methods: () => ok({ engine_name: project?.engine_name, known: true, chosen: "inject", methods: [
+      { id: "inject", label: "حقن ملفات جديدة", label_en: "Inject new files", works: true, desc: "BepInEx و XUnity وإضافة مُعرّب للخط والاتجاه." },
+      { id: "replace", label: "استبدال ملفات اللعبة", label_en: "Replace game files", works: false, desc: "لم أجد جدول نصوص معروفاً في ملفات هذه اللعبة." },
+      { id: "folder", label: "ملفات في مجلد منفصل", label_en: "Files in a separate folder", works: true, desc: "تُنسخ الملفات المعرّبة إلى مجلد خارج اللعبة." }] }),
+  };
+  const handler = { get: (o, k) => o[k] || (() => ok()) };
+  setTimeout(() => {
+    window.pywebview = { api: new Proxy(api, handler) };
+    window.dispatchEvent(new Event("pywebviewready"));
+  }, 50);
+})();

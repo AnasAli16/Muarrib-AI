@@ -1,420 +1,402 @@
-<!doctype html>
-<html lang="ar" dir="rtl">
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مُعرّب</title>
 <link rel="stylesheet" href="app.css">
+<script src="i18n/ar.js"></script>
+<script src="i18n/en.js"></script>
+<script src="icons.js"></script>
+<script>
+  // theme and language before the first paint (no flash)
+  try {
+    const p = JSON.parse(localStorage.getItem("muarrib.ui") || "{}");
+    const th = p.theme === "light" || p.theme === "dark" ? p.theme
+      : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = th;
+    if (p.lang === "en") { document.documentElement.lang = "en"; document.documentElement.dir = "ltr"; }
+  } catch (e) {}
+</script>
 </head>
 <body>
-<aside class="side">
-  <div class="brand"><span class="logo">ع</span><div><b>مُعرّب</b><small>تعريب الألعاب على جهازك</small></div></div>
-  <nav>
-    <a data-page="games" class="active"><i>🎮</i>الألعاب</a>
-    <a data-page="arabize"><i>✨</i>التعريب</a>
-    <a data-page="names"><i>🏷️</i>الأسماء</a>
-    <a data-page="review"><i>🔍</i>التدقيق</a>
-    <a data-page="images"><i>🖼</i>الصور</a>
-    <a data-page="assistant"><i>💬</i>المساعد</a>
-    <a data-page="installer"><i>📦</i>برنامج التثبيت</a>
-    <a data-page="textfiles"><i>📄</i>ملفات نصية</a>
-    <a data-page="settings"><i>⚙️</i>الإعدادات</a>
-  </nav>
-  <div class="side-game" id="sideGame"></div>
-</aside>
-
-<main>
-  <!-- Games -->
-  <section id="page-games" class="page active">
-    <header><h1>اختر لعبة</h1><p>الألعاب المثبتة في Steam، أو اختر مجلد أي لعبة أخرى.</p></header>
-    <div class="row gap">
-      <input id="gameFilter" placeholder="ابحث عن لعبة…">
-      <button class="ghost" id="btnPickFolder">📁 مجلد لعبة آخر…</button>
+<div class="app" id="app">
+  <!-- ============================================================ sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">ع</div>
+      <div class="brand-text grow">
+        <div class="brand-name" data-i18n="app.name"></div>
+        <div class="brand-sub" data-i18n="app.tagline"></div>
+      </div>
+      <button class="btn ghost icon sm" id="collapse" data-i18n-title="nav.collapse"><i data-icon="panel-right" class="flip-rtl"></i></button>
     </div>
-    <h2 id="recentTitle" class="hidden">آخر الألعاب</h2>
-    <div class="grid" id="recent"></div>
-    <h2>ألعاب Steam</h2>
-    <div class="grid" id="games"><div class="muted">جاري البحث عن الألعاب…</div></div>
-  </section>
-
-  <!-- Arabize -->
-  <section id="page-arabize" class="page">
-    <div class="empty" data-needs-game>اختر لعبة من صفحة «الألعاب» أولاً.</div>
-    <div data-game-only>
-      <header class="game-head">
-        <div><h1 id="gName"></h1><p id="gEngine" class="muted"></p></div>
-        <span id="gBadge" class="badge"></span>
-      </header>
-      <div id="gLost" class="card lost hidden">
-        <h2>⚠️ عادت ملفات اللعبة الأصلية</h2>
-        <p id="gLostText"></p>
-        <button id="btnReapply" class="primary">إعادة التعريب الآن</button>
-      </div>
-      <div class="card">
-        <h2>الطريقة</h2>
-        <p id="gMethod"></p>
-        <p class="muted small" id="gStats"></p>
-      </div>
-      <div class="cols">
-        <div class="card">
-          <h2>خيارات الترجمة</h2>
-          <label>اللهجة <select id="qDialect"></select></label>
-          <label>التشكيل <select id="qTashkeel"></select></label>
-          <label title="العربية تذكّر وتؤنث «أنت» والأفعال: أخبر النموذج من هو اللاعب في هذه اللعبة. «يختاره اللاعب» يطلب صياغة لا تُظهر الجنس.">
-            جنس اللاعب (المخاطَب بـ «أنت») <select id="qPlayer"></select></label>
-          <label class="check" title="يرسل مع كل دفعة الأسطر السابقة واسم المتكلم: ترجمة أدق للضمائر والمخاطَب، لكنها أبطأ. المدقق يستعمل السياق دائماً.">
-            <input type="checkbox" id="qContext"> سياق الأسطر السابقة (أدق، لكنه أبطأ)</label>
-          <label>مزود الترجمة <select id="qProvider"></select></label>
-          <div class="role-box" data-role="translate"></div>
-        </div>
-        <div class="card">
-          <h2>قاموس أسماء اللعبة</h2>
-          <p class="muted small">سطر لكل اسم:  English = عربي. يُستخدم في الترجمة والتدقيق.</p>
-          <textarea id="gGlossary" rows="7" dir="ltr"></textarea>
-          <button class="ghost small" id="btnSaveGloss">حفظ القاموس</button>
-        </div>
-      </div>
-      <div class="card hidden" id="gFontCard">
-        <h2>خط اللعبة</h2>
-        <div class="row gap wrap">
-          <select id="gFont" class="grow"></select>
-          <button class="ghost small" id="btnFontAdd" title="أضف ملف خط (ttf أو otf) فيه حروف عربية">+ إضافة خط…</button>
-        </div>
-        <div class="font-sample" id="gFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. ٠١٢٣٤٥٦٧٨٩</div>
-        <p class="muted small">لكل لعبة خطها. يُطبَّق في التعريب القادم أو بزر «تطبيق الترجمات المحفوظة».</p>
-      </div>
-      <div class="card hidden" id="gSizeCard">
-        <h2>حجم النص العربي في اللعبة</h2>
-        <div class="row gap size-row">
-          <span class="muted small">أصغر</span>
-          <input type="range" id="gSize" min="50" max="200" step="5" value="100">
-          <span class="muted small">أكبر</span>
-          <b id="gSizeVal" class="size-val">100%</b>
-          <button class="ghost small" id="btnSizeReset" title="الحجم الذي يختاره مُعرّب">افتراضي</button>
-        </div>
-        <p class="muted small" id="gSizeHint">إن خرج النص من مربع الحوار صغّره، وإن صعبت قراءته كبّره. 100% يناسب أغلب الألعاب.</p>
-        <button class="ghost small hidden" id="btnSizeApply">تطبيق الحجم على اللعبة الآن</button>
-      </div>
-      <div class="actions">
-        <button class="primary big" id="btnArabize">✨ ابدأ التعريب</button>
-        <button class="ghost" id="btnApply" title="بناء التعريب من الترجمات المحفوظة بدون تشغيل النموذج">تطبيق الترجمات المحفوظة</button>
-        <button class="ghost hidden" id="btnServer">تشغيل خادم الترجمة</button>
-        <button class="ghost hidden" id="btnImages" title="يقرأ النموذج النصوص المرسومة في صور اللعبة ذات الخلفية السادة أو الشفافة، ثم تُترجم وتُرسم بالعربية مكانها">🖼 تعريب الصور</button>
-        <span class="grow"></span>
-        <button class="danger ghost" id="btnCache">مسح ذاكرة اللعبة</button>
-        <button class="danger ghost" id="btnRemove">إزالة التعريب من اللعبة</button>
-      </div>
-      <dialog id="cacheDlg">
-        <h2>مسح ذاكرة <span id="cacheGame"></span></h2>
-        <p class="muted small">ما يحفظه مُعرّب لهذه اللعبة خارج مجلدها. الحذف نهائي، وملفات اللعبة نفسها لا تُمس.</p>
-        <label class="check"><input type="checkbox" data-kind="translations" checked> <span>الترجمات المحفوظة</span></label>
-        <label class="check"><input type="checkbox" data-kind="work" checked> <span>ملفات العمل (نصوص مستخرجة وخطوط)</span></label>
-        <label class="check"><input type="checkbox" data-kind="tools"> <span>الأدوات المنزّلة لها (BepInEx و XUnity)</span></label>
-        <label class="check"><input type="checkbox" data-kind="glossary"> <span>قاموس الأسماء وملاحظات اللعبة</span></label>
-        <div class="actions">
-          <button class="primary" id="btnCacheGo">حذف المحدد</button>
-          <button class="ghost" id="btnCacheNo">إلغاء</button>
-        </div>
-      </dialog>
-      <label class="check"><input type="checkbox" id="optExport"> تصدير فقط (لا تعدّل اللعبة، احفظ الملفات في مجلد الإخراج)</label>
-    </div>
-  </section>
-
-  <!-- Names -->
-  <section id="page-names" class="page">
-    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
-    <div data-game-only>
-      <header><h1>أسماء اللعبة</h1><p>أسماء الشخصيات والأماكن تُستخرج من بيانات اللعبة ونصوصها (ومن الإنترنت إن أردت)،
-        ويقترح النموذج المحلي اسماً عربياً لكل منها. المعتمد منها يدخل قاموس اللعبة فتُترجم به كل الأسطر بنفس الاسم.</p></header>
-      <div class="card role-card">
-        <div class="role-box" data-role="review"></div>
-        <div class="row gap wrap">
-          <label class="check"><input type="checkbox" id="nmWeb"> 🌐 ابحث في الإنترنت عن شخصيات اللعبة (ويكي اللعبة ونتائج البحث)</label>
-          <label class="row gap small">أقل تكرار للاسم في النصوص <input type="number" id="nmMin" min="1" max="50" value="3" style="width:70px"></label>
-          <span class="grow"></span>
-          <button class="primary" id="btnNmExtract">🏷️ استخراج الأسماء واقتراح العربية</button>
-        </div>
-        <p class="muted small">ثلاثة مصادر: بيانات اللعبة (أسماء المتكلمين في Ren'Py، الأبطال في RPG Maker)، كلمات تبدأ بحرف كبير
-          وتتكرر وسط الجمل، وصفحات الإنترنت عن اللعبة. الأسماء المحذوفة لا تعود في الاستخراج القادم.</p>
-      </div>
-      <div class="card">
-        <div class="row gap wrap">
-          <input id="nmSearch" placeholder="ابحث في الأسماء…" class="grow">
-          <label class="check"><input type="checkbox" id="nmPending"> غير المعتمدة فقط</label>
-          <button class="ghost small" id="btnNmAdd">+ إضافة اسم</button>
-          <button class="ghost small" id="btnNmSuggest" title="يطلب من النموذج اسماً عربياً جديداً للأسماء المحددة غير المعتمدة">🤖 اقتراح جديد للمحدد</button>
-          <button class="ghost small" id="btnNmDelete">حذف المحدد</button>
-          <button class="primary small" id="btnNmApprove">✓ اعتماد المحدد</button>
-        </div>
-        <p class="muted small" id="nmCount"></p>
-        <div class="table names-table" id="nmTable"></div>
+    <nav class="nav" id="nav">
+      <div class="nav-group" data-i18n="nav.workspace"></div>
+      <button class="nav-item" data-page="projects"><i data-icon="folder-kanban"></i><span class="nav-label" data-i18n="page.projects.nav"></span></button>
+      <button class="nav-item" data-page="translate" data-needs="project"><i data-icon="languages"></i><span class="nav-label" data-i18n="page.translate.nav"></span><span class="count hidden" id="navUntranslated"></span></button>
+      <button class="nav-item" data-page="qa" data-needs="project"><i data-icon="shield-check"></i><span class="nav-label" data-i18n="page.qa.nav"></span></button>
+      <button class="nav-item" data-page="names" data-needs="project"><i data-icon="users"></i><span class="nav-label" data-i18n="page.names.nav"></span></button>
+      <button class="nav-item" data-page="images" data-needs="project"><i data-icon="image"></i><span class="nav-label" data-i18n="page.images.nav"></span></button>
+      <button class="nav-item" data-page="assistant" data-needs="project"><i data-icon="bot"></i><span class="nav-label" data-i18n="page.assistant.nav"></span></button>
+      <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
+      <button class="nav-item" data-page="installer" data-needs="project"><i data-icon="package"></i><span class="nav-label" data-i18n="page.installer.nav"></span></button>
+      <div class="nav-group" data-i18n="nav.tools"></div>
+      <button class="nav-item" data-page="engines"><i data-icon="cpu"></i><span class="nav-label" data-i18n="page.engines.nav"></span></button>
+      <button class="nav-item" data-page="guide"><i data-icon="book-open"></i><span class="nav-label" data-i18n="page.guide.nav"></span></button>
+      <button class="nav-item" data-page="settings"><i data-icon="settings"></i><span class="nav-label" data-i18n="page.settings.nav"></span></button>
+    </nav>
+    <div class="pcard hidden" id="pcard">
+      <div class="thumb" id="pcardThumb"></div>
+      <div class="pcard-text grow">
+        <div class="bold truncate" id="pcardName" dir="auto"></div>
+        <div class="xs muted truncate" id="pcardSub"></div>
+        <div class="row xs" style="margin-top:4px"><div class="bar grow"><i class="fill" id="pcardBar"></i></div><span id="pcardPct" class="mono"></span></div>
       </div>
     </div>
-  </section>
+  </aside>
 
-  <dialog id="namesDlg">
-    <h2>أسماء اللعبة قبل التعريب</h2>
-    <p id="namesDlgText" class="muted"></p>
-    <div class="actions">
-      <button class="primary" id="btnNamesGo">صفحة الأسماء</button>
-      <button class="ghost" id="btnNamesSkip">تابع التعريب</button>
-    </div>
-  </dialog>
-
-  <!-- Review -->
-  <section id="page-review" class="page">
-    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
-    <div data-game-only>
-      <header><h1>تدقيق التعريب</h1><p>اختر طريقة التدقيق. النموذج المحلي (LM Studio) يقترح التصحيحات، وأنت تقبلها أو ترفضها.</p></header>
-      <div class="card role-card">
-        <div class="role-box" data-role="review"></div>
-        <label>🌐 البحث في الإنترنت عن معنى الكلمات (مع اسم اللعبة) <select id="rvWeb"></select></label>
+  <!-- ============================================================ main -->
+  <main class="main">
+    <header class="page-head">
+      <div>
+        <h1 class="page-title"><span id="pageTitle"></span>
+          <button class="btn ghost icon sm" id="helpBtn" data-i18n-title="common.help"><i data-icon="circle-help"></i></button></h1>
+        <div class="page-desc" id="pageDesc"></div>
       </div>
-      <div class="modes">
-        <button class="mode" data-mode="auto"><b>🤖 كشف تلقائي</b><span>مُعرّب يبحث عن الأخطاء (كلمات إنجليزية، رموز ناقصة، نصوص غير مترجمة…) ثم يرسلها للنموذج.</span></button>
-        <button class="mode" data-mode="notes"><b>✍️ ملاحظاتي</b><span>اكتب ما الخطأ في السطر في الجدول بالأسفل، ثم أرسل الأسطر المحددة للنموذج.</span></button>
-        <button class="mode" data-mode="full"><b>📚 مراجعة كاملة</b><span>النموذج يقرأ كل الترجمات ويقترح تصحيحات (أبطأ).</span></button>
+      <!-- the open page's main buttons -->
+      <div class="page-actions" data-for="projects">
+        <button class="btn" id="btnImportOld"><i data-icon="history"></i><span data-i18n="projects.importOld"></span></button>
+        <button class="btn" id="btnImportProject"><i data-icon="file-down"></i><span data-i18n="projects.import"></span></button>
+        <button class="btn primary" id="btnNewProject"><i data-icon="plus"></i><span data-i18n="projects.new"></span></button>
       </div>
-
-      <div class="card hidden" id="proposals">
-        <div class="row between"><h2>التصحيحات المقترحة <span id="propCount" class="pill"></span></h2>
-          <div class="row gap"><button class="ghost small" id="btnAcceptAll">تحديد الكل</button>
-          <button class="primary small" id="btnSaveProps">حفظ المقبول</button></div></div>
-        <div id="propList"></div>
-      </div>
-
-      <div class="card">
-        <div class="row gap wrap">
-          <input id="rvSearch" placeholder="ابحث في النص الأصلي أو الترجمة…" class="grow">
-          <label class="check"><input type="checkbox" id="rvIssues"> المشكوك فيها فقط</label>
-          <button class="ghost small" id="btnNotesSend">✍️ أرسل المحدد مع ملاحظاتي للنموذج</button>
-          <button class="ghost small" id="btnRvKeep" title="تظهر هذه الأسطر في اللعبة بلغتها الأصلية، ولا يعيد التعريب ترجمتها">↩ إرجاع المحدد للنص الأصلي</button>
-          <button class="ghost small" id="btnRvDelete">حذف المحدد (لإعادة ترجمته)</button>
-          <button class="primary small" id="btnRvApply">تطبيق على اللعبة</button>
+      <div class="page-actions" data-for="translate">
+        <button class="btn icon" id="btnUndo" data-i18n-title="ed.undo"><i data-icon="undo-2"></i></button>
+        <button class="btn icon" id="btnRedo" data-i18n-title="ed.redo"><i data-icon="redo-2"></i></button>
+        <button class="btn" id="btnScan"><i data-icon="scan-search"></i><span data-i18n="ed.scan"></span></button>
+        <button class="btn" id="btnExport" disabled data-i18n-title="common.soon"><i data-icon="upload"></i><span data-i18n="ed.export"></span><i data-icon="chevron-down" class="sm"></i></button>
+        <button class="btn" id="btnImportTr" disabled data-i18n-title="common.soon"><i data-icon="download"></i><span data-i18n="ed.import"></span><i data-icon="chevron-down" class="sm"></i></button>
+        <div class="split">
+          <button class="btn primary" id="btnTranslate"><i data-icon="sparkles"></i><span data-i18n="ed.translateUntranslated"></span></button>
+          <button class="btn primary" id="btnTranslateMenu"><i data-icon="chevron-down" class="sm"></i></button>
         </div>
-        <p class="muted small" id="rvCount"></p>
-        <div class="table" id="rvTable"></div>
-        <button class="ghost small hidden" id="rvMore">عرض المزيد</button>
       </div>
-    </div>
-  </section>
+      <div class="page-actions" data-for="apply">
+        <button class="btn danger" id="btnRemove"><i data-icon="rotate-ccw"></i><span data-i18n="apply.remove"></span></button>
+        <button class="btn primary" id="btnApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
+      </div>
+    </header>
 
-  <section id="page-images" class="page">
-    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
-    <div data-game-only>
-      <header><h1>تعريب الصور</h1><p>بالترتيب: ① تحديد أماكن النص ② تعتمدها أو تصلحها ③ استخراج النص وترجمته ④ تعتمد النص أو تصححه،
-        ثم ⑤ تختار مكان الترجمة لكل سطر (تلقائي، أو داخل مربع تحدده)، أو تكمل الصورة بيدك في PhotoCraft.</p></header>
-      <div class="card">
-        <div class="row gap wrap">
-          <label>على <select id="imgScope"><option value="one">الصورة المختارة</option><option value="all">كل الصور المعروضة</option></select></label>
-          <button class="ghost small" id="imgDetectFast" title="من ألوان الصورة: فوري، للخلفيات السادة والشفافة">① تحديد سريع</button>
-          <button class="ghost small" id="imgDetectAi" title="النموذج يبحث عن النص في أي صورة (الفقاعات، اللافتات…)">① تحديد بالذكاء الاصطناعي</button>
-          <button class="ghost small" id="imgApproveBoxes">② اعتماد الأماكن</button>
-          <button class="ghost small" id="imgReadBtn" title="النموذج يقرأ كل مربع معتمد ويصنّفه، ثم تُترجم النصوص">③ استخراج النص وترجمته</button>
-          <button class="ghost small" id="imgApproveText">④ اعتماد النص</button>
-          <span class="grow"></span>
-          <button class="primary small" id="imgApply">تطبيق على اللعبة</button>
+    <!-- ===================================== projects -->
+    <section class="page" id="page-projects">
+      <div class="page-body">
+        <div class="toolbar">
+          <div class="search grow" style="max-width:360px"><i data-icon="search" class="sm"></i>
+            <input class="input" id="projSearch" data-i18n-ph="projects.search"></div>
+          <select class="input" id="projSort" style="width:auto">
+            <option value="updated" data-i18n="projects.sortRecent"></option>
+            <option value="name" data-i18n="projects.sortName"></option>
+            <option value="progress" data-i18n="projects.sortProgress"></option>
+          </select>
+          <div class="seg" id="projView">
+            <button data-v="cards" class="active" data-i18n-title="projects.cards"><i data-icon="layout-grid" class="sm"></i></button>
+            <button data-v="list" data-i18n-title="projects.list"><i data-icon="list" class="sm"></i></button>
+          </div>
         </div>
-        <div class="row gap wrap" style="margin-top:10px">
-          <label>اعرض <select id="imgFilter">
-            <option value="">كل الصور التي فيها نص</option>
-            <option value="boxes">تنتظر اعتماد الأماكن</option>
-            <option value="boxes_ok">تنتظر الاستخراج</option>
-            <option value="read">تنتظر اعتماد النص</option>
-            <option value="text_ok">معتمدة</option>
-            <option value="missing">فيها أسطر بلا ترجمة</option>
-          </select></label>
-          <label class="check"><input type="checkbox" id="imgAll"> كل صور اللعبة (لإضافة مربع بيدك)</label>
+        <div id="projGrid" class="grid-cards"></div>
+        <div class="empty hidden" id="projEmpty">
+          <div class="art"><i data-icon="folder-plus"></i></div>
+          <h3 data-i18n="projects.emptyTitle"></h3>
+          <p data-i18n="projects.emptyText"></p>
+          <button class="btn primary" id="btnNewProject2"><i data-icon="plus"></i><span data-i18n="projects.new"></span></button>
         </div>
-        <p class="muted small" id="imgCount"></p>
       </div>
-      <div class="img-layout">
-        <div class="img-list" id="imgList"></div>
-        <div class="card img-editor hidden" id="imgEditor">
-          <div class="row between wrap gap">
-            <h2><span id="imgName"></span> <span class="pill" id="imgStageBadge"></span></h2>
-            <div class="row gap wrap">
-              <button class="ghost small" id="imgPreview">👁 معاينة</button>
-              <button class="primary small" id="imgSave">حفظ</button>
-              <button class="ghost small" id="imgEditOrig" title="تُفتح الصورة الأصلية في PhotoCraft: تكتب الترجمة بنفسك (انسخها من الجدول) وتحفظ">✏️ PhotoCraft من الأصل</button>
-              <button class="ghost small" id="imgEdit" title="تُفتح النسخة العربية التي رسمها مُعرّب في PhotoCraft لتكملها">✏️ PhotoCraft بعد الرسم</button>
-              <button class="danger ghost small hidden" id="imgDiscard">إلغاء نسخة PhotoCraft</button>
+    </section>
+
+    <!-- ===================================== translate (editor) -->
+    <section class="page" id="page-translate">
+      <div class="ed">
+        <div class="ed-main">
+          <div class="chips" id="stChips"></div>
+          <div class="ed-filters">
+            <div class="search"><i data-icon="search" class="sm"></i><input class="input" id="edSearch" data-i18n-ph="ed.search"></div>
+            <select class="input" id="edField" style="width:auto">
+              <option value="both" data-i18n="ed.inBoth"></option>
+              <option value="src" data-i18n="ed.inSrc"></option>
+              <option value="ar" data-i18n="ed.inAr"></option>
+            </select>
+            <button class="btn sm" id="edRegex" data-i18n-title="ed.regex">.*</button>
+            <button class="btn sm" id="edCase" data-i18n-title="ed.case">Aa</button>
+            <button class="btn sm" id="edNotes" data-i18n-title="ed.withNotes"><i data-icon="message-square" class="sm"></i></button>
+            <select class="input" id="edSort" style="width:auto">
+              <option value="order" data-i18n="ed.sortOrder"></option>
+              <option value="src" data-i18n="ed.sortSrc"></option>
+              <option value="status" data-i18n="ed.sortStatus"></option>
+              <option value="updated" data-i18n="ed.sortUpdated"></option>
+              <option value="length" data-i18n="ed.sortLength"></option>
+            </select>
+            <button class="btn" id="btnFindReplace"><i data-icon="replace" class="sm"></i><span data-i18n="ed.findReplace"></span></button>
+            <button class="btn icon" id="btnSide" data-i18n-title="ed.togglePanel"><i data-icon="panel-left" class="flip-rtl"></i></button>
+          </div>
+          <div class="table-wrap" id="tableWrap">
+            <table class="grid" id="grid">
+              <colgroup><col style="width:36px"><col style="width:52px"><col><col><col style="width:118px"><col style="width:44px"></colgroup>
+              <thead><tr>
+                <th><input type="checkbox" id="selAll"></th><th>#</th>
+                <th><span data-i18n="ed.colSrc"></span> <span class="muted" id="srcLangLabel"></span></th>
+                <th><span data-i18n="ed.colAr"></span> <span class="muted" id="tgtLangLabel"></span></th>
+                <th data-i18n="ed.colStatus"></th><th><i data-icon="message-square" class="sm"></i></th>
+              </tr></thead>
+              <tbody id="gridBody"></tbody>
+            </table>
+            <div class="loadmore" id="loadMore"></div>
+            <div class="empty hidden" id="edEmpty">
+              <div class="art"><i data-icon="file-search"></i></div>
+              <h3 data-i18n="ed.emptyTitle"></h3><p data-i18n="ed.emptyText"></p>
             </div>
           </div>
-          <p class="muted small" id="imgEditedNote"></p>
-          <p class="muted small" id="imgHint">على الأصل: اسحب في مكان فارغ لإضافة مربع، واسحب مربعاً لتحريكه، والزاوية السفلى لتغيير حجمه. Delete يحذف المحدد.</p>
-          <div class="img-pair">
-            <figure><figcaption>الأصل</figcaption>
-              <div class="img-stage" id="imgStage"><img id="imgOrig" alt=""><div id="imgBoxes"></div><div id="imgDrag" class="img-box drag hidden"></div></div></figure>
-            <figure><figcaption>بالعربية <span class="muted small" id="imgPlaceHint"></span></figcaption>
-              <div class="img-stage" id="imgStageResult"><img id="imgResult" alt=""><div id="imgPlaces"></div><div id="imgPlaceDrag" class="img-box place hidden"></div></div></figure>
+          <div class="bulkbar hidden" id="bulkbar">
+            <span class="count" id="bulkCount"></span>
+            <button class="btn sm ghost" data-bulk="translate"><i data-icon="sparkles" class="sm"></i><span data-i18n="ed.translateSel"></span></button>
+            <button class="btn sm ghost" data-bulk="reviewed"><i data-icon="lock" class="sm"></i><span data-i18n="ed.markReviewed"></span></button>
+            <button class="btn sm ghost" data-bulk="status"><i data-icon="tag" class="sm"></i><span data-i18n="ed.setStatus"></span><i data-icon="chevron-down" class="sm"></i></button>
+            <button class="btn sm ghost" data-bulk="copy"><i data-icon="copy" class="sm"></i><span data-i18n="ed.copySrc"></span></button>
+            <button class="btn sm ghost" data-bulk="clear"><i data-icon="eraser" class="sm"></i><span data-i18n="ed.clear"></span></button>
+            <button class="btn sm ghost icon" data-bulk="none" data-i18n-title="common.cancel"><i data-icon="x" class="sm"></i></button>
           </div>
-          <div class="table img-lines" id="imgLines"></div>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Installer -->
-  <section id="page-installer" class="page">
-    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
-    <div data-game-only>
-      <header><h1>برنامج تثبيت التعريب</h1><p>حوّل تعريب هذه اللعبة إلى برنامج واحد (exe) يشاركه اللاعبون: يجد اللعبة تلقائياً، يثبّت التعريب، ويلغيه ويعيد الملفات الأصلية.</p></header>
-      <div class="card" id="instInfo"></div>
-      <div class="card">
-        <label>اسم التعريب <input id="instTitle"></label>
-        <label>اسم المعرّب (اختياري) <input id="instAuthor"></label>
-        <label>ملاحظة للاعبين (اختياري) <textarea id="instNotes" rows="3"></textarea></label>
-        <label>مكان الحفظ
-          <div class="row gap"><input id="instOut" dir="ltr" class="grow"><button class="ghost small" id="btnInstOut">…</button></div></label>
-        <div class="actions"><button class="primary big" id="btnBuild">📦 إنشاء برنامج التثبيت</button></div>
-        <div id="instResult"></div>
-      </div>
-      <div class="card muted small">
-        <b>كيف يعمل:</b> البرنامج يحمل ملفات التعريب فقط، وللملفات التي عدّلها مُعرّب داخل اللعبة يحمل «الفرق» وحده لا الملف كاملاً.
-        قبل التثبيت يتأكد أن نسخة اللعبة مطابقة، ويحفظ نسخة من كل ملف يغيّره في مجلد <code>_muarrib_backup</code> داخل اللعبة لإلغاء التثبيت.
-      </div>
-    </div>
-  </section>
-
-  <!-- Assistant -->
-  <section id="page-assistant" class="page">
-    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
-    <div data-game-only>
-      <header class="row between">
-        <div><h1>المساعد</h1><p>اكتب المشكلة أو الصق لقطة من اللعبة. النموذج المحلي يبحث ويقترح، ولا يتغيّر شيء حتى توافق.</p></div>
-        <div class="row gap">
-          <button class="ghost small" id="btnChatHistory">🕘 السجل</button>
-          <button class="ghost small" id="btnChatReset">محادثة جديدة</button>
-        </div>
-      </header>
-      <div class="row gap chat-title">
-        <b id="chatTitle">محادثة جديدة</b>
-        <button class="ghost small hidden" id="btnChatRename">إعادة تسمية</button>
-        <button class="danger ghost small hidden" id="btnChatDelete">حذف المحادثة</button>
-      </div>
-      <div class="card role-card"><div class="role-box" data-role="assistant"></div></div>
-      <div class="card notes-card">
-        <div class="row between"><h2>ملاحظات اللعبة</h2><span id="notesCount" class="pill"></span></div>
-        <p class="muted small">قرارات يتذكرها المساعد في كل محادثة عن هذه اللعبة، سطر لكل ملاحظة (مثال: ستيلا أنثى، تجنّب الشتائم القاسية).
-          تُرسل مع كل رسالة، فلها حد من سياق المساعد: إن امتلأت فاختصرها أو زد السياق من بطاقة النموذج أعلاه.</p>
-        <textarea id="gNotes" rows="4" dir="rtl" placeholder="لا ملاحظات بعد"></textarea>
-        <button class="ghost small" id="btnNotesSave">حفظ الملاحظات</button>
-      </div>
-      <dialog id="historyDlg" class="history">
-        <div class="row between"><h2>سجل المحادثات</h2><button class="ghost small" id="btnHistClose">إغلاق</button></div>
-        <input id="histSearch" placeholder="ابحث في المحادثات…">
-        <div id="histList" class="hist-list"></div>
-      </dialog>
-      <div class="chat-wrap">
-        <div class="chat card" id="chatLog">
-          <div class="msg bot">مثال: «كلمة المستنسخين أريدها الدوبليكانت في كل اللعبة» أو «هذه الجملة بقيت بالإنجليزية» مع لقطة شاشة.</div>
-        </div>
-        <aside class="card props-col">
-          <h2>الاقتراحات</h2>
-          <div id="asstProps"><p class="muted small">لا اقتراحات بعد.</p></div>
+        <aside class="side" id="side">
+          <div class="card" id="sideEmpty"><p class="muted small" data-i18n="ed.pickLine"></p></div>
+          <div id="sideBody" class="col gap-3 hidden">
+            <div class="card col">
+              <div class="row between"><div class="bold"><span data-i18n="ed.line"></span> <span id="sdN" class="mono"></span></div><span id="sdSt"></span></div>
+              <div class="label" data-i18n="ed.colSrc"></div>
+              <div class="box mono ltr" id="sdSrc"></div>
+              <div class="label" data-i18n="ed.colAr"></div>
+              <textarea class="input" id="sdAr" rows="4"></textarea>
+              <div class="row">
+                <button class="btn success sm grow" id="sdReview"><i data-icon="lock" class="sm"></i><span data-i18n="ed.approve"></span></button>
+                <button class="btn sm" id="sdSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button>
+                <button class="btn sm" id="sdRetr" data-i18n-title="ed.translateThis"><i data-icon="sparkles" class="sm"></i></button>
+              </div>
+              <div class="label" data-i18n="ed.note"></div>
+              <textarea class="input" id="sdNote" rows="2" data-i18n-ph="ed.notePh"></textarea>
+            </div>
+            <div class="card" id="sdCtxCard"><div class="card-title"><i data-icon="list-ordered" class="sm"></i><span data-i18n="ed.context"></span></div><div id="sdCtx"></div></div>
+            <div class="card hidden" id="sdSpeakerCard"><div class="card-title"><i data-icon="user" class="sm"></i><span data-i18n="ed.speaker"></span></div><div id="sdSpeaker"></div></div>
+            <div class="card hidden" id="sdGlossCard"><div class="card-title"><i data-icon="book-a" class="sm"></i><span data-i18n="ed.glossary"></span></div><div id="sdGloss"></div></div>
+            <div class="card hidden" id="sdSimCard"><div class="card-title"><i data-icon="brain" class="sm"></i><span data-i18n="ed.memory"></span></div><div id="sdSim"></div></div>
+          </div>
         </aside>
       </div>
-      <div class="composer card">
-        <div id="chatImg" class="chat-img hidden"><span id="chatImgBox"></span><button class="ghost small" id="btnImgDel">إزالة</button></div>
-        <div class="row gap">
-          <textarea id="chatIn" rows="2" class="grow" placeholder="اكتب رسالتك… (Ctrl+V للصق لقطة شاشة)"></textarea>
-          <label class="ghost-btn" title="إرفاق لقطة شاشة">📎<input type="file" id="chatFile" accept="image/*" hidden></label>
-          <button class="primary" id="btnChatSend">إرسال</button>
+    </section>
+
+    <!-- ===================================== apply to game -->
+    <section class="page" id="page-apply">
+      <div class="page-body col gap-4">
+        <div class="alert warn hidden" id="apUnknown"><i data-icon="triangle-alert"></i><div><b data-i18n="apply.unknownTitle"></b><div data-i18n="apply.unknownText"></div></div></div>
+        <div class="alert err hidden" id="apNoGame"><i data-icon="folder-x"></i><div class="grow"><b data-i18n="apply.noGame"></b></div>
+          <button class="btn sm" id="apPickGame" data-i18n="apply.pickGame"></button></div>
+        <div class="card">
+          <div class="card-title"><i data-icon="route" class="sm"></i><span data-i18n="apply.method"></span><span class="badge neutral" id="apEngine"></span></div>
+          <div class="methods" id="apMethods"></div>
+          <div class="row wrap gap-3" id="apFolderRow" style="margin-top:12px">
+            <label class="check"><input type="checkbox" id="apKeep"><span data-i18n="apply.keepInGame"></span></label>
+            <div class="pathfield grow"><input class="input sm ltr" id="apOut" data-i18n-ph="apply.outPh"><button class="btn sm" id="apOutPick">…</button></div>
+          </div>
         </div>
-        <div class="row between">
-          <div class="muted small" id="chatStep"></div>
-          <label class="check small" title="يبحث في ويكي اللعبة وDuckDuckGo، ويسأل وضع الذكاء الاصطناعي في جوجل عند الحاجة"><input type="checkbox" id="chatWeb"> 🌐 السماح بالبحث في الإنترنت</label>
+        <div class="card hidden" id="apFilesCard">
+          <div class="card-title"><i data-icon="files" class="sm"></i><span data-i18n="apply.files"></span>
+            <span class="grow"></span><button class="btn sm" id="apFilesScan"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="apply.rescanFiles"></span></button></div>
+          <p class="hint" style="margin-bottom:8px" data-i18n="apply.filesHint"></p>
+          <div class="files" id="apFiles"></div>
+          <div class="row" style="margin-top:10px"><span class="small muted" id="apFilesSum"></span><span class="grow"></span>
+            <button class="btn primary sm" id="apFilesSave" data-i18n="apply.filesSave"></button></div>
+        </div>
+        <div class="card" id="apGameCard">
+          <div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="apply.game"></span></div>
+          <div class="col small" id="apGameInfo"></div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- Text files -->
-  <section id="page-textfiles" class="page">
-    <header><h1>ملفات نصية</h1><p>لأي لعبة غير مدعومة: ابحث عن ملفات النصوص (json, csv, txt, xml…) وترجمها مباشرة.</p></header>
-    <div class="card">
-      <div class="row gap"><input id="tfPath" dir="ltr" class="grow" placeholder="مسار الملف"><button class="ghost small" id="btnTfPick">…</button>
-        <button class="ghost small" id="btnTfScan" data-game-only>ابحث في اللعبة</button></div>
-      <label class="check"><input type="checkbox" id="tfInPlace"> استبدال الملف الأصلي (مع نسخة .bak)</label>
-      <div class="actions"><button class="primary" id="btnTfGo">ترجم الملف</button></div>
-      <div id="tfList" class="list"></div>
-    </div>
-  </section>
+    <!-- ===================================== settings -->
+    <section class="page" id="page-settings">
+      <div class="page-body">
+        <div class="tabs" id="setTabs">
+          <button data-tab="general" class="active" data-i18n="settings.general"></button>
+          <button data-tab="translation" data-i18n="settings.translation"></button>
+          <button data-tab="about" data-i18n="settings.about"></button>
+        </div>
+        <div data-tabpage="general" class="settings-grid">
+          <div class="card">
+            <div class="setting"><div><div class="bold" data-i18n="settings.lang"></div><div class="hint" data-i18n="settings.langHint"></div></div>
+              <div class="seg" id="setLang"><button data-v="ar">عربي</button><button data-v="en">English</button></div></div>
+            <div class="setting"><div><div class="bold" data-i18n="settings.theme"></div></div>
+              <div class="seg" id="setTheme"><button data-v="system" data-i18n="theme.system"></button><button data-v="light" data-i18n="theme.light"></button><button data-v="dark" data-i18n="theme.dark"></button></div></div>
+            <div class="setting"><div><div class="bold" data-i18n="settings.welcome"></div></div>
+              <button class="btn sm" id="setWelcome"><i data-icon="sparkles" class="sm"></i><span data-i18n="settings.showWelcome"></span></button></div>
+          </div>
+        </div>
+        <div data-tabpage="translation" class="settings-grid hidden">
+          <div class="card">
+            <div class="setting"><div class="bold" data-i18n="settings.dialect"></div><select class="input" id="setDialect" style="width:180px"></select></div>
+            <div class="setting"><div class="bold" data-i18n="settings.tashkeel"></div><select class="input" id="setTashkeel" style="width:180px"></select></div>
+            <div class="setting"><div><div class="bold" data-i18n="settings.context"></div><div class="hint" data-i18n="settings.contextHint"></div></div><button class="toggle" id="setContext"></button></div>
+          </div>
+          <div class="card">
+            <div class="card-title" data-i18n="settings.project"></div>
+            <div class="setting"><div class="bold" data-i18n="settings.gender"></div><select class="input" id="setGender" style="width:180px"></select></div>
+            <p class="hint" data-i18n="settings.projectHint"></p>
+          </div>
+        </div>
+        <div data-tabpage="about" class="hidden">
+          <div class="card col">
+            <div class="row gap-3"><div class="logo">ع</div><div><div class="bold" data-i18n="app.name"></div><div class="small muted" data-i18n="app.tagline"></div></div></div>
+            <p class="small text-2" data-i18n="settings.aboutText"></p>
+            <p class="xs muted">Changa · Inter · JetBrains Mono (SIL OFL) · Lucide icons (ISC)</p>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <!-- Settings -->
-  <section id="page-settings" class="page">
-    <header><h1>الإعدادات</h1></header>
-    <div class="card">
-      <h2>LM Studio (الترجمة على جهازك)</h2>
-      <div id="lmStatus" class="muted">…</div>
-      <label>النموذج الأساسي (لأي مهمة لم تختر لها نموذجاً من صفحتها) <select id="sModel"></select></label>
-      <label>عنوان الخادم <input id="sLocalUrl" dir="ltr"></label>
-      <div class="actions">
-        <button class="ghost small" id="btnLmRefresh">فحص</button>
-        <button class="ghost small" id="btnLmPrepare">تشغيل الخادم وتحميل النموذج</button>
-        <button class="ghost small" id="btnLmDownload">تنزيل النموذج الموصى به</button>
-        <button class="ghost small" id="btnBrowser" title="متصفح مُعرّب الذي يبحث به النموذج (مع مانع الإعلانات). افتحه لتجيب عن تحقق جوجل مسبقاً">🌐 فتح متصفح مُعرّب</button>
-      </div>
-      <label class="check" title="مفعّل: يعمل المتصفح بلا نافذة، وتظهر نافذة فقط إن طلب موقع التحقق أنك لست روبوتاً (محركات البحث تطلبه كثيراً في هذا الوضع). معطّل: نافذة مصغّرة في شريط المهام طوال البحث، والتحقق أندر.">
-        <input type="checkbox" id="sHeadless"> متصفح مُعرّب بلا نافذة (headless)</label>
-    </div>
-    <div class="card prompts-card">
-      <div class="row between"><h2>تعليمات النموذج</h2><span id="prEdited" class="pill hidden">معدّلة</span></div>
-      <p class="muted small">ما يُرسل للنموذج المحلي مع كل طلب. عدّل القواعد كما تريد؛ مُعرّب يضيف حولها ما يتغير مع اللعبة
-        (اسمها، اللهجة، جنس اللاعب، التشكيل، القاموس). التعديل يسري فوراً على الدفعات والرسائل القادمة.</p>
-      <div class="row gap wrap">
-        <select id="prKey" class="grow"></select>
-        <button class="ghost small" id="btnPrPreview" title="التعليمات كاملة كما يستلمها النموذج الآن، للعبة المختارة">👁 المعاينة الكاملة</button>
-      </div>
-      <p class="muted small" id="prDesc"></p>
-      <textarea id="prText" rows="12" dir="ltr" spellcheck="false"></textarea>
-      <div class="row gap">
-        <button class="primary small" id="btnPrSave">حفظ</button>
-        <button class="ghost small" id="btnPrReset">استعادة الأصل</button>
-        <span class="muted small" id="prCount"></span>
-      </div>
-      <pre id="prPreview" class="pr-preview hidden" dir="ltr"></pre>
-    </div>
-    <div class="cols">
-      <div class="card">
-        <h2>الترجمة</h2>
-        <label>مزود الترجمة <select id="sProvider"></select></label>
-        <label>اللهجة <select id="sDialect"></select></label>
-        <label>التشكيل <select id="sTashkeel"></select></label>
-        <label>لغة اللعبة الأصلية (رمز) <input id="sSource" dir="ltr"></label>
-        <label>مفتاح Claude API <input id="sApiKey" type="password" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المحفوظ"></label>
-      </div>
-      <div class="card">
-        <h2>قاموس عام لكل الألعاب</h2>
-        <p class="muted small">سطر لكل مصطلح:  English = عربي</p>
-        <textarea id="sGlossary" rows="9" dir="ltr"></textarea>
-      </div>
-    </div>
-    <details class="card">
-      <summary>إعدادات متقدمة</summary>
-      <label>معالجة النص العربي (تُضبط تلقائياً حسب المحرك) <select id="sMode"></select></label>
-      <label>مجلد الخط العربي (ttf) <input id="sFontDir" dir="ltr"></label>
-      <label>مجلد الإخراج (للتصدير) <input id="sExportDir" dir="ltr"></label>
-      <label>Unreal: مفتاح AES <div class="row gap"><input id="sAes" dir="ltr" class="grow"><button class="ghost small" id="btnFindAes">استخراج تلقائي</button></div></label>
-      <label>Unreal: إصدار pak لـ repak (مثل V11) <input id="sPakVer" dir="ltr"></label>
-      <label class="check"><input type="checkbox" id="sReextract"> Unreal: إعادة استخراج النصوص (بعد تحديث اللعبة)</label>
-      <label>Unity: حزمة BepInEx+XUnity (zip، اختياري — تُنزّل تلقائياً) <input id="sBepZip" dir="ltr"></label>
-    </details>
-    <div class="actions"><button class="primary" id="btnSaveSettings">حفظ الإعدادات</button></div>
-  </section>
-</main>
+    <!-- ===================================== pages still being moved to the new interface -->
+    <section class="page" id="page-soon">
+      <div class="page-body"><div class="empty">
+        <div class="art"><i data-icon="hammer"></i></div><h3 data-i18n="soon.title"></h3><p data-i18n="soon.text"></p>
+      </div></div>
+    </section>
+  </main>
 
-<footer id="console">
-  <div class="console-bar">
-    <div class="progress"><div id="progBar"></div></div>
-    <span id="progText" class="muted small"></span>
-    <span class="grow"></span>
-    <button class="ghost small hidden" id="btnStop">⏹ إيقاف</button>
-    <button class="ghost small" id="btnLogToggle">السجل ▴</button>
+  <!-- ============================================================ status bar -->
+  <footer class="statusbar" id="statusbar">
+    <span class="dot"></span><span id="sbText" class="grow truncate" data-i18n="status.ready"></span>
+    <div class="bar hidden" id="sbBarWrap"><i class="fill" id="sbBar" style="width:0"></i></div>
+    <span class="mono hidden" id="sbPct"></span>
+    <button class="btn sm danger hidden" id="sbStop"><i data-icon="square" class="sm"></i><span data-i18n="common.stop"></span></button>
+    <button class="btn sm ghost" id="sbLog"><i data-icon="terminal" class="sm"></i><span data-i18n="status.log"></span><i data-icon="chevron-up" class="sm"></i></button>
+  </footer>
+</div>
+
+<div class="logpanel hidden" id="logpanel">
+  <div class="row between" style="padding:8px 12px;border-bottom:1px solid var(--border-subtle)">
+    <b data-i18n="status.log"></b>
+    <div class="row"><button class="btn sm ghost" id="logCopy"><i data-icon="copy" class="sm"></i><span data-i18n="common.copy"></span></button>
+      <button class="btn sm ghost" id="logClear"><i data-icon="trash-2" class="sm"></i><span data-i18n="common.clear"></span></button>
+      <button class="btn sm ghost icon" id="logClose"><i data-icon="x" class="sm"></i></button></div>
   </div>
-  <div id="log"></div>
-</footer>
-<div id="toast"></div>
+  <pre id="logText"></pre>
+</div>
+<div class="toasts" id="toasts"></div>
+<div class="menu hidden" id="menu"></div>
+
+<!-- ============================================================ dialogs -->
+<dialog class="modal welcome" id="welcome">
+  <div class="modal-body" data-step="1">
+    <div class="logo">ع</div>
+    <h2 data-i18n="welcome.title"></h2>
+    <p class="text-2" data-i18n="welcome.text"></p>
+    <div class="flow"><span data-i18n="welcome.f1"></span><i data-icon="arrow-right" class="sm flip-rtl"></i><span data-i18n="welcome.f2"></span><i data-icon="arrow-right" class="sm flip-rtl"></i><span data-i18n="welcome.f3"></span><i data-icon="arrow-right" class="sm flip-rtl"></i><span data-i18n="welcome.f4"></span></div>
+    <div class="label" data-i18n="welcome.pickLang"></div>
+    <div class="choice" id="wLang">
+      <button data-v="ar"><span style="font-size:1.6rem">ع</span>العربية</button>
+      <button data-v="en"><span style="font-size:1.6rem">A</span>English</button>
+    </div>
+  </div>
+  <div class="modal-body hidden" data-step="2">
+    <h2 data-i18n="welcome.themeTitle"></h2>
+    <p class="text-2" data-i18n="welcome.themeText"></p>
+    <div class="choice" id="wTheme">
+      <button data-v="system"><div class="preview system"></div><span data-i18n="theme.system"></span></button>
+      <button data-v="light"><div class="preview light"><i></i></div><span data-i18n="theme.light"></span></button>
+      <button data-v="dark"><div class="preview dark"><i></i></div><span data-i18n="theme.dark"></span></button>
+    </div>
+  </div>
+  <div class="modal-body hidden" data-step="3">
+    <div class="logo">✓</div>
+    <h2 data-i18n="welcome.readyTitle"></h2>
+    <div class="tips">
+      <div><i data-icon="folder-plus"></i><span data-i18n="welcome.tip1"></span></div>
+      <div><i data-icon="languages"></i><span data-i18n="welcome.tip2"></span></div>
+      <div><i data-icon="gamepad-2"></i><span data-i18n="welcome.tip3"></span></div>
+    </div>
+  </div>
+  <div class="modal-foot" style="justify-content:space-between">
+    <button class="btn ghost" id="wBack" data-i18n="common.back"></button>
+    <div class="dots" id="wDots"><i></i><i></i><i></i></div>
+    <button class="btn primary" id="wNext" data-i18n="common.next"></button>
+  </div>
+</dialog>
+
+<dialog class="modal" id="dlgNew">
+  <div class="modal-head"><i data-icon="folder-plus"></i><h2 data-i18n="new.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body">
+    <div class="field"><label data-i18n="new.game"></label>
+      <div class="pathfield"><input class="input ltr" id="newPath" data-i18n-ph="new.gamePh"><button class="btn" id="newBrowse">…</button>
+        <button class="btn" id="newSteam"><i data-icon="gamepad-2" class="sm"></i><span data-i18n="new.fromSteam"></span></button></div>
+      <div class="detect hidden" id="newDetect"></div>
+    </div>
+    <div class="steam-list hidden" id="newSteamList"></div>
+    <div class="field"><label data-i18n="new.name"></label><input class="input" id="newName"></div>
+    <div class="row gap-3" style="align-items:flex-end">
+      <div class="field grow"><label data-i18n="new.source"></label><select class="input" id="newSrc"></select></div>
+      <button class="btn icon" id="newSwap" data-i18n-title="new.swap"><i data-icon="arrow-left-right" class="sm"></i></button>
+      <div class="field grow"><label data-i18n="new.target"></label><select class="input" id="newTgt"></select></div>
+    </div>
+    <div class="alert info hidden" id="newNotAr"><i data-icon="info"></i><div data-i18n="new.notArabic"></div></div>
+    <div class="setting" style="border:0;padding:0"><div><div class="bold" data-i18n="new.shared"></div><div class="hint" data-i18n="new.sharedHint"></div></div>
+      <button class="toggle" id="newShared" disabled data-i18n-title="common.soon"></button></div>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button>
+    <button class="btn primary" id="newCreate" disabled><i data-icon="check" class="sm"></i><span data-i18n="new.create"></span></button></div>
+</dialog>
+
+<dialog class="modal" id="dlgImport">
+  <div class="modal-head"><i data-icon="file-down"></i><h2 data-i18n="imp.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body">
+    <div class="pathfield"><input class="input ltr" id="impPath" readonly><button class="btn" id="impBrowse">…</button></div>
+    <div class="elevated hidden col" id="impPeek" style="padding:12px"></div>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button>
+    <button class="btn primary" id="impGo" disabled data-i18n="imp.go"></button></div>
+</dialog>
+
+<dialog class="modal wide" id="dlgOld">
+  <div class="modal-head"><i data-icon="history"></i><h2 data-i18n="old.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body"><p class="small text-2" data-i18n="old.text"></p><div id="oldList" class="col"></div></div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.close"></button></div>
+</dialog>
+
+<dialog class="modal wide" id="dlgReplace">
+  <div class="modal-head"><i data-icon="replace"></i><h2 data-i18n="ed.findReplace"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body">
+    <div class="row gap-3"><div class="field grow"><label data-i18n="fr.find"></label><input class="input" id="frFind"></div>
+      <div class="field grow"><label data-i18n="fr.repl"></label><input class="input" id="frRepl"></div></div>
+    <div class="row wrap gap-4">
+      <label class="check"><input type="checkbox" id="frRegex"><span data-i18n="ed.regex"></span></label>
+      <label class="check"><input type="checkbox" id="frCase"><span data-i18n="ed.case"></span></label>
+      <label class="check"><input type="checkbox" id="frReviewed"><span data-i18n="fr.reviewed"></span></label>
+      <label class="check"><input type="checkbox" id="frSel"><span data-i18n="fr.onlySel"></span></label>
+    </div>
+    <div class="small muted" id="frSum"></div>
+    <div class="files" id="frList" style="max-height:300px"></div>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button>
+    <button class="btn" id="frPreview" data-i18n="fr.preview"></button>
+    <button class="btn primary" id="frApply" disabled data-i18n="fr.apply"></button></div>
+</dialog>
+
+<dialog class="modal" id="dlgAsk">
+  <div class="modal-head"><i data-icon="circle-help" id="askIcon"></i><h2 id="askTitle"></h2></div>
+  <div class="modal-body"><p id="askText" class="text-2"></p><input class="input hidden" id="askInput"></div>
+  <div class="modal-foot"><button class="btn" id="askNo" data-i18n="common.cancel"></button><button class="btn primary" id="askYes"></button></div>
+</dialog>
+
 <script src="app.js"></script>
+<script src="pages/projects.js"></script>
+<script src="pages/translate.js"></script>
+<script src="pages/apply.js"></script>
+<script src="pages/settings.js"></script>
+<script src="mock.js"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@ can undo it exactly (text and status).
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 
@@ -15,6 +16,7 @@ STATUSES = ("untranslated", "translated", "reviewed", "copied", "needs_review")
 SORTS = ("order", "src", "ar", "status", "updated", "length")
 
 
+@lru_cache(maxsize=400_000)  # a 50k-line game: the first search folds every line, the next ones are instant
 def _norm(s: str) -> str:
     """Arabic-tolerant search: letter shapes, hamza seats, taa marbuta, tashkeel, case."""
     from .assistant import fold

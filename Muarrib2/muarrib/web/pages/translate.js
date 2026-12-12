@@ -1,0 +1,366 @@
+// The translation editor: status counters, filters, the table (paged, edited in place), the side panel.
+"use strict";
+const STATUSES = ["untranslated", "translated", "reviewed", "copied", "needs_review"];
+// game codes shown as tokens: {name} [name] <tag> \n %s \C[2] {{x}} $var
+const TOKEN_RE = /\{\{[^{}\n]{1,40}\}\}|\{[^{}\s][^{}\n]{0,40}\}|\[[^\[\]\n]{1,30}\]|<\/?[A-Za-z][^<>\n]{0,40}>|\\[nrt]|\\[A-Za-z]+\[[^\]]*\]|\\[A-Za-z{}|.!<>^$]|%[-+0-9.]*[sdif]|\$[A-Za-z_]\w*/g;
+function tokens(text) {
+  const s = String(text ?? "");
+  let out = "", last = 0;
+  for (const m of s.matchAll(TOKEN_RE)) {
+    out += esc(s.slice(last, m.index)) + `<span class="tok">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(s.slice(last));
+}
+const RTL_LANGS = new Set(["ar", "he", "fa", "ur", "ps", "ku"]);
+
+Pages.translate = {
+  rows: [], offset: 0, matched: 0, total: 0, loading: false, cur: null, sel: new Set(), lastIdx: -1,
+  status: "", regex: false, case: false, notes: false, counts: {}, editing: null, timer: null,
+  title() { return App.project ? App.project.name : t("page.translate.title"); },
+  desc() {
+    const p = App.project;
+    return p ? `${langName(p.source_lang)} ${arrow()} ${langName(p.target_lang)} · ${p.engine_name || ""}` : t("page.translate.desc");
+  },
+  init() {
+    $("#edSearch").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 250); };
+    $("#edField").onchange = $("#edSort").onchange = () => this.reload();
+    const tog = (id, key) => { $(id).onclick = () => { this[key] = !this[key]; $(id).classList.toggle("primary", this[key]); this.reload(); }; };
+    tog("#edRegex", "regex"); tog("#edCase", "case"); tog("#edNotes", "notes");
+    $("#stChips").onclick = (e) => { const c = e.target.closest(".chip"); if (c) { this.status = c.dataset.st; this.renderChips(); this.reload(); } };
+    $("#tableWrap").onscroll = () => {
+      const w = $("#tableWrap");
+      if (w.scrollTop + w.clientHeight > w.scrollHeight - 400) this.more();
+    };
+    const body = $("#gridBody");
+    body.onclick = (e) => this.onClick(e);
+    body.oncontextmenu = (e) => this.onContext(e);
+    $("#selAll").onchange = (e) => { this.rows.forEach((r) => e.target.checked ? this.sel.add(r.src) : this.sel.delete(r.src)); this.paintSel(); };
+    $("#bulkbar").onclick = (e) => { const b = e.target.closest("[data-bulk]"); if (b) this.bulk(b.dataset.bulk, b); };
+    $("#btnSide").onclick = () => { $("#side").classList.toggle("hidden"); localStorage.setItem("muarrib.side", $("#side").classList.contains("hidden") ? "0" : "1"); };
+    if (localStorage.getItem("muarrib.side") === "0") $("#side").classList.add("hidden");
+    $("#btnUndo").onclick = () => this.undo(false);
+    $("#btnRedo").onclick = () => this.undo(true);
+    $("#btnScan").onclick = () => call("project_scan");
+    $("#btnTranslate").onclick = () => this.translate("untranslated");
+    $("#btnTranslateMenu").onclick = (e) => menuFor(e.currentTarget, [
+      { label: t("ed.translateUntranslated"), icon: "sparkles", run: () => this.translate("untranslated") },
+      { label: t("ed.translateSel"), icon: "list-checks", disabled: !this.sel.size, run: () => this.translate([...this.sel]) },
+      { label: t("ed.translateAll"), icon: "refresh-cw", run: () => this.translateAll() },
+    ]);
+    $("#btnFindReplace").onclick = () => FindReplace.open();
+    // side panel
+    $("#sdSave").onclick = () => this.cur && this.save(this.cur, $("#sdAr").value);
+    $("#sdReview").onclick = async () => {
+      if (!this.cur) return;
+      if ($("#sdAr").value !== this.rowOf(this.cur)?.ar) await this.save(this.cur, $("#sdAr").value);
+      this.setStatus([this.cur], "reviewed");
+    };
+    $("#sdRetr").onclick = () => this.cur && this.translate([this.cur]);
+    $("#sdNote").onchange = () => this.cur && this.note(this.cur, $("#sdNote").value);
+    $("#sdAr").onkeydown = (e) => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); $("#sdSave").click(); } };
+    document.addEventListener("keydown", (e) => {
+      if (App.page !== "translate" || e.target.closest("textarea, input, dialog")) return;
+      if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); this.undo(false); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); this.undo(true); }
+      else if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("#edSearch").focus(); }
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && this.cur) { e.preventDefault(); this.step(e.key === "ArrowDown" ? 1 : -1); }
+      else if (e.key === "Enter" && this.cur) { e.preventDefault(); this.edit(this.cur); }
+    });
+    on("done:translate", () => this.reload(true));
+    on("done:scan", () => { refreshProject(); this.reload(); });
+    FindReplace.init();
+  },
+  show() {
+    const p = App.project;
+    if (!p) return;
+    const tgt = p.target_lang || "ar";
+    $("#tgtLangLabel").textContent = `(${langName(tgt)})`;
+    $("#srcLangLabel").textContent = `(${langName(p.source_lang)})`;
+    this.tgtRtl = RTL_LANGS.has(tgt);
+    this.srcRtl = RTL_LANGS.has(p.source_lang);
+    if (this.project !== p.id) { this.project = p.id; this.sel.clear(); this.cur = null; this.status = ""; this.showSide(null); }
+    this.reload();
+  },
+  relabel() { this.renderChips(); this.render(); if (this.cur) this.showSide(this.cur); },
+  query() {
+    return [$("#edSearch").value, $("#edField").value, this.regex, this.case, this.status ? [this.status] : [], "", this.notes, $("#edSort").value, false];
+  },
+  async reload(keepScroll = false) {
+    if (!App.project) return;
+    const top = $("#tableWrap").scrollTop;
+    this.offset = 0; this.loading = true;
+    if (!keepScroll) $("#gridBody").innerHTML = this.skeleton();
+    const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200)), quiet("counts")]);
+    this.loading = false;
+    if (c?.ok) this.setCounts(c);
+    if (!r?.ok) { if (r?.error) toast(r.error, "err"); return; }
+    this.rows = r.rows; this.matched = r.matched; this.total = r.total; this.offset = r.rows.length;
+    this.render();
+    if (keepScroll) $("#tableWrap").scrollTop = top; else $("#tableWrap").scrollTop = 0;
+  },
+  async more() {
+    if (this.loading || this.offset >= this.matched) return;
+    this.loading = true;
+    const r = await quiet("rows", ...this.query(), this.offset, 200);
+    this.loading = false;
+    if (!r?.ok) return;
+    this.rows = this.rows.concat(r.rows);
+    this.offset += r.rows.length;
+    $("#gridBody").insertAdjacentHTML("beforeend", r.rows.map((x) => this.rowHtml(x)).join(""));
+    this.footer();
+  },
+  skeleton() {
+    return Array.from({ length: 8 }, () => `<tr><td></td><td><div class="skeleton" style="width:24px"></div></td><td><div class="skeleton"></div></td><td><div class="skeleton" style="width:70%"></div></td><td><div class="skeleton" style="width:60px"></div></td><td></td></tr>`).join("");
+  },
+  setCounts(c) {
+    this.counts = c.counts || {};
+    $("#btnUndo").disabled = !c.undo; $("#btnUndo").title = c.undo ? `${t("ed.undo")}: ${c.undo}` : t("ed.undo");
+    $("#btnRedo").disabled = !c.redo; $("#btnRedo").title = c.redo ? `${t("ed.redo")}: ${c.redo}` : t("ed.redo");
+    if (App.project) { App.project.stats = this.counts; setProject(App.project); }
+    this.renderChips();
+  },
+  renderChips() {
+    const c = this.counts;
+    const chip = (st, label, n, color) => `<button class="chip${this.status === st ? " active" : ""}" data-st="${st}">${color ? `<span class="dot" style="background:${color}"></span>` : ""}${esc(label)} <span class="n">${fmt(n)}</span></button>`;
+    $("#stChips").innerHTML = chip("", t("st.all"), c.total || 0) +
+      STATUSES.map((s) => chip(s, t("st." + s), c[s] || 0, `var(--st-${s})`)).join("") +
+      `<span class="grow"></span><div class="row small" style="min-width:180px"><div class="bar grow"><i class="fill" style="width:${c.progress || 0}%"></i></div><b class="mono">${c.progress || 0}%</b></div>`;
+  },
+  rowHtml(r) {
+    const cls = [this.sel.has(r.src) ? "sel" : "", this.cur === r.src ? "cur" : "", r.status === "reviewed" ? "locked" : "", r.issues?.length ? "warn" : ""].join(" ");
+    const ar = r.ar ? tokens(r.ar) : `<span class="ph">${esc(t("ed.clickToTranslate"))}</span>`;
+    const st = `<span class="badge st st-${r.status}">${r.status === "reviewed" ? icon("lock", "sm") : ""}${esc(t("st." + r.status))}</span>`;
+    return `<tr class="${cls}" data-src="${esc(r.src)}">
+      <td><input type="checkbox" ${this.sel.has(r.src) ? "checked" : ""}></td>
+      <td class="num">${r.n}</td>
+      <td class="src${this.srcRtl ? " rtl-src" : ""}">${r.speaker ? `<span class="meta">${esc(r.speaker)}</span>` : ""}${tokens(r.src)}</td>
+      <td class="ar${this.tgtRtl ? "" : " ltr-target"}">${ar}${(r.issues || []).map((i) => `<span class="issue">${icon("triangle-alert", "sm")} ${esc(i)}</span>`).join("")}</td>
+      <td>${st}</td>
+      <td class="note"><button class="btn ghost icon sm${r.note ? " has" : ""}" data-act="note" title="${esc(r.note || t("ed.addNote"))}">${icon("message-square", "sm")}</button></td></tr>`;
+  },
+  render() {
+    $("#gridBody").innerHTML = this.rows.map((r) => this.rowHtml(r)).join("");
+    $("#edEmpty").classList.toggle("hidden", this.rows.length > 0);
+    $("#grid").classList.toggle("hidden", !this.rows.length && !this.loading);
+    if (!this.total) { $("#edEmpty h3").textContent = t("ed.noLinesTitle"); $("#edEmpty p").textContent = t("ed.noLinesText"); }
+    else { $("#edEmpty h3").textContent = t("ed.emptyTitle"); $("#edEmpty p").textContent = t("ed.emptyText"); }
+    this.footer();
+    this.paintSel();
+  },
+  footer() {
+    $("#loadMore").textContent = this.matched > this.offset ? t("ed.loading") :
+      (this.matched ? t("ed.shown", { n: fmt(this.matched), total: fmt(this.total) }) : "");
+  },
+  rowOf(src) { return this.rows.find((r) => r.src === src); },
+  trOf(src) { return $(`#gridBody tr[data-src="${CSS.escape(src)}"]`); },
+  paintSel() {
+    $$("#gridBody tr").forEach((tr) => {
+      const on = this.sel.has(tr.dataset.src);
+      tr.classList.toggle("sel", on);
+      tr.querySelector("input").checked = on;
+      tr.classList.toggle("cur", tr.dataset.src === this.cur);
+    });
+    const n = this.sel.size;
+    $("#bulkbar").classList.toggle("hidden", !n);
+    $("#bulkCount").textContent = t("ed.selected", { n: fmt(n) });
+    $("#selAll").checked = n > 0 && this.rows.every((r) => this.sel.has(r.src));
+  },
+  onClick(e) {
+    const tr = e.target.closest("tr[data-src]");
+    if (!tr) return;
+    const src = tr.dataset.src;
+    const idx = this.rows.findIndex((r) => r.src === src);
+    if (e.target.matches("input[type=checkbox]")) {
+      if (e.shiftKey && this.lastIdx >= 0) {
+        const [a, b] = [Math.min(idx, this.lastIdx), Math.max(idx, this.lastIdx)];
+        for (let i = a; i <= b; i++) this.sel.add(this.rows[i].src);
+      } else e.target.checked ? this.sel.add(src) : this.sel.delete(src);
+      this.lastIdx = idx;
+      return this.paintSel();
+    }
+    if (e.target.closest("textarea")) return;
+    if (e.target.closest("[data-act=note]")) return this.askNote(src);
+    if (e.target.closest(".st")) return this.statusMenu([src], e.target.closest(".st"));
+    if (e.target.closest("td.ar")) { this.select(src); return this.edit(src); }
+    this.select(src);
+  },
+  onContext(e) {
+    const tr = e.target.closest("tr[data-src]");
+    if (!tr) return;
+    e.preventDefault();
+    const src = tr.dataset.src;
+    if (!this.sel.has(src)) this.select(src);
+    const srcs = this.sel.has(src) && this.sel.size > 1 ? [...this.sel] : [src];
+    openMenu([
+      { label: t("ed.translateThis"), icon: "sparkles", run: () => this.translate(srcs) },
+      { label: t("ed.copySrc"), icon: "copy", run: () => this.copySrc(srcs) },
+      { label: t("ed.markReviewed"), icon: "lock", run: () => this.setStatus(srcs, "reviewed") },
+      { label: t("ed.markNeedsReview"), icon: "flag", run: () => this.setStatus(srcs, "needs_review") },
+      { label: t("ed.addNote"), icon: "message-square", run: () => this.askNote(src) },
+      "-",
+      { label: t("ed.findSimilar"), icon: "search", run: () => { $("#edSearch").value = src.split(/\s+/).slice(0, 3).join(" "); this.reload(); } },
+      { label: t("ed.copyText"), icon: "clipboard", run: () => navigator.clipboard.writeText(src) },
+      "-",
+      { label: t("ed.clear"), icon: "eraser", danger: true, run: () => this.clear(srcs) },
+    ], e.clientX, e.clientY);
+  },
+  select(src) {
+    if (this.cur === src) return;
+    this.cur = src;
+    this.paintSel();
+    this.showSide(src);
+  },
+  step(d) {
+    const i = this.rows.findIndex((r) => r.src === this.cur);
+    const n = this.rows[i + d];
+    if (!n) return;
+    this.select(n.src);
+    this.trOf(n.src)?.scrollIntoView({ block: "nearest" });
+  },
+  edit(src) {
+    const tr = this.trOf(src);
+    const r = this.rowOf(src);
+    if (!tr || !r || this.editing === src) return;
+    this.editing = src;
+    const td = tr.querySelector("td.ar");
+    td.innerHTML = `<textarea>${esc(r.ar)}</textarea>`;
+    const ta = td.querySelector("textarea");
+    ta.style.height = Math.max(54, ta.scrollHeight + 4) + "px";
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    const finish = async (save) => {
+      if (this.editing !== src) return;
+      this.editing = null;
+      if (save && ta.value !== r.ar) await this.save(src, ta.value);
+      else this.repaint(src);
+    };
+    ta.onkeydown = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true).then(() => { this.step(1); }); }
+      else if (e.key === "Tab") { e.preventDefault(); finish(true).then(() => { this.step(e.shiftKey ? -1 : 1); this.edit(this.cur); }); }
+    };
+    ta.onblur = () => finish(true);
+  },
+  repaint(src) {
+    const tr = this.trOf(src);
+    const r = this.rowOf(src);
+    if (tr && r) tr.outerHTML = this.rowHtml(r);
+  },
+  async save(src, ar) {
+    const r = await call("set_translation", src, ar);
+    if (!r?.ok) return;
+    const row = this.rowOf(src);
+    if (row) { row.ar = ar; row.status = r.status; row.issues = []; }
+    this.repaint(src);
+    this.setCounts(r);
+    if (this.cur === src) this.showSide(src);
+  },
+  async afterChange(r, srcs) {
+    if (!r?.ok) return;
+    this.setCounts(r);
+    await this.reload(true);
+    if (this.cur && srcs.includes(this.cur)) this.showSide(this.cur);
+  },
+  async setStatus(srcs, st) { this.afterChange(await call("set_status", srcs, st), srcs); },
+  async copySrc(srcs) { this.afterChange(await call("copy_source", srcs), srcs); },
+  async clear(srcs) { this.afterChange(await call("clear_translation", srcs), srcs); },
+  async undo(redo) {
+    const r = await call(redo ? "redo" : "undo");
+    if (r?.ok && r.label) toast(t(redo ? "ed.redone" : "ed.undone", { what: r.label }));
+    this.afterChange(r, this.cur ? [this.cur] : []);
+  },
+  statusMenu(srcs, btn) {
+    menuFor(btn, STATUSES.map((s) => ({ label: t("st." + s), icon: s === "reviewed" ? "lock" : "circle", run: () => this.setStatus(srcs, s) })));
+  },
+  async askNote(src) {
+    const r = this.rowOf(src);
+    const text = await ask({ title: t("ed.note"), input: r?.note || "", yes: t("common.save") });
+    if (text === null) return;
+    this.note(src, text);
+  },
+  async note(src, text) {
+    const r = await call("set_note", src, text);
+    if (!r?.ok) return;
+    const row = this.rowOf(src);
+    if (row) { row.note = text.trim(); this.repaint(src); }
+  },
+  bulk(what, btn) {
+    const srcs = [...this.sel];
+    if (what === "none") { this.sel.clear(); return this.paintSel(); }
+    if (what === "translate") return this.translate(srcs);
+    if (what === "reviewed") return this.setStatus(srcs, "reviewed");
+    if (what === "status") return this.statusMenu(srcs, btn);
+    if (what === "copy") return this.copySrc(srcs);
+    if (what === "clear") return this.clear(srcs);
+  },
+  async translate(which) {
+    if (App.busy) return toast(t("status.busyNow"), "err");
+    await call("translate_lines", which, false);
+  },
+  async translateAll() {
+    const yes = await ask({ title: t("ed.translateAll"), text: t("ed.translateAllText"), yes: t("ed.translateAll") });
+    if (yes) call("translate_lines", "all", true);
+  },
+  async showSide(src) {
+    $("#sideEmpty").classList.toggle("hidden", !!src);
+    $("#sideBody").classList.toggle("hidden", !src);
+    if (!src) return;
+    const d = await quiet("line_detail", src);
+    if (!d?.ok || this.cur !== src) return;
+    $("#sdN").textContent = "#" + d.n;
+    $("#sdSt").innerHTML = `<span class="badge st st-${d.status}">${esc(t("st." + d.status))}</span>`;
+    $("#sdSrc").innerHTML = tokens(d.src);
+    $("#sdSrc").className = "box " + (this.srcRtl ? "rtl" : "mono ltr");
+    const ar = $("#sdAr");
+    ar.value = d.ar;
+    ar.dir = this.tgtRtl ? "rtl" : "ltr";
+    $("#sdNote").value = d.note || "";
+    const ctx = (l, me) => `<div class="ctx-line${me ? " me" : ""}"><div class="ltr">${esc(l.src)}</div>${l.ar ? `<div class="rtl">${esc(l.ar)}</div>` : ""}</div>`;
+    $("#sdCtx").innerHTML = d.before.map((l) => ctx(l)).join("") + ctx({ src: d.src, ar: d.ar }, true) + d.after.map((l) => ctx(l)).join("");
+    $("#sdSpeakerCard").classList.toggle("hidden", !d.speaker);
+    $("#sdSpeaker").textContent = d.speaker || "";
+    const g = Object.entries(d.glossary || {});
+    $("#sdGlossCard").classList.toggle("hidden", !g.length);
+    $("#sdGloss").innerHTML = g.map(([k, v]) => `<div class="term"><span class="ltr mono">${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+    $("#sdSimCard").classList.toggle("hidden", !d.similar?.length);
+    $("#sdSim").innerHTML = (d.similar || []).map((s) => `<div class="elevated" style="padding:8px;margin-bottom:6px;cursor:pointer" data-use="${esc(s.ar)}">
+        <div class="row between xs muted"><span class="ltr truncate">${esc(s.src)}</span><span class="badge ok">${s.score}%</span></div><div class="small">${esc(s.ar)}</div></div>`).join("");
+    $("#sdSim").onclick = (e) => { const el = e.target.closest("[data-use]"); if (el) { ar.value = el.dataset.use; ar.focus(); } };
+  },
+};
+
+// ------------------------------------------------------------------ find and replace
+const FindReplace = {
+  init() {
+    $("#frPreview").onclick = () => this.run(false);
+    $("#frApply").onclick = () => this.run(true);
+    ["#frFind", "#frRepl", "#frRegex", "#frCase", "#frReviewed", "#frSel"].forEach((id) => { $(id).oninput = () => { $("#frApply").disabled = true; }; });
+  },
+  open() {
+    $("#frList").innerHTML = ""; $("#frSum").textContent = ""; $("#frApply").disabled = true;
+    $("#frSel").checked = false;
+    $("#frSel").disabled = !Pages.translate.sel.size;
+    $("#dlgReplace").showModal();
+    $("#frFind").focus();
+  },
+  async run(apply) {
+    const ed = Pages.translate;
+    const srcs = $("#frSel").checked ? [...ed.sel] : null;
+    const r = await call("find_replace", $("#frFind").value, $("#frRepl").value, $("#frRegex").checked, $("#frCase").checked,
+      $("#frReviewed").checked, srcs, apply);
+    if (!r?.ok) return;
+    if (apply) {
+      $("#dlgReplace").close();
+      toast(t("fr.done", { n: fmt(r.changed) }), "ok");
+      ed.afterChange(r, []);
+      return;
+    }
+    $("#frSum").textContent = t("fr.found", { n: fmt(r.count) });
+    $("#frApply").disabled = !r.count;
+    $("#frList").innerHTML = r.hits.map((h) => `<div style="padding:8px 12px;border-bottom:1px solid var(--border-subtle)">
+      <div class="xs muted ltr truncate">${esc(h.src)}</div>
+      <div class="small rtl" style="text-decoration:line-through;color:var(--danger)">${esc(h.before)}</div>
+      <div class="small rtl" style="color:var(--success)">${esc(h.after)}</div></div>`).join("");
+  },
+};

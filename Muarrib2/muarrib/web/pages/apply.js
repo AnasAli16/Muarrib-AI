@@ -1,0 +1,107 @@
+// Apply to the game: the methods the engine supports (inject / replace / separate folder), the text files
+// of a game whose engine Muarrib doesn't know, and putting the game back as it was.
+"use strict";
+const METHOD_ICONS = { inject: "syringe", replace: "replace-all", folder: "folder-output" };
+
+Pages.apply = {
+  chosen: "", methods: [], files: [],
+  init() {
+    $("#btnApply").onclick = () => this.apply();
+    $("#btnRemove").onclick = () => this.remove();
+    $("#apPickGame").onclick = async () => {
+      const p = await quiet("pick_folder");
+      if (!p) return;
+      const r = await call("project_set_game", p);
+      if (r?.ok) { await setProject(r.project, r.game); this.show(); }
+    };
+    $("#apMethods").onclick = async (e) => {
+      const card = e.target.closest(".method");
+      if (!card) return;
+      const m = this.methods.find((x) => x.id === card.dataset.id);
+      if (!m.works) return toast(m.desc, "err");
+      if (m.id !== "folder") {
+        const r = await call("set_apply_method", m.id);
+        if (!r?.ok) return;
+      }
+      this.chosen = m.id;
+      this.renderMethods();
+    };
+    $("#apOutPick").onclick = async () => { const p = await quiet("pick_folder"); if (p) $("#apOut").value = p; };
+    $("#apFilesScan").onclick = () => this.scanFiles();
+    $("#apFilesSave").onclick = async () => {
+      const paths = $$("#apFiles input:checked").map((c) => c.value);
+      const r = await call("text_files_set", paths);
+      if (!r?.ok) return;
+      toast(t("apply.filesSaved", { n: fmt(r.count) }), "ok");
+      call("project_scan");
+    };
+    $("#apFiles").onchange = () => this.sumFiles();
+    on("done:arabize", () => this.show());
+    on("done:remove", () => this.show());
+  },
+  async show() {
+    const has = !!App.game;
+    $("#apNoGame").classList.toggle("hidden", has);
+    $("#btnApply").disabled = $("#btnRemove").disabled = !has;
+    if (!has) {
+      $("#apMethods").innerHTML = ""; $("#apGameInfo").innerHTML = "";
+      $("#apUnknown").classList.add("hidden"); $("#apFilesCard").classList.add("hidden");
+      return;
+    }
+    const r = await quiet("apply_methods");
+    if (!r?.ok) return;
+    this.methods = r.methods;
+    this.chosen = this.chosen === "folder" ? "folder" : r.chosen;
+    $("#apEngine").textContent = r.engine_name;
+    $("#apUnknown").classList.toggle("hidden", r.known);
+    $("#apFilesCard").classList.toggle("hidden", r.known);
+    this.renderMethods();
+    this.renderGame();
+    if (!r.known && !this.files.length) this.scanFiles();
+  },
+  renderMethods() {
+    $("#apMethods").innerHTML = this.methods.map((m) => `<button class="method${m.works ? "" : " off"}${this.chosen === m.id ? " active" : ""}" data-id="${m.id}">
+      <div class="title">${icon(METHOD_ICONS[m.id] || "circle")}<span>${esc(lang() === "en" ? m.label_en : m.label)}</span>
+        <span class="grow"></span>${m.works ? (this.chosen === m.id ? icon("circle-check") : "") : `<span class="badge warn">${esc(t("apply.notAvailable"))}</span>`}</div>
+      <div class="desc">${esc(m.desc)}</div></button>`).join("");
+    $("#apFolderRow").classList.toggle("hidden", this.chosen !== "folder");
+  },
+  renderGame() {
+    const g = App.game || {};
+    const rows = [
+      [t("apply.path"), `<span class="ltr mono xs">${esc(g.path || "")}</span>`],
+      [t("new.engine"), esc(g.engine_name || "")],
+      [t("apply.state"), g.installed ? `<span class="badge ok">${esc(t("apply.installed"))}</span>` : `<span class="badge neutral">${esc(t("apply.notInstalled"))}</span>`],
+    ];
+    let html = rows.map(([k, v]) => `<div class="row"><span class="muted" style="min-width:110px">${esc(k)}</span><span class="grow">${v}</span></div>`).join("");
+    if (g.integrity && g.integrity.restored && g.integrity.restored.length) {
+      html += `<div class="alert warn" style="margin-top:8px">${icon("triangle-alert")}<div>${esc(t("apply.restored"))}</div></div>`;
+    }
+    $("#apGameInfo").innerHTML = html;
+  },
+  async scanFiles() {
+    $("#apFiles").innerHTML = '<div style="padding:12px"><div class="skeleton"></div></div>';
+    const r = await call("text_files_scan");
+    this.files = r?.files || [];
+    $("#apFiles").innerHTML = this.files.map((f) => `<label><input type="checkbox" value="${esc(f.path)}" ${f.chosen ? "checked" : ""}>
+      <span class="mono truncate">${esc(f.path)}</span><span class="badge ${f.text ? "accent" : "neutral"}">${esc(t("apply.strings", { n: fmt(f.text), all: fmt(f.strings) }))}</span>
+      <span class="xs muted">${f.kb} KB</span></label>`).join("") || `<p class="muted small" style="padding:12px">${esc(t("apply.noFiles"))}</p>`;
+    this.sumFiles();
+  },
+  sumFiles() {
+    const on = $$("#apFiles input:checked");
+    const n = on.reduce((a, c) => a + (this.files.find((f) => f.path === c.value)?.text || 0), 0);
+    $("#apFilesSum").textContent = t("apply.filesChosen", { files: fmt(on.length), n: fmt(n) });
+  },
+  async apply() {
+    if (App.busy) return toast(t("status.busyNow"), "err");
+    const yes = await ask({ title: t("apply.confirmTitle"), text: t("apply.confirmText"), yes: t("apply.apply"), icon: "gamepad-2" });
+    if (!yes) return;
+    const folder = this.chosen === "folder";
+    call("arabize", true, false, this.chosen, folder ? $("#apOut").value.trim() : "", folder ? $("#apKeep").checked : true);
+  },
+  async remove() {
+    const yes = await ask({ title: t("apply.removeTitle"), text: t("apply.removeText"), yes: t("apply.remove"), danger: true });
+    if (yes) call("remove_arabization");
+  },
+};

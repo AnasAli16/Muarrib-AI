@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مُعرّب</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><span class="logo">ع</span><div><b>مُعرّب</b><small>تعريب الألعاب على جهازك</small></div></div>
+  <nav>
+    <a data-page="games" class="active"><i>🎮</i>الألعاب</a>
+    <a data-page="arabize"><i>✨</i>التعريب</a>
+    <a data-page="names"><i>🏷️</i>الأسماء</a>
+    <a data-page="review"><i>🔍</i>التدقيق</a>
+    <a data-page="images"><i>🖼</i>الصور</a>
+    <a data-page="assistant"><i>💬</i>المساعد</a>
+    <a data-page="installer"><i>📦</i>برنامج التثبيت</a>
+    <a data-page="textfiles"><i>📄</i>ملفات نصية</a>
+    <a data-page="settings"><i>⚙️</i>الإعدادات</a>
+  </nav>
+  <div class="side-game" id="sideGame"></div>
+</aside>
+
+<main>
+  <!-- Games -->
+  <section id="page-games" class="page active">
+    <header><h1>اختر لعبة</h1><p>الألعاب المثبتة في Steam، أو اختر مجلد أي لعبة أخرى.</p></header>
+    <div class="row gap">
+      <input id="gameFilter" placeholder="ابحث عن لعبة…">
+      <button class="ghost" id="btnPickFolder">📁 مجلد لعبة آخر…</button>
+    </div>
+    <h2 id="recentTitle" class="hidden">آخر الألعاب</h2>
+    <div class="grid" id="recent"></div>
+    <h2>ألعاب Steam</h2>
+    <div class="grid" id="games"><div class="muted">جاري البحث عن الألعاب…</div></div>
+  </section>
+
+  <!-- Arabize -->
+  <section id="page-arabize" class="page">
+    <div class="empty" data-needs-game>اختر لعبة من صفحة «الألعاب» أولاً.</div>
+    <div data-game-only>
+      <header class="game-head">
+        <div><h1 id="gName"></h1><p id="gEngine" class="muted"></p></div>
+        <span id="gBadge" class="badge"></span>
+      </header>
+      <div id="gLost" class="card lost hidden">
+        <h2>⚠️ عادت ملفات اللعبة الأصلية</h2>
+        <p id="gLostText"></p>
+        <button id="btnReapply" class="primary">إعادة التعريب الآن</button>
+      </div>
+      <div class="card">
+        <h2>الطريقة</h2>
+        <p id="gMethod"></p>
+        <p class="muted small" id="gStats"></p>
+      </div>
+      <div class="cols">
+        <div class="card">
+          <h2>خيارات الترجمة</h2>
+          <label>اللهجة <select id="qDialect"></select></label>
+          <label>التشكيل <select id="qTashkeel"></select></label>
+          <label title="العربية تذكّر وتؤنث «أنت» والأفعال: أخبر النموذج من هو اللاعب في هذه اللعبة. «يختاره اللاعب» يطلب صياغة لا تُظهر الجنس.">
+            جنس اللاعب (المخاطَب بـ «أنت») <select id="qPlayer"></select></label>
+          <label class="check" title="يرسل مع كل دفعة الأسطر السابقة واسم المتكلم: ترجمة أدق للضمائر والمخاطَب، لكنها أبطأ. المدقق يستعمل السياق دائماً.">
+            <input type="checkbox" id="qContext"> سياق الأسطر السابقة (أدق، لكنه أبطأ)</label>
+          <label>مزود الترجمة <select id="qProvider"></select></label>
+          <div class="role-box" data-role="translate"></div>
+        </div>
+        <div class="card">
+          <h2>قاموس أسماء اللعبة</h2>
+          <p class="muted small">سطر لكل اسم:  English = عربي. يُستخدم في الترجمة والتدقيق.</p>
+          <textarea id="gGlossary" rows="7" dir="ltr"></textarea>
+          <button class="ghost small" id="btnSaveGloss">حفظ القاموس</button>
+        </div>
+      </div>
+      <div class="card hidden" id="gFontCard">
+        <h2>خط اللعبة</h2>
+        <div class="row gap wrap">
+          <select id="gFont" class="grow"></select>
+          <button class="ghost small" id="btnFontAdd" title="أضف ملف خط (ttf أو otf) فيه حروف عربية">+ إضافة خط…</button>
+        </div>
+        <div class="font-sample" id="gFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. ٠١٢٣٤٥٦٧٨٩</div>
+        <p class="muted small">لكل لعبة خطها. يُطبَّق في التعريب القادم أو بزر «تطبيق الترجمات المحفوظة».</p>
+      </div>
+      <div class="card hidden" id="gSizeCard">
+        <h2>حجم النص العربي في اللعبة</h2>
+        <div class="row gap size-row">
+          <span class="muted small">أصغر</span>
+          <input type="range" id="gSize" min="50" max="200" step="5" value="100">
+          <span class="muted small">أكبر</span>
+          <b id="gSizeVal" class="size-val">100%</b>
+          <button class="ghost small" id="btnSizeReset" title="الحجم الذي يختاره مُعرّب">افتراضي</button>
+        </div>
+        <p class="muted small" id="gSizeHint">إن خرج النص من مربع الحوار صغّره، وإن صعبت قراءته كبّره. 100% يناسب أغلب الألعاب.</p>
+        <button class="ghost small hidden" id="btnSizeApply">تطبيق الحجم على اللعبة الآن</button>
+      </div>
+      <div class="actions">
+        <button class="primary big" id="btnArabize">✨ ابدأ التعريب</button>
+        <button class="ghost" id="btnApply" title="بناء التعريب من الترجمات المحفوظة بدون تشغيل النموذج">تطبيق الترجمات المحفوظة</button>
+        <button class="ghost hidden" id="btnServer">تشغيل خادم الترجمة</button>
+        <button class="ghost hidden" id="btnImages" title="يقرأ النموذج النصوص المرسومة في صور اللعبة ذات الخلفية السادة أو الشفافة، ثم تُترجم وتُرسم بالعربية مكانها">🖼 تعريب الصور</button>
+        <span class="grow"></span>
+        <button class="danger ghost" id="btnCache">مسح ذاكرة اللعبة</button>
+        <button class="danger ghost" id="btnRemove">إزالة التعريب من اللعبة</button>
+      </div>
+      <dialog id="cacheDlg">
+        <h2>مسح ذاكرة <span id="cacheGame"></span></h2>
+        <p class="muted small">ما يحفظه مُعرّب لهذه اللعبة خارج مجلدها. الحذف نهائي، وملفات اللعبة نفسها لا تُمس.</p>
+        <label class="check"><input type="checkbox" data-kind="translations" checked> <span>الترجمات المحفوظة</span></label>
+        <label class="check"><input type="checkbox" data-kind="work" checked> <span>ملفات العمل (نصوص مستخرجة وخطوط)</span></label>
+        <label class="check"><input type="checkbox" data-kind="tools"> <span>الأدوات المنزّلة لها (BepInEx و XUnity)</span></label>
+        <label class="check"><input type="checkbox" data-kind="glossary"> <span>قاموس الأسماء وملاحظات اللعبة</span></label>
+        <div class="actions">
+          <button class="primary" id="btnCacheGo">حذف المحدد</button>
+          <button class="ghost" id="btnCacheNo">إلغاء</button>
+        </div>
+      </dialog>
+      <label class="check"><input type="checkbox" id="optExport"> تصدير فقط (لا تعدّل اللعبة، احفظ الملفات في مجلد الإخراج)</label>
+    </div>
+  </section>
+
+  <!-- Names -->
+  <section id="page-names" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>أسماء اللعبة</h1><p>أسماء الشخصيات والأماكن تُستخرج من بيانات اللعبة ونصوصها (ومن الإنترنت إن أردت)،
+        ويقترح النموذج المحلي اسماً عربياً لكل منها. المعتمد منها يدخل قاموس اللعبة فتُترجم به كل الأسطر بنفس الاسم.</p></header>
+      <div class="card role-card">
+        <div class="role-box" data-role="review"></div>
+        <div class="row gap wrap">
+          <label class="check"><input type="checkbox" id="nmWeb"> 🌐 ابحث في الإنترنت عن شخصيات اللعبة (ويكي اللعبة ونتائج البحث)</label>
+          <label class="row gap small">أقل تكرار للاسم في النصوص <input type="number" id="nmMin" min="1" max="50" value="3" style="width:70px"></label>
+          <span class="grow"></span>
+          <button class="primary" id="btnNmExtract">🏷️ استخراج الأسماء واقتراح العربية</button>
+        </div>
+        <p class="muted small">ثلاثة مصادر: بيانات اللعبة (أسماء المتكلمين في Ren'Py، الأبطال في RPG Maker)، كلمات تبدأ بحرف كبير
+          وتتكرر وسط الجمل، وصفحات الإنترنت عن اللعبة. الأسماء المحذوفة لا تعود في الاستخراج القادم.</p>
+      </div>
+      <div class="card">
+        <div class="row gap wrap">
+          <input id="nmSearch" placeholder="ابحث في الأسماء…" class="grow">
+          <label class="check"><input type="checkbox" id="nmPending"> غير المعتمدة فقط</label>
+          <button class="ghost small" id="btnNmAdd">+ إضافة اسم</button>
+          <button class="ghost small" id="btnNmSuggest" title="يطلب من النموذج اسماً عربياً جديداً للأسماء المحددة غير المعتمدة">🤖 اقتراح جديد للمحدد</button>
+          <button class="ghost small" id="btnNmDelete">حذف المحدد</button>
+          <button class="primary small" id="btnNmApprove">✓ اعتماد المحدد</button>
+        </div>
+        <p class="muted small" id="nmCount"></p>
+        <div class="table names-table" id="nmTable"></div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="namesDlg">
+    <h2>أسماء اللعبة قبل التعريب</h2>
+    <p id="namesDlgText" class="muted"></p>
+    <div class="actions">
+      <button class="primary" id="btnNamesGo">صفحة الأسماء</button>
+      <button class="ghost" id="btnNamesSkip">تابع التعريب</button>
+    </div>
+  </dialog>
+
+  <!-- Review -->
+  <section id="page-review" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>تدقيق التعريب</h1><p>اختر طريقة التدقيق. النموذج المحلي (LM Studio) يقترح التصحيحات، وأنت تقبلها أو ترفضها.</p></header>
+      <div class="card role-card">
+        <div class="role-box" data-role="review"></div>
+        <label>🌐 البحث في الإنترنت عن معنى الكلمات (مع اسم اللعبة) <select id="rvWeb"></select></label>
+      </div>
+      <div class="modes">
+        <button class="mode" data-mode="auto"><b>🤖 كشف تلقائي</b><span>مُعرّب يبحث عن الأخطاء (كلمات إنجليزية، رموز ناقصة، نصوص غير مترجمة…) ثم يرسلها للنموذج.</span></button>
+        <button class="mode" data-mode="notes"><b>✍️ ملاحظاتي</b><span>اكتب ما الخطأ في السطر في الجدول بالأسفل، ثم أرسل الأسطر المحددة للنموذج.</span></button>
+        <button class="mode" data-mode="full"><b>📚 مراجعة كاملة</b><span>النموذج يقرأ كل الترجمات ويقترح تصحيحات (أبطأ).</span></button>
+      </div>
+
+      <div class="card hidden" id="proposals">
+        <div class="row between"><h2>التصحيحات المقترحة <span id="propCount" class="pill"></span></h2>
+          <div class="row gap"><button class="ghost small" id="btnAcceptAll">تحديد الكل</button>
+          <button class="primary small" id="btnSaveProps">حفظ المقبول</button></div></div>
+        <div id="propList"></div>
+      </div>
+
+      <div class="card">
+        <div class="row gap wrap">
+          <input id="rvSearch" placeholder="ابحث في النص الأصلي أو الترجمة…" class="grow">
+          <label class="check"><input type="checkbox" id="rvIssues"> المشكوك فيها فقط</label>
+          <button class="ghost small" id="btnNotesSend">✍️ أرسل المحدد مع ملاحظاتي للنموذج</button>
+          <button class="ghost small" id="btnRvKeep" title="تظهر هذه الأسطر في اللعبة بلغتها الأصلية، ولا يعيد التعريب ترجمتها">↩ إرجاع المحدد للنص الأصلي</button>
+          <button class="ghost small" id="btnRvDelete">حذف المحدد (لإعادة ترجمته)</button>
+          <button class="primary small" id="btnRvApply">تطبيق على اللعبة</button>
+        </div>
+        <p class="muted small" id="rvCount"></p>
+        <div class="table" id="rvTable"></div>
+        <button class="ghost small hidden" id="rvMore">عرض المزيد</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="page-images" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>تعريب الصور</h1><p>بالترتيب: ① تحديد أماكن النص ② تعتمدها أو تصلحها ③ استخراج النص وترجمته ④ تعتمد النص أو تصححه،
+        ثم ⑤ تختار مكان الترجمة لكل سطر (تلقائي، أو داخل مربع تحدده)، أو تكمل الصورة بيدك في PhotoCraft.</p></header>
+      <div class="card">
+        <div class="row gap wrap">
+          <label>على <select id="imgScope"><option value="one">الصورة المختارة</option><option value="all">كل الصور المعروضة</option></select></label>
+          <button class="ghost small" id="imgDetectFast" title="من ألوان الصورة: فوري، للخلفيات السادة والشفافة">① تحديد سريع</button>
+          <button class="ghost small" id="imgDetectAi" title="النموذج يبحث عن النص في أي صورة (الفقاعات، اللافتات…)">① تحديد بالذكاء الاصطناعي</button>
+          <button class="ghost small" id="imgApproveBoxes">② اعتماد الأماكن</button>
+          <button class="ghost small" id="imgReadBtn" title="النموذج يقرأ كل مربع معتمد ويصنّفه، ثم تُترجم النصوص">③ استخراج النص وترجمته</button>
+          <button class="ghost small" id="imgApproveText">④ اعتماد النص</button>
+          <span class="grow"></span>
+          <button class="primary small" id="imgApply">تطبيق على اللعبة</button>
+        </div>
+        <div class="row gap wrap" style="margin-top:10px">
+          <label>اعرض <select id="imgFilter">
+            <option value="">كل الصور التي فيها نص</option>
+            <option value="boxes">تنتظر اعتماد الأماكن</option>
+            <option value="boxes_ok">تنتظر الاستخراج</option>
+            <option value="read">تنتظر اعتماد النص</option>
+            <option value="text_ok">معتمدة</option>
+            <option value="missing">فيها أسطر بلا ترجمة</option>
+          </select></label>
+          <label class="check"><input type="checkbox" id="imgAll"> كل صور اللعبة (لإضافة مربع بيدك)</label>
+        </div>
+        <p class="muted small" id="imgCount"></p>
+      </div>
+      <div class="img-layout">
+        <div class="img-list" id="imgList"></div>
+        <div class="card img-editor hidden" id="imgEditor">
+          <div class="row between wrap gap">
+            <h2><span id="imgName"></span> <span class="pill" id="imgStageBadge"></span></h2>
+            <div class="row gap wrap">
+              <button class="ghost small" id="imgPreview">👁 معاينة</button>
+              <button class="primary small" id="imgSave">حفظ</button>
+              <button class="ghost small" id="imgEditOrig" title="تُفتح الصورة الأصلية في PhotoCraft: تكتب الترجمة بنفسك (انسخها من الجدول) وتحفظ">✏️ PhotoCraft من الأصل</button>
+              <button class="ghost small" id="imgEdit" title="تُفتح النسخة العربية التي رسمها مُعرّب في PhotoCraft لتكملها">✏️ PhotoCraft بعد الرسم</button>
+              <button class="danger ghost small hidden" id="imgDiscard">إلغاء نسخة PhotoCraft</button>
+            </div>
+          </div>
+          <p class="muted small" id="imgEditedNote"></p>
+          <p class="muted small" id="imgHint">على الأصل: اسحب في مكان فارغ لإضافة مربع، واسحب مربعاً لتحريكه، والزاوية السفلى لتغيير حجمه. Delete يحذف المحدد.</p>
+          <div class="img-pair">
+            <figure><figcaption>الأصل</figcaption>
+              <div class="img-stage" id="imgStage"><img id="imgOrig" alt=""><div id="imgBoxes"></div><div id="imgDrag" class="img-box drag hidden"></div></div></figure>
+            <figure><figcaption>بالعربية <span class="muted small" id="imgPlaceHint"></span></figcaption>
+              <div class="img-stage" id="imgStageResult"><img id="imgResult" alt=""><div id="imgPlaces"></div><div id="imgPlaceDrag" class="img-box place hidden"></div></div></figure>
+          </div>
+          <div class="table img-lines" id="imgLines"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Installer -->
+  <section id="page-installer" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header><h1>برنامج تثبيت التعريب</h1><p>حوّل تعريب هذه اللعبة إلى برنامج واحد (exe) يشاركه اللاعبون: يجد اللعبة تلقائياً، يثبّت التعريب، ويلغيه ويعيد الملفات الأصلية.</p></header>
+      <div class="card" id="instInfo"></div>
+      <div class="card">
+        <label>اسم التعريب <input id="instTitle"></label>
+        <label>اسم المعرّب (اختياري) <input id="instAuthor"></label>
+        <label>ملاحظة للاعبين (اختياري) <textarea id="instNotes" rows="3"></textarea></label>
+        <label>مكان الحفظ
+          <div class="row gap"><input id="instOut" dir="ltr" class="grow"><button class="ghost small" id="btnInstOut">…</button></div></label>
+        <div class="actions"><button class="primary big" id="btnBuild">📦 إنشاء برنامج التثبيت</button></div>
+        <div id="instResult"></div>
+      </div>
+      <div class="card muted small">
+        <b>كيف يعمل:</b> البرنامج يحمل ملفات التعريب فقط، وللملفات التي عدّلها مُعرّب داخل اللعبة يحمل «الفرق» وحده لا الملف كاملاً.
+        قبل التثبيت يتأكد أن نسخة اللعبة مطابقة، ويحفظ نسخة من كل ملف يغيّره في مجلد <code>_muarrib_backup</code> داخل اللعبة لإلغاء التثبيت.
+      </div>
+    </div>
+  </section>
+
+  <!-- Assistant -->
+  <section id="page-assistant" class="page">
+    <div class="empty" data-needs-game>اختر لعبة أولاً.</div>
+    <div data-game-only>
+      <header class="row between">
+        <div><h1>المساعد</h1><p>اكتب المشكلة أو الصق لقطة من اللعبة. النموذج المحلي يبحث ويقترح، ولا يتغيّر شيء حتى توافق.</p></div>
+        <div class="row gap">
+          <button class="ghost small" id="btnChatHistory">🕘 السجل</button>
+          <button class="ghost small" id="btnChatReset">محادثة جديدة</button>
+        </div>
+      </header>
+      <div class="row gap chat-title">
+        <b id="chatTitle">محادثة جديدة</b>
+        <button class="ghost small hidden" id="btnChatRename">إعادة تسمية</button>
+        <button class="danger ghost small hidden" id="btnChatDelete">حذف المحادثة</button>
+      </div>
+      <div class="card role-card"><div class="role-box" data-role="assistant"></div></div>
+      <div class="card notes-card">
+        <div class="row between"><h2>ملاحظات اللعبة</h2><span id="notesCount" class="pill"></span></div>
+        <p class="muted small">قرارات يتذكرها المساعد في كل محادثة عن هذه اللعبة، سطر لكل ملاحظة (مثال: ستيلا أنثى، تجنّب الشتائم القاسية).
+          تُرسل مع كل رسالة، فلها حد من سياق المساعد: إن امتلأت فاختصرها أو زد السياق من بطاقة النموذج أعلاه.</p>
+        <textarea id="gNotes" rows="4" dir="rtl" placeholder="لا ملاحظات بعد"></textarea>
+        <button class="ghost small" id="btnNotesSave">حفظ الملاحظات</button>
+      </div>
+      <dialog id="historyDlg" class="history">
+        <div class="row between"><h2>سجل المحادثات</h2><button class="ghost small" id="btnHistClose">إغلاق</button></div>
+        <input id="histSearch" placeholder="ابحث في المحادثات…">
+        <div id="histList" class="hist-list"></div>
+      </dialog>
+      <div class="chat-wrap">
+        <div class="chat card" id="chatLog">
+          <div class="msg bot">مثال: «كلمة المستنسخين أريدها الدوبليكانت في كل اللعبة» أو «هذه الجملة بقيت بالإنجليزية» مع لقطة شاشة.</div>
+        </div>
+        <aside class="card props-col">
+          <h2>الاقتراحات</h2>
+          <div id="asstProps"><p class="muted small">لا اقتراحات بعد.</p></div>
+        </aside>
+      </div>
+      <div class="composer card">
+        <div id="chatImg" class="chat-img hidden"><span id="chatImgBox"></span><button class="ghost small" id="btnImgDel">إزالة</button></div>
+        <div class="row gap">
+          <textarea id="chatIn" rows="2" class="grow" placeholder="اكتب رسالتك… (Ctrl+V للصق لقطة شاشة)"></textarea>
+          <label class="ghost-btn" title="إرفاق لقطة شاشة">📎<input type="file" id="chatFile" accept="image/*" hidden></label>
+          <button class="primary" id="btnChatSend">إرسال</button>
+        </div>
+        <div class="row between">
+          <div class="muted small" id="chatStep"></div>
+          <label class="check small" title="يبحث في ويكي اللعبة وDuckDuckGo، ويسأل وضع الذكاء الاصطناعي في جوجل عند الحاجة"><input type="checkbox" id="chatWeb"> 🌐 السماح بالبحث في الإنترنت</label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Text files -->
+  <section id="page-textfiles" class="page">
+    <header><h1>ملفات نصية</h1><p>لأي لعبة غير مدعومة: ابحث عن ملفات النصوص (json, csv, txt, xml…) وترجمها مباشرة.</p></header>
+    <div class="card">
+      <div class="row gap"><input id="tfPath" dir="ltr" class="grow" placeholder="مسار الملف"><button class="ghost small" id="btnTfPick">…</button>
+        <button class="ghost small" id="btnTfScan" data-game-only>ابحث في اللعبة</button></div>
+      <label class="check"><input type="checkbox" id="tfInPlace"> استبدال الملف الأصلي (مع نسخة .bak)</label>
+      <div class="actions"><button class="primary" id="btnTfGo">ترجم الملف</button></div>
+      <div id="tfList" class="list"></div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="page-settings" class="page">
+    <header><h1>الإعدادات</h1></header>
+    <div class="card">
+      <h2>LM Studio (الترجمة على جهازك)</h2>
+      <div id="lmStatus" class="muted">…</div>
+      <label>النموذج الأساسي (لأي مهمة لم تختر لها نموذجاً من صفحتها) <select id="sModel"></select></label>
+      <label>عنوان الخادم <input id="sLocalUrl" dir="ltr"></label>
+      <div class="actions">
+        <button class="ghost small" id="btnLmRefresh">فحص</button>
+        <button class="ghost small" id="btnLmPrepare">تشغيل الخادم وتحميل النموذج</button>
+        <button class="ghost small" id="btnLmDownload">تنزيل النموذج الموصى به</button>
+        <button class="ghost small" id="btnBrowser" title="متصفح مُعرّب الذي يبحث به النموذج (مع مانع الإعلانات). افتحه لتجيب عن تحقق جوجل مسبقاً">🌐 فتح متصفح مُعرّب</button>
+      </div>
+      <label class="check" title="مفعّل: يعمل المتصفح بلا نافذة، وتظهر نافذة فقط إن طلب موقع التحقق أنك لست روبوتاً (محركات البحث تطلبه كثيراً في هذا الوضع). معطّل: نافذة مصغّرة في شريط المهام طوال البحث، والتحقق أندر.">
+        <input type="checkbox" id="sHeadless"> متصفح مُعرّب بلا نافذة (headless)</label>
+    </div>
+    <div class="card prompts-card">
+      <div class="row between"><h2>تعليمات النموذج</h2><span id="prEdited" class="pill hidden">معدّلة</span></div>
+      <p class="muted small">ما يُرسل للنموذج المحلي مع كل طلب. عدّل القواعد كما تريد؛ مُعرّب يضيف حولها ما يتغير مع اللعبة
+        (اسمها، اللهجة، جنس اللاعب، التشكيل، القاموس). التعديل يسري فوراً على الدفعات والرسائل القادمة.</p>
+      <div class="row gap wrap">
+        <select id="prKey" class="grow"></select>
+        <button class="ghost small" id="btnPrPreview" title="التعليمات كاملة كما يستلمها النموذج الآن، للعبة المختارة">👁 المعاينة الكاملة</button>
+      </div>
+      <p class="muted small" id="prDesc"></p>
+      <textarea id="prText" rows="12" dir="ltr" spellcheck="false"></textarea>
+      <div class="row gap">
+        <button class="primary small" id="btnPrSave">حفظ</button>
+        <button class="ghost small" id="btnPrReset">استعادة الأصل</button>
+        <span class="muted small" id="prCount"></span>
+      </div>
+      <pre id="prPreview" class="pr-preview hidden" dir="ltr"></pre>
+    </div>
+    <div class="cols">
+      <div class="card">
+        <h2>الترجمة</h2>
+        <label>مزود الترجمة <select id="sProvider"></select></label>
+        <label>اللهجة <select id="sDialect"></select></label>
+        <label>التشكيل <select id="sTashkeel"></select></label>
+        <label>لغة اللعبة الأصلية (رمز) <input id="sSource" dir="ltr"></label>
+        <label>مفتاح Claude API <input id="sApiKey" type="password" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المحفوظ"></label>
+      </div>
+      <div class="card">
+        <h2>قاموس عام لكل الألعاب</h2>
+        <p class="muted small">سطر لكل مصطلح:  English = عربي</p>
+        <textarea id="sGlossary" rows="9" dir="ltr"></textarea>
+      </div>
+    </div>
+    <details class="card">
+      <summary>إعدادات متقدمة</summary>
+      <label>معالجة النص العربي (تُضبط تلقائياً حسب المحرك) <select id="sMode"></select></label>
+      <label>مجلد الخط العربي (ttf) <input id="sFontDir" dir="ltr"></label>
+      <label>مجلد الإخراج (للتصدير) <input id="sExportDir" dir="ltr"></label>
+      <label>Unreal: مفتاح AES <div class="row gap"><input id="sAes" dir="ltr" class="grow"><button class="ghost small" id="btnFindAes">استخراج تلقائي</button></div></label>
+      <label>Unreal: إصدار pak لـ repak (مثل V11) <input id="sPakVer" dir="ltr"></label>
+      <label class="check"><input type="checkbox" id="sReextract"> Unreal: إعادة استخراج النصوص (بعد تحديث اللعبة)</label>
+      <label>Unity: حزمة BepInEx+XUnity (zip، اختياري — تُنزّل تلقائياً) <input id="sBepZip" dir="ltr"></label>
+    </details>
+    <div class="actions"><button class="primary" id="btnSaveSettings">حفظ الإعدادات</button></div>
+  </section>
+</main>
+
+<footer id="console">
+  <div class="console-bar">
+    <div class="progress"><div id="progBar"></div></div>
+    <span id="progText" class="muted small"></span>
+    <span class="grow"></span>
+    <button class="ghost small hidden" id="btnStop">⏹ إيقاف</button>
+    <button class="ghost small" id="btnLogToggle">السجل ▴</button>
+  </div>
+  <div id="log"></div>
+</footer>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

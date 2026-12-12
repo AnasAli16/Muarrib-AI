@@ -43,6 +43,13 @@ class Api:
             return ""
         return r if isinstance(r, str) else r[0]
 
+    def pick_save_as(self, name: str, types: str = "") -> str:
+        ft = (types,) if types else ()
+        r = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=name, file_types=ft)
+        if not r:
+            return ""
+        return r if isinstance(r, str) else r[0]
+
 
 # pywebview only exposes attributes it can see on the object, so give Api explicit methods
 for _name in dir(Service):
@@ -72,12 +79,26 @@ def _fonts() -> None:
             shutil.copy2(src, dst / name)
 
 
+def _system_dark() -> bool:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return True
+
+
 def main():
     _fonts()
     service = Service()
     api = Api(service)
-    window = webview.create_window("مُعرّب — تعريب الألعاب", str(WEB / "index.html"), js_api=api,
-                                   width=1240, height=820, min_size=(980, 640), background_color="#0f1115",
+    theme = service.cfg.get("theme", "system")
+    if theme == "system":
+        theme = "dark" if _system_dark() else "light"
+    window = webview.create_window("مُعرّب", str(WEB / "index.html"), js_api=api,
+                                   width=1240, height=820, min_size=(980, 640),
+                                   background_color="#0c0e14" if theme == "dark" else "#f3f5f9",
                                    text_select=True)  # pywebview blocks selecting/copying text by default
     api._window = window
     window.events.loaded += lambda: threading.Thread(target=_pump, args=(service, window), daemon=True).start()

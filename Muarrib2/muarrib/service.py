@@ -91,6 +91,11 @@ def _font_name(p: Path) -> str:
         return p.stem
 
 
+def _engine_name(key: str) -> str:
+    from .core.detector import Detection
+    return Detection(key, Path(".")).engine_name if key else ""
+
+
 class Service:
     def __init__(self):
         self.events: queue.Queue = queue.Queue()
@@ -319,6 +324,10 @@ class Service:
 
     def _use_project(self, p: dict | None) -> None:
         """Make `p` the open project: every TranslationCache opens its database from now on."""
+        lc = getattr(self, "_lc", None)
+        if lc:  # an open connection would keep the old project's database locked (deleting it fails)
+            lc["db"].close()
+            self._lc = None
         self.project = p
         self._assistant = None
         if p:
@@ -346,6 +355,7 @@ class Service:
         info["appid"] = self._art_for(p.get("game_path", ""))
         info["game_found"] = Path(p.get("game_path") or "").is_dir()
         info["open"] = bool(self.project and self.project["id"] == p["id"])
+        info["engine_name"] = _engine_name(p.get("engine", ""))
         return info
 
     def projects_list(self) -> dict:
@@ -354,6 +364,7 @@ class Service:
             p["appid"] = self._art_for(p.get("game_path", ""))
             p["game_found"] = Path(p.get("game_path") or "").is_dir()
             p["open"] = bool(self.project and self.project["id"] == p["id"])
+            p["engine_name"] = _engine_name(p.get("engine", ""))
             out.append(p)
         return {"ok": True, "projects": out}
 
@@ -564,6 +575,29 @@ class Service:
     def _tc(self) -> TranslationCache:
         return TranslationCache(path=projects.db_path(self.project["id"]))
 
+    def _lines(self) -> list:
+        """The open project's lines (TranslationCache.lines), read again only when the database changed:
+        a reading connection kept open sees PRAGMA data_version move when any other connection writes."""
+        import sqlite3
+        pid = self.project["id"]
+        lc = getattr(self, "_lc", None)
+        if not lc or lc["pid"] != pid:
+            if lc:
+                lc["db"].close()
+            tc = self._tc()  # creates the tables if the project has none yet
+            tc.close()
+            lc = self._lc = {"pid": pid, "db": sqlite3.connect(projects.db_path(pid), check_same_thread=False),
+                             "ver": None, "lines": []}
+        ver = lc["db"].execute("PRAGMA data_version").fetchone()[0]
+        if ver != lc["ver"]:
+            tc = self._tc()
+            try:
+                lc["lines"] = tc.lines()
+            finally:
+                tc.close()
+            lc["ver"] = ver
+        return lc["lines"]
+
     def _editor(self):
         from .core.editor import Editor
         ed = getattr(self, "_ed", None)
@@ -590,11 +624,7 @@ class Service:
         q = editor.Query(query, field, bool(regex), bool(case),
                          [status] if isinstance(status, str) and status else list(status or []),
                          speaker, bool(has_note), sort if sort in editor.SORTS else "order", bool(desc))
-        tc = self._tc()
-        try:
-            lines = tc.lines()
-        finally:
-            tc.close()
+        lines = self._lines()
         try:
             speakers = self._speaker_of() if (speaker or query) else {}
         except Exception:  # noqa: BLE001 - speakers are a help, not needed
@@ -682,11 +712,7 @@ class Service:
         if err := self._need_project():
             return err
         from .core import editor
-        tc = self._tc()
-        try:
-            lines = tc.lines()
-        finally:
-            tc.close()
+        lines = self._lines()
         try:
             hits = editor.replace_preview(lines, find, repl, bool(regex), bool(case), bool(include_reviewed),
                                           set(srcs) if srcs else None)
@@ -704,11 +730,7 @@ class Service:
         if err := self._need_project():
             return err
         from .core.translator import glossary_for
-        tc = self._tc()
-        try:
-            lines = tc.lines()
-        finally:
-            tc.close()
+        lines = self._lines()
         idx = next((i for i, l in enumerate(lines) if l[0] == src), None)
         if idx is None:
             return {"ok": False, "error": "السطر غير موجود"}
@@ -733,11 +755,7 @@ class Service:
         (with retranslate: again, except reviewed lines)."""
         if err := self._need_project():
             return err
-        tc = self._tc()
-        try:
-            lines = tc.lines()
-        finally:
-            tc.close()
+        lines = self._lines()
         if isinstance(which, list):
             want = set(which)
             texts = [l[0] for l in lines if l[0] in want and l[2] != "reviewed"]
