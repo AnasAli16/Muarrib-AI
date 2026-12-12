@@ -61,6 +61,15 @@ class Merge(unittest.TestCase):
         out = merge({"A": L("أ")}, [R(1, "Z", "ز"), R(2, "A", "أ"), R(3, "A", "مكرر"), ["4"]], owner="", me="x")
         self.assertEqual((out["stats"]["unknown"], out["stats"]["same"], out["pull"]), (1, 1, {}))
 
+    def test_explain(self):
+        from muarrib.core.gsheets import explain
+        e = Exception('<HttpError 403 ... "Google Sheets API has not been used in project 123 before or it is disabled. '
+                      'Enable it by visiting https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project=123 then retry." SERVICE_DISABLED>')
+        msg = explain(e)
+        self.assertIn("Enable", msg)
+        self.assertIn("project=123", msg)
+        self.assertEqual(explain(Exception("other")), "other")
+
     def test_sheet_id(self):
         sid = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
         self.assertEqual(sheet_id(f"https://docs.google.com/spreadsheets/d/{sid}/edit#gid=0"), sid)

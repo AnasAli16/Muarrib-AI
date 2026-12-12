@@ -2052,6 +2052,17 @@ class Service:
         self.project = projects.update(self.project["id"], shared=sh)
         return sh
 
+    @staticmethod
+    def _sheets_job(fn):
+        """Google's errors as one clear line (gsheets.explain)."""
+        def run():
+            from .core import gsheets
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(gsheets.explain(e)) from e
+        return run
+
     def sheets_state(self) -> dict:
         from .core import gsheets
         self._sheets_timer()
@@ -2121,7 +2132,7 @@ class Service:
             self._set_shared(sheet=sid, owner=me, last_sync=gsheets.now(), last_stats={"added": len(rows)})
             self.log(f"الجدول جاهز: {gsheets.url(sid)}")
             return self.sheets_state()
-        return self._bg("sheets", job)
+        return self._bg("sheets", self._sheets_job(job))
 
     def sheets_link(self, url: str, owner: str = "") -> dict:
         """Join a sheet someone shared (owner: the name its owner syncs with)."""
@@ -2181,7 +2192,7 @@ class Service:
                      f"تعارض {st['conflicts']}" + (f" ({'، '.join(out['conflicts'][:5])})" if out["conflicts"] else ""))
             self._set_shared(last_sync=gsheets.now(), last_stats=st)
             return {"stats": st, "counts": projects.stats(self.project["id"])}
-        return self._bg("sheets", job)
+        return self._bg("sheets", self._sheets_job(job))
 
     def _sheets_timer(self) -> None:
         """Automatic sync every N minutes for the open project (skipped while another job runs)."""

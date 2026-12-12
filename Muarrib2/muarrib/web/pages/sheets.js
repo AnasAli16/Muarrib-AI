@@ -31,7 +31,7 @@ const Sheets = {
       await call("sheets_unlink"); this.refresh();
     };
     $("#shGuide").onclick = () => call("open_url", "https://developers.google.com/workspace/guides/create-credentials#desktop-app");
-    on("done:sheets_connect", (e) => { this.refresh(); toast(e.ok ? t("sh.connected") : e.error, e.ok ? "ok" : "err"); });
+    on("done:sheets_connect", (e) => { this.refresh(); if (e.ok) toast(t("sh.connected"), "ok"); });  // errors: app.js
     on("done:sheets", (e) => {
       this.refresh();
       if (e.ok && e.result?.stats) {

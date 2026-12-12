@@ -88,6 +88,22 @@ def merge(local: dict, remote: list[list[str]], owner: str, me: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------- Google
+def explain(e: Exception) -> str:
+    """Google's long API errors as one line the user can act on."""
+    text = str(e)
+    m = re.search(r"https://console\.developers\.google\.com/apis/api/sheets\.googleapis\.com/overview\?project=\d+", text)
+    if "SERVICE_DISABLED" in text or "has not been used in project" in text:
+        return ("Google Sheets API غير مفعّل في مشروعك على Google Cloud: افتح " + (m.group(0) if m else
+                "صفحة Google Sheets API") + " واضغط Enable، ثم انتظر دقيقة وأعد المحاولة")
+    if "PERMISSION_DENIED" in text or "The caller does not have permission" in text:
+        return "حسابك لا يملك صلاحية تعديل هذا الجدول: اطلب من صاحبه مشاركته معك كمحرر (Editor)"
+    if "Requested entity was not found" in text or "NOT_FOUND" in text:
+        return "لم يُعثر على الجدول: تأكد من الرابط"
+    if "invalid_grant" in text:
+        return "انتهى ربط حساب Google: افصل الحساب واربطه من جديد"
+    return text
+
+
 def sheet_id(url_or_id: str) -> str:
     m = re.search(r"/spreadsheets/d/([A-Za-z0-9_-]{20,})", url_or_id or "")
     if m:
