@@ -1,0 +1,198 @@
+"""A shared project on Google Sheets: several people translate one game, each in their own Muarrib.
+
+The sheet has one row per line: ID | Source | Translation | Status | Note | Updated | By.
+sync() pulls the rows, merges them with the project's lines (merge(): the newer change wins, and a
+reviewed line changes only by the project's owner), writes what came from the sheet into the
+project and sends the project's newer changes to the sheet.
+
+Connecting: the user makes an «OAuth client ID» of type Desktop app in Google Cloud and picks its
+JSON file here; Google's page opens in the browser to allow access to their spreadsheets. The client
+file and the token are kept encrypted (secrets.py), never in settings.json.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import re
+
+from . import secrets
+
+SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+HEADER = ["ID", "Source", "Translation", "Status", "Note", "Updated", "By"]
+SHEET = "Translations"
+CLIENT_KEY, TOKEN_KEY = "gsheets_client", "gsheets_token"
+
+
+def now() -> str:
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+# ------------------------------------------------------------------------------------------- merging
+def merge(local: dict, remote: list[list[str]], owner: str, me: str) -> dict:
+    """local: {source: {"ar", "status", "note", "updated"}} (the project's lines, in order).
+    remote: the sheet's rows after the header (lists of up to 7 strings).
+    owner: who may change reviewed lines (the project's owner); me: this user.
+    Returns {"pull": {src: {...}}, "update": {row_number: row}, "append": [row], "conflicts": [src],
+    "stats": {...}}; row numbers count from 1 with the header as row 1."""
+    pull, update, append, conflicts = {}, {}, [], []
+    seen = set()
+    stats = {"pulled": 0, "pushed": 0, "added": 0, "conflicts": 0, "unknown": 0, "same": 0}
+    is_owner = bool(owner) and me == owner
+
+    def row_of(src, v, n):
+        return [str(n), src, v.get("ar") or "", v.get("status") or "", v.get("note") or "",
+                v.get("updated") or now(), me]
+
+    next_id = len(remote) + 1
+    for i, r in enumerate(remote):
+        r = (list(r) + [""] * 7)[:7]
+        src = r[1]
+        if not src or src in seen:
+            continue
+        seen.add(src)
+        if src not in local:
+            stats["unknown"] += 1  # a line this project doesn't have (another version of the game)
+            continue
+        lv = local[src]
+        rv = {"ar": r[2], "status": r[3], "note": r[4], "updated": r[5], "by": r[6]}
+        if (lv.get("ar") or "", lv.get("status") or "", lv.get("note") or "") == (rv["ar"], rv["status"], rv["note"]):
+            stats["same"] += 1
+            continue
+        local_newer = (lv.get("updated") or "") > (rv["updated"] or "")
+        if not (lv.get("ar") or "").strip() and rv["ar"].strip():
+            local_newer = False  # nothing here yet: the sheet's translation
+        if not rv["ar"].strip() and (lv.get("ar") or "").strip():
+            local_newer = True
+        if local_newer:
+            # a reviewed row in the sheet changes only by the owner
+            if rv["status"] == "reviewed" and not is_owner:
+                conflicts.append(src)
+                continue
+            update[i + 2] = row_of(src, lv, r[0] or i + 1)
+            stats["pushed"] += 1
+        else:
+            # a reviewed line here changes only when the owner changed it in the sheet
+            if lv.get("status") == "reviewed" and rv["by"] != owner:
+                conflicts.append(src)
+                continue
+            pull[src] = rv
+            stats["pulled"] += 1
+    for src, lv in local.items():
+        if src in seen:
+            continue
+        append.append(row_of(src, lv, next_id))
+        next_id += 1
+        stats["added"] += 1
+    stats["conflicts"] = len(conflicts)
+    return {"pull": pull, "update": update, "append": append, "conflicts": conflicts, "stats": stats}
+
+
+# ------------------------------------------------------------------------------------------- Google
+def sheet_id(url_or_id: str) -> str:
+    m = re.search(r"/spreadsheets/d/([A-Za-z0-9_-]{20,})", url_or_id or "")
+    if m:
+        return m.group(1)
+    if re.fullmatch(r"[A-Za-z0-9_-]{20,}", (url_or_id or "").strip()):
+        return url_or_id.strip()
+    raise ValueError("رابط جدول Google غير صحيح")
+
+
+def url(sid: str) -> str:
+    return f"https://docs.google.com/spreadsheets/d/{sid}/edit"
+
+
+def set_client(path: str) -> None:
+    """Keep the OAuth client file (Desktop app) the user downloaded from Google Cloud."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict) or not ("installed" in data or "web" in data):
+        raise ValueError("هذا ليس ملف OAuth client من Google Cloud (نوع Desktop app)")
+    secrets.set(CLIENT_KEY, [json.dumps(data)])
+
+
+def has_client() -> bool:
+    return secrets.has(CLIENT_KEY)
+
+
+def connected() -> bool:
+    return secrets.has(TOKEN_KEY)
+
+
+def disconnect() -> None:
+    secrets.set(TOKEN_KEY, [])
+
+
+def connect() -> None:
+    """Google's consent page in the browser; the token is saved encrypted. Blocks until done."""
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    raw = secrets.get(CLIENT_KEY)
+    if not raw:
+        raise RuntimeError("اختر ملف OAuth client أولاً")
+    flow = InstalledAppFlow.from_client_config(json.loads(raw[0]), SCOPES)
+    creds = flow.run_local_server(port=0, open_browser=True, timeout_seconds=300,
+                                  success_message="تم ربط مُعرّب بحسابك. يمكنك إغلاق هذه الصفحة.")
+    secrets.set(TOKEN_KEY, [creds.to_json()])
+
+
+def _service():
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    raw = secrets.get(TOKEN_KEY)
+    if not raw:
+        raise RuntimeError("اربط حساب Google أولاً")
+    creds = Credentials.from_authorized_user_info(json.loads(raw[0]), SCOPES)
+    if not creds.valid:
+        if creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+            secrets.set(TOKEN_KEY, [creds.to_json()])
+        else:
+            raise RuntimeError("انتهى ربط حساب Google: اربطه من جديد")
+    return build("sheets", "v4", credentials=creds, cache_discovery=False).spreadsheets()
+
+
+def create_sheet(title: str, rows: list[list[str]]) -> str:
+    """A new spreadsheet with the header frozen and the rows; returns its id."""
+    sh = _service()
+    meta = sh.create(body={"properties": {"title": title},
+                           "sheets": [{"properties": {"title": SHEET, "gridProperties": {"frozenRowCount": 1},
+                                                      "rightToLeft": False}}]},
+                     fields="spreadsheetId,sheets.properties.sheetId").execute()
+    sid = meta["spreadsheetId"]
+    gid = meta["sheets"][0]["properties"]["sheetId"]
+    write_rows(sid, [HEADER] + rows, start=1)
+    sh.batchUpdate(spreadsheetId=sid, body={"requests": [
+        {"repeatCell": {"range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1},
+                        "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
+                        "fields": "userEnteredFormat.textFormat.bold"}},
+        {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": 1, "endIndex": 3},
+                                       "properties": {"pixelSize": 380}, "fields": "pixelSize"}},
+    ]}).execute()
+    return sid
+
+
+def read_rows(sid: str) -> list[list[str]]:
+    vals = _service().values().get(spreadsheetId=sid, range=f"{SHEET}!A1:G").execute().get("values", [])
+    if vals and vals[0][:2] == HEADER[:2]:
+        vals = vals[1:]
+    return vals
+
+
+def write_rows(sid: str, rows: list[list[str]], start: int) -> None:
+    for i in range(0, len(rows), 2000):
+        part = rows[i:i + 2000]
+        _service().values().update(spreadsheetId=sid, range=f"{SHEET}!A{start + i}",
+                                   valueInputOption="RAW", body={"values": part}).execute()
+
+
+def update_rows(sid: str, rows: dict[int, list[str]]) -> None:
+    data = [{"range": f"{SHEET}!A{n}:G{n}", "values": [r]} for n, r in sorted(rows.items())]
+    for i in range(0, len(data), 500):
+        _service().values().batchUpdate(spreadsheetId=sid, body={"valueInputOption": "RAW",
+                                                                  "data": data[i:i + 500]}).execute()
+
+
+def append_rows(sid: str, rows: list[list[str]]) -> None:
+    for i in range(0, len(rows), 2000):
+        _service().values().append(spreadsheetId=sid, range=f"{SHEET}!A1", valueInputOption="RAW",
+                                   insertDataOption="INSERT_ROWS", body={"values": rows[i:i + 2000]}).execute()

@@ -152,11 +152,12 @@ const NewProject = {
     };
     $("#newTgt").onchange = () => this.checkTarget();
     $("#newCreate").onclick = () => this.create();
+    $("#newShared").onclick = (e) => e.currentTarget.classList.toggle("on");
   },
   open() {
     this.fillLangs();
     this.det = null;
-    $("#newPath").value = ""; $("#newName").value = "";
+    $("#newPath").value = ""; $("#newName").value = ""; $("#newShared").classList.remove("on");
     $("#newSrc").value = "auto"; $("#newTgt").value = "ar";
     $("#newDetect").classList.add("hidden");
     $("#newSteamList").classList.add("hidden");
@@ -221,6 +222,7 @@ const NewProject = {
     await setProject(r.project, r.game);
     toast(t("new.created"), "ok");
     go("translate");
+    if ($("#newShared").classList.contains("on")) Sheets.open();  // make or join the shared sheet
   },
 };
 $("#newName")?.addEventListener("input", (e) => { e.target.dataset.auto = "0"; });

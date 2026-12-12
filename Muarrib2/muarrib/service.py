@@ -2039,6 +2039,161 @@ class Service:
                  f"جديد {stats['new']}{'' if add_new else ' (لم يُضف)'}.")
         return {"ok": True, "stats": stats, "counts": projects.stats(self.project["id"])}
 
+    # ------------------------------------------------------------------ shared project (Google Sheets)
+    def _sheets_me(self) -> str:
+        import getpass
+        return (self.cfg.get("sheets_name") or "").strip() or getpass.getuser()
+
+    def _shared(self) -> dict:
+        return dict((self.project or {}).get("shared") or {})
+
+    def _set_shared(self, **values) -> dict:
+        sh = {**self._shared(), **values}
+        self.project = projects.update(self.project["id"], shared=sh)
+        return sh
+
+    def sheets_state(self) -> dict:
+        from .core import gsheets
+        self._sheets_timer()
+        sh = self._shared()
+        return {"ok": True, "has_client": gsheets.has_client(), "connected": gsheets.connected(),
+                "me": self._sheets_me(), "sheet": sh.get("sheet", ""),
+                "url": gsheets.url(sh["sheet"]) if sh.get("sheet") else "", "owner": sh.get("owner", ""),
+                "auto": int(sh.get("auto") or 0), "last_sync": sh.get("last_sync", ""),
+                "last_stats": sh.get("last_stats") or {}}
+
+    def sheets_client(self, path: str) -> dict:
+        from .core import gsheets
+        try:
+            gsheets.set_client(path)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def sheets_connect(self) -> dict:
+        from .core import gsheets
+        def job():
+            self.log("صفحة Google مفتوحة في المتصفح: اسمح لمُعرّب بالوصول إلى جداولك…")
+            gsheets.connect()
+            self.log("رُبط حساب Google ✓")
+            return {"connected": True}
+        return self._bg("sheets_connect", job)
+
+    def sheets_disconnect(self) -> dict:
+        from .core import gsheets
+        gsheets.disconnect()
+        return {"ok": True}
+
+    def sheets_me(self, name: str) -> dict:
+        self.save_settings({"sheets_name": str(name or "").strip()})
+        return {"ok": True}
+
+    def _sheet_rows(self, me: str) -> dict:
+        return {src: {"ar": ar or "", "status": st, "note": note, "updated": upd}
+                for src, ar, st, note, upd, _seq in self._lines()}
+
+    def sheets_create(self) -> dict:
+        """A new sheet with every line of the project; this user becomes the project's owner."""
+        from .core import gsheets
+        if err := self._need_project():
+            return err
+
+        def job():
+            me = self._sheets_me()
+            rows = [[str(i), src, v["ar"], v["status"], v["note"], v["updated"] or gsheets.now(), me]
+                    for i, (src, v) in enumerate(self._sheet_rows(me).items(), 1)]
+            self.log(f"أنشئ جدول Google بـ {len(rows)} سطراً…")
+            sid = gsheets.create_sheet(f"مُعرّب: {self.project['name']}", rows)
+            self._set_shared(sheet=sid, owner=me, last_sync=gsheets.now(), last_stats={"added": len(rows)})
+            self.log(f"الجدول جاهز: {gsheets.url(sid)}")
+            return self.sheets_state()
+        return self._bg("sheets", job)
+
+    def sheets_link(self, url: str, owner: str = "") -> dict:
+        """Join a sheet someone shared (owner: the name its owner syncs with)."""
+        from .core import gsheets
+        if err := self._need_project():
+            return err
+        try:
+            sid = gsheets.sheet_id(url)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        self._set_shared(sheet=sid, owner=(owner or "").strip(), last_sync="", last_stats={})
+        return self.sheets_state()
+
+    def sheets_unlink(self) -> dict:
+        if err := self._need_project():
+            return err
+        self._set_shared(sheet="", owner="", auto=0, last_sync="", last_stats={})
+        return {"ok": True}
+
+    def sheets_auto(self, minutes: int) -> dict:
+        if err := self._need_project():
+            return err
+        self._set_shared(auto=max(0, int(minutes or 0)))
+        self._sheets_timer()
+        return {"ok": True}
+
+    def sheets_sync(self) -> dict:
+        from .core import gsheets
+        if err := self._need_project():
+            return err
+        sh = self._shared()
+        if not sh.get("sheet"):
+            return {"ok": False, "error": "المشروع غير مربوط بجدول"}
+
+        def job():
+            me = self._sheets_me()
+            remote = gsheets.read_rows(sh["sheet"])
+            out = gsheets.merge(self._sheet_rows(me), remote, sh.get("owner", ""), me)
+            tc = self._tc()
+            try:
+                groups: dict = {}
+                for src, v in out["pull"].items():
+                    groups.setdefault(v["status"] if v["status"] in ("reviewed", "needs_review") else "", {})[src] = v["ar"]
+                for st, pairs in groups.items():
+                    tc.set_lines(pairs, source="sheets", force=True, status=st or None)
+                for src, v in out["pull"].items():
+                    if v["note"]:
+                        tc.set_note(src, v["note"])
+            finally:
+                tc.close()
+            if out["update"]:
+                gsheets.update_rows(sh["sheet"], out["update"])
+            if out["append"]:
+                gsheets.append_rows(sh["sheet"], out["append"])
+            st = out["stats"]
+            self.log(f"مزامنة Google Sheets: سُحب {st['pulled']}، دُفع {st['pushed']}، أضيف {st['added']}، "
+                     f"تعارض {st['conflicts']}" + (f" ({'، '.join(out['conflicts'][:5])})" if out["conflicts"] else ""))
+            self._set_shared(last_sync=gsheets.now(), last_stats=st)
+            return {"stats": st, "counts": projects.stats(self.project["id"])}
+        return self._bg("sheets", job)
+
+    def _sheets_timer(self) -> None:
+        """Automatic sync every N minutes for the open project (skipped while another job runs)."""
+        import threading
+        import time as _t
+        if getattr(self, "_sheets_thread", None):
+            return
+
+        def loop():
+            while True:
+                _t.sleep(30)
+                try:
+                    sh = self._shared()
+                    mins = int(sh.get("auto") or 0)
+                    if not (self.project and sh.get("sheet") and mins) or self._busy:
+                        continue
+                    last = sh.get("last_sync") or ""
+                    import datetime as _d
+                    due = not last or (_d.datetime.now() - _d.datetime.fromisoformat(last)).total_seconds() >= mins * 60
+                    if due:
+                        self.sheets_sync()
+                except Exception as e:  # noqa: BLE001 - try again next time
+                    self.log(f"مزامنة تلقائية: {e}")
+        self._sheets_thread = threading.Thread(target=loop, daemon=True)
+        self._sheets_thread.start()
+
     @staticmethod
     def open_url(url: str) -> dict:
         """A documentation or «get a key» page in the default browser (https only)."""

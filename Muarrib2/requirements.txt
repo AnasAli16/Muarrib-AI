@@ -12,3 +12,5 @@ playwright>=1.49
 mcp>=2.3
 anthropic>=0.70
 openpyxl>=3.1
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
