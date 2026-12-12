@@ -709,7 +709,7 @@ window.I18N.ar = {
   "x.imported": "كُتب {n} سطراً من الملف",
   "sh.title": "مشروع مشترك (Google Sheets)",
   "sh.intro": "كل مترجم يعمل في مُعرّب عنده، والمزامنة تجمع العمل في جدول واحد: الأحدث يفوز، والسطر المدقق لا يغيّره إلا صاحب المشروع.",
-  "sh.clientHelp": "مرة واحدة: في Google Cloud أنشئ «OAuth client ID» من نوع Desktop app، وفعّل Google Sheets API، ونزّل ملف JSON الخاص به ثم اختره هنا. يُحفظ مشفّراً على جهازك.",
+  "sh.clientHelp": "مرة واحدة: في Google Cloud أنشئ «OAuth client ID» من نوع Desktop app، وفعّل Google Sheets API، ونزّل ملف JSON الخاص به ثم اختره هنا. ومن Audience أضف بريدك في Test users (وإلا يرفض Google بخطأ 403 access_denied). يُحفظ مشفّراً على جهازك.",
   "sh.pickClient": "اختر ملف OAuth client…",
   "sh.guide": "الشرح في Google",
   "sh.clientOk": "حُفظ ملف OAuth client",

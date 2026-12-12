@@ -709,7 +709,7 @@ window.I18N.en = {
   "x.imported": "{n} lines written from the file",
   "sh.title": "Shared project (Google Sheets)",
   "sh.intro": "Each translator works in their own Muarrib and syncing gathers the work in one sheet: the newer change wins, and only the project's owner changes reviewed lines.",
-  "sh.clientHelp": "Once: in Google Cloud create an «OAuth client ID» of type Desktop app, enable the Google Sheets API, download its JSON file and choose it here. It's kept encrypted on this computer.",
+  "sh.clientHelp": "Once: in Google Cloud create an «OAuth client ID» of type Desktop app, enable the Google Sheets API, download its JSON file and choose it here. Under Audience, add your email to Test users (otherwise Google refuses with 403 access_denied). It's kept encrypted on this computer.",
   "sh.pickClient": "Choose the OAuth client file…",
   "sh.guide": "Google's guide",
   "sh.clientOk": "OAuth client file saved",
