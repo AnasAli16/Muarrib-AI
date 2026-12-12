@@ -95,6 +95,13 @@
       <div class="page-actions" data-for="images">
         <button class="btn primary" id="imgApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
       </div>
+      <div class="page-actions" data-for="qa">
+        <button class="btn" data-model="review"></button>
+        <div class="split">
+          <button class="btn primary" id="qaAuto"><i data-icon="sparkles"></i><span data-i18n="qa.auto"></span></button>
+          <button class="btn primary" id="qaMenu"><i data-icon="chevron-down" class="sm"></i></button>
+        </div>
+      </div>
       <div class="page-actions" data-for="apply">
         <button class="btn danger" id="btnRemove"><i data-icon="rotate-ccw"></i><span data-i18n="apply.remove"></span></button>
         <button class="btn primary" id="btnApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
@@ -398,6 +405,31 @@
       </div>
     </section>
 
+    <!-- ===================================== quality check -->
+    <section class="page" id="page-qa">
+      <div class="page-body col gap-4">
+        <div class="card">
+          <div class="setting" style="padding:0;border:0"><div><div class="bold" data-i18n="qa.webTitle"></div><div class="hint" data-i18n="qa.webHint"></div></div>
+            <select class="input sm" id="qaWeb" style="width:auto"></select></div>
+        </div>
+        <div class="card hidden" id="qaPropCard">
+          <div class="card-title"><i data-icon="lightbulb" class="sm"></i><span data-i18n="qa.props"></span><span class="badge accent" id="qaPropCount"></span><span class="grow"></span>
+            <button class="btn sm ghost" id="qaPropAll" data-i18n="as.toggleAll"></button>
+            <button class="btn sm success" id="qaPropSave"><i data-icon="check" class="sm"></i><span data-i18n="qa.saveProps"></span></button></div>
+          <div class="col gap-2" id="qaProps"></div>
+        </div>
+        <div class="card flush">
+          <div class="toolbar">
+            <div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="qaSearch" data-i18n-ph="ed.search"></div>
+            <label class="check"><input type="checkbox" id="qaAll"><span data-i18n="qa.showAll"></span></label>
+            <button class="btn sm" id="qaSend"><i data-icon="message-square" class="sm"></i><span data-i18n="qa.send"></span></button>
+          </div>
+          <div class="qa-table" id="qaTable"></div>
+          <div class="toolbar"><span class="xs muted grow" id="qaCount"></span><button class="btn sm ghost hidden" id="qaMore" data-i18n="qa.more"></button></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================================== settings -->
     <section class="page" id="page-settings">
       <div class="page-body">
@@ -609,6 +641,7 @@
 <script src="pages/assistant.js"></script>
 <script src="pages/installer.js"></script>
 <script src="pages/images.js"></script>
+<script src="pages/qa.js"></script>
 <script src="pages/settings.js"></script>
 <script src="mock.js"></script>
 </body>

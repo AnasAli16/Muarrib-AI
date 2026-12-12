@@ -636,7 +636,8 @@ class Service:
         page = out[offset:offset + limit]
         gloss = self._glossary()
         for r in page:
-            r["issues"] = ([review.ISSUES[i] for i in review.find_issues(r["src"], r["ar"], gloss)]
+            # codes: the page shows them in its language ("issue.<code>")
+            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss)
                            if r["ar"] and r["status"] != "reviewed" else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
 
@@ -2046,7 +2047,7 @@ class Service:
             iss = [] if is_kept else review.find_issues(src, ar, gloss)
             if only_issues and not iss:
                 continue
-            out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss], "kept": is_kept})
+            out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss], "codes": iss, "kept": is_kept})
         return {"rows": out[offset:offset + limit], "total": len(rows), "matched": len(out)}
 
     def review_save(self, src: str, ar: str) -> dict:

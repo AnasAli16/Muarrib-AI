@@ -29,13 +29,16 @@
   const ok = (x = {}) => Promise.resolve({ ok: true, ...x });
   const api = {
     state: () => Promise.resolve({ settings: { onboarded: false }, project, game: project ? { path: project.game_path, engine_name: project.engine_name, installed: false } : null,
-      dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" }, lm_contexts: [4096, 8192, 16384, 32768], lm_roles: { translate: { context: 8192, parallel: 4, temperature: 0.2 }, review: { context: 16384, parallel: 2, temperature: 0.1 }, assistant: { context: 32768, parallel: 1, temperature: 0.3 } } }),
+      dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" }, review_web_modes: { off: 1, auto: 1, flagged: 1, manual: 1 }, lm_contexts: [4096, 8192, 16384, 32768], lm_roles: { translate: { context: 8192, parallel: 4, temperature: 0.2 }, review: { context: 16384, parallel: 2, temperature: 0.1 }, assistant: { context: 32768, parallel: 1, temperature: 0.3 } } }),
     save_settings: () => ok(),
     projects_list: () => ok({ projects: projects.map((p) => ({ ...p, open: project && project.id === p.id })) }),
     project_open: (id) => { project = { ...projects.find((p) => p.id === id), stats: counts() }; return ok({ project, game: { path: project.game_path, engine_name: project.engine_name, installed: false, font_engines: true, font_size_supported: true, font_size: 110, is_unity: true } }); },
     font_list: () => ok({ fonts: [{ file: "Changa_Bold.ttf", name: "Changa Bold" }, { file: "Cairo.ttf", name: "Cairo Bold" }], current: "", default: "Changa_Bold.ttf" }),
     cache_info: () => ok({ name: "Silksong", count: 67, parts: { translations: { files: 1, mb: 0.4 }, work: { files: 12, mb: 33.1 }, glossary: { files: 2, mb: 0 }, tools: { files: 0, mb: 0 } } }),
     toggle_server: () => ok({ server: true }),
+    review_rows: (q, onlyIssues, off, lim) => ok({ total: 67, matched: 2, rows: [
+      { src: "Grants +{amount}% Nail damage when HP is below 25%.", ar: "يمنح ضرر مسمار إضافي عندما تقل الصحة.", codes: ["codes"], kept: false },
+      { src: "Visit the Bellhart market for Silk Spools.", ar: "زر سوق Bellhart لشراء بكرات الحرير.", codes: ["latin", "glossary"], kept: false }] }),
     images_list: () => ok({ total: 214, checked: 214, items: [
       { name: "Sprites/UI/title_logo.png", stage: "read", missing: 0, edited: false, lines: [{ box: [60, 40, 580, 130], text: "HOLLOW KNIGHT", ar: "فارس الفراغ", kind: "ui", style: {} }, { box: [200, 260, 440, 300], text: "PRESS START", ar: "اضغط للبدء", kind: "ui", style: { fit: true } }] },
       { name: "Sprites/UI/menu_bg.png", stage: "boxes", missing: 0, edited: false, lines: [{ box: [20, 20, 200, 60], text: "", ar: "", style: {} }] },
@@ -57,7 +60,7 @@
     detect_game: (p) => ok({ path: p, engine: "unity_mono", engine_name: "Unity (Mono)", supported: true, name: "Hollow Knight" }),
     counts: () => ok({ counts: counts(), undo: "تعديل ترجمة", redo: "" }),
     rows: (q, field, rx, cs, st, sp, notes, sort, desc, off, lim) => {
-      let out = lines.map((l, i) => ({ n: i + 1, src: l[0], ar: l[1], status: l[2], note: l[3], speaker: l[4], issues: l[2] === "needs_review" ? ["رمز ناقص: {amount}"] : [] }));
+      let out = lines.map((l, i) => ({ n: i + 1, src: l[0], ar: l[1], status: l[2], note: l[3], speaker: l[4], issues: l[2] === "needs_review" ? ["codes"] : [] }));
       if (st && st.length) out = out.filter((r) => st.includes(r.status));
       if (q) out = out.filter((r) => r.src.toLowerCase().includes(q.toLowerCase()) || r.ar.includes(q));
       return ok({ rows: out.slice(off, off + lim), matched: out.length, total: lines.length, offset: off });

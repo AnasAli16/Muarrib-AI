@@ -88,12 +88,24 @@ Pages.translate = {
   query() {
     return [$("#edSearch").value, $("#edField").value, this.regex, this.case, this.status ? [this.status] : [], "", this.notes, $("#edSort").value, false];
   },
+  // from another page: show this line (searched by its text) and open it in the side panel
+  async jumpTo(src) {
+    $("#edSearch").value = src.length > 120 ? src.slice(0, 120) : src;
+    $("#edField").value = "src";
+    this.status = "";
+    await this.reload();
+    this.cur = src;
+    this.render();
+    this.showSide(src);
+  },
   async reload(keepScroll = false) {
     if (!App.project) return;
     const top = $("#tableWrap").scrollTop;
     this.offset = 0; this.loading = true;
     if (!keepScroll) $("#gridBody").innerHTML = this.skeleton();
+    const seq = (this.seq = (this.seq || 0) + 1);  // a newer reload wins over an older one still running
     const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200)), quiet("counts")]);
+    if (seq !== this.seq) return;
     this.loading = false;
     if (c?.ok) this.setCounts(c);
     if (!r?.ok) { if (r?.error) toast(r.error, "err"); return; }
@@ -137,7 +149,7 @@ Pages.translate = {
       <td><input type="checkbox" ${this.sel.has(r.src) ? "checked" : ""}></td>
       <td class="num">${r.n}</td>
       <td class="src${this.srcRtl ? " rtl-src" : ""}">${r.speaker ? `<span class="meta">${esc(r.speaker)}</span>` : ""}${tokens(r.src)}</td>
-      <td class="ar${this.tgtRtl ? "" : " ltr-target"}">${ar}${(r.issues || []).map((i) => `<span class="issue">${icon("triangle-alert", "sm")} ${esc(i)}</span>`).join("")}</td>
+      <td class="ar${this.tgtRtl ? "" : " ltr-target"}">${ar}${(r.issues || []).map((i) => `<span class="issue">${icon("triangle-alert", "sm")} ${esc(t("issue." + i))}</span>`).join("")}</td>
       <td>${st}</td>
       <td class="note"><button class="btn ghost icon sm${r.note ? " has" : ""}" data-act="note" title="${esc(r.note || t("ed.addNote"))}">${icon("message-square", "sm")}</button></td></tr>`;
   },
