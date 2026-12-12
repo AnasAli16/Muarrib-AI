@@ -430,12 +430,36 @@
       </div>
     </section>
 
+    <!-- ===================================== translation engines -->
+    <section class="page" id="page-engines">
+      <div class="page-body col gap-4" style="max-width:900px">
+        <div class="card">
+          <div class="card-title"><i data-icon="cpu" class="sm"></i><span>LM Studio</span><span class="badge ok" data-i18n="lm.default"></span>
+            <span class="grow"></span><button class="btn sm ghost" id="lmCheck"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="lm.check"></span></button></div>
+          <p class="hint" style="margin-bottom:12px" data-i18n="lm.intro"></p>
+          <div id="lmState"></div>
+          <div class="row gap-3 wrap" style="margin-top:14px">
+            <div class="field grow"><label data-i18n="lm.mainModel"></label><select class="input" id="lmModel"></select></div>
+            <div class="field grow"><label data-i18n="lm.url"></label><input class="input ltr" id="lmUrl"></div>
+          </div>
+          <div class="row gap-2 wrap" style="margin-top:14px">
+            <button class="btn" id="lmPrepare"><i data-icon="play" class="sm"></i><span data-i18n="lm.prepare"></span></button>
+            <button class="btn" id="lmDownload"><i data-icon="download" class="sm"></i><span data-i18n="lm.download"></span></button>
+          </div>
+        </div>
+        <div class="alert info"><i data-icon="info"></i><div data-i18n="lm.more"></div></div>
+      </div>
+    </section>
+
     <!-- ===================================== settings -->
     <section class="page" id="page-settings">
       <div class="page-body">
         <div class="tabs" id="setTabs">
           <button data-tab="general" class="active" data-i18n="settings.general"></button>
           <button data-tab="translation" data-i18n="settings.translation"></button>
+          <button data-tab="prompts" data-i18n="settings.prompts"></button>
+          <button data-tab="glossary" data-i18n="settings.glossary"></button>
+          <button data-tab="advanced" data-i18n="settings.advanced"></button>
           <button data-tab="about" data-i18n="settings.about"></button>
         </div>
         <div data-tabpage="general" class="settings-grid">
@@ -458,6 +482,49 @@
             <div class="card-title" data-i18n="settings.project"></div>
             <div class="setting"><div class="bold" data-i18n="settings.gender"></div><select class="input" id="setGender" style="width:180px"></select></div>
             <p class="hint" data-i18n="settings.projectHint"></p>
+          </div>
+        </div>
+        <div data-tabpage="prompts" class="hidden">
+          <div class="card col gap-3">
+            <p class="small text-2" data-i18n="pr.intro"></p>
+            <div class="row gap-2">
+              <select class="input grow" id="prKey"></select><span class="badge accent hidden" id="prEdited" data-i18n="pr.edited"></span>
+              <button class="btn sm" id="prPreviewBtn"><i data-icon="eye" class="sm"></i><span data-i18n="pr.preview"></span></button>
+            </div>
+            <p class="hint" id="prDesc"></p>
+            <textarea class="input mono ltr" id="prText" rows="16" spellcheck="false"></textarea>
+            <div class="row gap-2"><span class="xs muted grow" id="prCount"></span>
+              <button class="btn sm ghost" id="prReset"><i data-icon="rotate-ccw" class="sm"></i><span data-i18n="pr.reset"></span></button>
+              <button class="btn sm primary" id="prSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button></div>
+            <pre class="pr-preview hidden" id="prPreview" dir="ltr"></pre>
+          </div>
+        </div>
+        <div data-tabpage="glossary" class="hidden">
+          <div class="card col gap-3">
+            <p class="small text-2" data-i18n="gl.intro"></p>
+            <textarea class="input" dir="ltr" id="glText" rows="16" spellcheck="false"></textarea>
+            <div class="row"><span class="xs muted grow" id="glCount"></span>
+              <button class="btn sm primary" id="glSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button></div>
+          </div>
+        </div>
+        <div data-tabpage="advanced" class="settings-grid hidden">
+          <div class="card">
+            <div class="card-title"><i data-icon="globe" class="sm"></i><span data-i18n="adv.browser"></span></div>
+            <div class="setting"><div><div class="bold" data-i18n="adv.headless"></div><div class="hint" data-i18n="adv.headlessHint"></div></div><button class="toggle" id="advHeadless"></button></div>
+            <div class="setting"><div><div class="bold" data-i18n="adv.openBrowser"></div><div class="hint" data-i18n="adv.openBrowserHint"></div></div>
+              <button class="btn sm" id="advBrowser"><i data-icon="external-link" class="sm"></i><span data-i18n="adv.open"></span></button></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i data-icon="folder" class="sm"></i><span data-i18n="adv.paths"></span></div>
+            <div class="field"><label data-i18n="adv.exportDir"></label><input class="input ltr" id="advExportDir" data-k="export_dir"></div>
+            <div class="field" style="margin-top:10px"><label data-i18n="adv.bepZip"></label><input class="input ltr" id="advBepZip" data-k="bepinex_zip"></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i data-icon="key-round" class="sm"></i><span>Unreal</span></div>
+            <div class="field"><label data-i18n="adv.aes"></label>
+              <div class="pathfield"><input class="input ltr mono" id="advAes" data-k="aes_key"><button class="btn" id="advFindAes" data-i18n="adv.findAes"></button></div></div>
+            <div class="field" style="margin-top:10px"><label data-i18n="adv.pakVer"></label><input class="input ltr" id="advPakVer" data-k="pak_version" placeholder="V11"></div>
+            <div class="setting"><div><div class="bold" data-i18n="adv.reextract"></div><div class="hint" data-i18n="adv.reextractHint"></div></div><button class="toggle" id="advReextract"></button></div>
           </div>
         </div>
         <div data-tabpage="about" class="hidden">
@@ -642,6 +709,7 @@
 <script src="pages/installer.js"></script>
 <script src="pages/images.js"></script>
 <script src="pages/qa.js"></script>
+<script src="pages/engines.js"></script>
 <script src="pages/settings.js"></script>
 <script src="mock.js"></script>
 </body>

@@ -552,3 +552,10 @@ html[dir="rtl"] .bulkbar { padding: 6px 14px 6px 8px; }
 .qa-row .issue, .qa-row + .issue { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--danger); }
 .qa-note { margin-top: 6px; }
 .qa-prop { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3); border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+
+/* ---------------------------------------------------------------- settings: instructions */
+.pr-preview { max-height: 360px; overflow: auto; white-space: pre-wrap; font-family: var(--font-mono); font-size: var(--fs-xs);
+  background: var(--code-bg); color: var(--code-text); padding: var(--sp-3); border-radius: var(--r-md); margin: 0; }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; background: var(--text-muted); }
+.dot.ok { background: var(--success); }

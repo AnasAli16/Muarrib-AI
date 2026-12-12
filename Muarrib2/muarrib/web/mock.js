@@ -36,6 +36,8 @@
     font_list: () => ok({ fonts: [{ file: "Changa_Bold.ttf", name: "Changa Bold" }, { file: "Cairo.ttf", name: "Cairo Bold" }], current: "", default: "Changa_Bold.ttf" }),
     cache_info: () => ok({ name: "Silksong", count: 67, parts: { translations: { files: 1, mb: 0.4 }, work: { files: 12, mb: 33.1 }, glossary: { files: 2, mb: 0 }, tools: { files: 0, mb: 0 } } }),
     toggle_server: () => ok({ server: true }),
+    lm_status: () => ok({ installed: true, models: ["qwen3-30b-a3b", "gemma-3-27b-it"], server: false, loaded: [], recommended_desc: "Qwen3 30B A3B (18 GB)", selected: "qwen3-30b-a3b" }),
+    prompts_list: () => ok({ prompts: [{ key: "translate", text: "You translate video game text into Arabic.\n- Keep {codes} as they are.", default: "You translate video game text into Arabic.", edited: true }, { key: "review", text: "Review.", default: "Review.", edited: false }] }),
     review_rows: (q, onlyIssues, off, lim) => ok({ total: 67, matched: 2, rows: [
       { src: "Grants +{amount}% Nail damage when HP is below 25%.", ar: "يمنح ضرر مسمار إضافي عندما تقل الصحة.", codes: ["codes"], kept: false },
       { src: "Visit the Bellhart market for Silk Spools.", ar: "زر سوق Bellhart لشراء بكرات الحرير.", codes: ["latin", "glossary"], kept: false }] }),
