@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مُعرّب ستوديو — Muarrib Studio UI Prototype</title>
+  <!-- خطوط Changa للعربية و JetBrains Mono للأكواد والنصوص الأصلية -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Changa:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons (مجموعة أيقونات SVG متجهة موحدة) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Changa', 'Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              400: '#818cf8',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* متغيرات التصميم (Design Tokens) الجاهزة للتحويل المباشر */
+    :root {
+      --bg-app: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-color: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --accent: #4f46e5;
+    }
+    html.dark {
+      --bg-app: #0b0f19;
+      --bg-surface: #111827;
+      --bg-subtle: #1e293b;
+      --border-color: #1f2937;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --accent: #6366f1;
+    }
+    body {
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: 'Changa', 'Inter', sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+    .selectable { user-select: text; }
+    /* تخصيص شريط التمرير ليكون أنيقاً ومريحاً للعين */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+
+    /* تنسيق الأكواد داخل النصوص الأصلية */
+    .code-token {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(99, 102, 241, 0.15);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      direction: ltr;
+      display: inline-block;
+    }
+    html:not(.dark) .code-token {
+      color: #4f46e5;
+      background: rgba(79, 70, 229, 0.08);
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-sm antialiased selection:bg-brand-500 selection:text-white">
+
+  <!-- إطار التطبيق الرئيسي (Application Shell) -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- 1. الشريط الجانبي (Collapsible Sidebar) -->
+    <aside id="sidebar" class="w-64 shrink-0 bg-white dark:bg-[#111827] border-e border-slate-200 dark:border-slate-800 flex flex-col transition-all duration-200 z-20">
+      <!-- الشعار + زر الطي -->
+      <div class="h-14 px-3.5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+        <div class="flex items-center gap-2.5 overflow-hidden">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white font-bold text-xl shadow-md shadow-brand-500/20 shrink-0">
+            ع
+          </div>
+          <div class="sidebar-label truncate">
+            <div class="font-bold text-base leading-tight tracking-tight" data-i18n="appName">مُعرّب ستوديو</div>
+            <div class="text-[11px] text-slate-400 font-mono">v2.4.0 Studio</div>
+          </div>
+        </div>
+        <button onclick="toggleSidebar()" title="طي/توسيع القائمة" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="panel-right-close" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- روابط التنقل الرئيسية -->
+      <nav class="flex-1 overflow-y-auto p-2.5 space-y-1">
+        <div class="sidebar-label px-2.5 pt-1 pb-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider" data-i18n="navMain">مساحة العمل</div>
+        <div id="nav-project-items" class="space-y-1"></div>
+
+        <div class="my-2.5 border-t border-slate-200 dark:border-slate-800"></div>
+        <div class="sidebar-label px-2.5 pt-1 pb-1 text-[11px] font-semibold text-slate-400 uppercase tracking-wider" data-i18n="navTools">الأدوات والنظام</div>
+        <div id="nav-global-items" class="space-y-1"></div>
+      </nav>
+
+      <!-- بطاقة المشروع المفتوح أسفل الشريط الجانبي -->
+      <div class="p-2.5 border-t border-slate-200 dark:border-slate-800">
+        <div id="active-project-card" onclick="navigate('editor')" class="cursor-pointer rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 p-2.5 transition group">
+          <div class="flex items-center gap-2.5">
+            <img src="https://placehold.co/80x80/1e1b4b/818cf8?text=HK" onerror="this.src='https://placehold.co/80x80/334155/ffffff?text=Game'" alt="Game Cover" class="w-10 h-10 rounded-lg object-cover shrink-0 ring-1 ring-white/10">
+            <div class="sidebar-label min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-semibold text-xs truncate">Hollow Knight — تعريب</span>
+                <span title="مشروع مشترك (Google Sheets)" class="text-emerald-500 shrink-0">
+                  <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                </span>
+              </div>
+              <div class="text-[11px] text-slate-400 truncate">Unity (Mono) • EN → AR</div>
+            </div>
+          </div>
+          <div class="sidebar-label mt-2.5">
+            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+              <span>نسبة الإنجاز</span>
+              <span class="font-mono text-brand-400 font-semibold">68%</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-l from-brand-500 to-emerald-400 rounded-full" style="width: 68%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 2. المنطقة الرئيسية (رأس الصفحة + المحتوى المتغير) -->
+    <main class="flex-1 flex flex-col min-w-0 bg-slate-50 dark:bg-[#0b0f19]">
+      
+      <!-- شريط علوي سريع للتحكم باللغة والمظهر والترحيب (لأغراض معاينة التصميم) -->
+      <div class="h-10 px-4 bg-white/60 dark:bg-slate-900/60 backdrop-blur border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between text-xs shrink-0">
+        <div class="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-400 font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse"></span>
+            معاينة نظام التصميم التفاعلي (UI Prototype)
+          </span>
+          <span class="hidden md:inline text-slate-400">|</span>
+          <button onclick="openOnboarding()" class="hidden md:inline-flex items-center gap-1 hover:text-brand-500 transition">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            عرض شاشة الترحيب (Onboarding)
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- تبديل اللغة RTL / LTR -->
+          <div class="inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5">
+            <button onclick="setLang('ar')" id="btn-lang-ar" class="px-2 py-0.5 rounded-md font-medium transition bg-white dark:bg-slate-700 shadow-sm text-slate-900 dark:text-white">عربي (RTL)</button>
+            <button onclick="setLang('en')" id="btn-lang-en" class="px-2 py-0.5 rounded-md font-medium transition text-slate-500 dark:text-slate-400">English (LTR)</button>
+          </div>
+          <!-- تبديل المظهر -->
+          <button onclick="toggleTheme()" class="p-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 transition" title="تبديل المظهر الفاتح/الداكن">
+            <i data-lucide="sun" class="w-3.5 h-3.5 hidden dark:block text-amber-400"></i>
+            <i data-lucide="moon" class="w-3.5 h-3.5 block dark:hidden text-slate-700"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- رأس الصفحة الديناميكي (Page Header) -->
+      <header id="page-header" class="px-6 py-4 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0">
+        <!-- يُملأ ديناميكياً حسب الصفحة -->
+      </header>
+
+      <!-- محتوى الصفحة المتغير (Page Content) -->
+      <div id="page-content" class="flex-1 overflow-y-auto p-6 relative">
+        <!-- يُملأ ديناميكياً حسب الصفحة -->
+      </div>
+
+    </main>
+  </div>
+
+  <!-- 3. شريط الحالة السفلي (Status Bar + Expandable Console Drawer) -->
+  <div class="shrink-0 z-30">
+    <!-- لوحة السجل القابلة للفتح (Log Drawer) -->
+    <div id="log-drawer" class="hidden h-44 bg-slate-950 text-slate-300 border-t border-slate-800 flex flex-col font-mono text-xs">
+      <div class="px-4 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="terminal" class="w-3.5 h-3.5 text-brand-400"></i>
+          <span class="font-sans font-semibold text-slate-200">سجل العمليات (Execution Log)</span>
+        </div>
+        <div class="flex items-center gap-2 font-sans">
+          <button onclick="copyLogs()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center gap-1">
+            <i data-lucide="copy" class="w-3 h-3"></i> نسخ السجل
+          </button>
+          <button onclick="toggleLogDrawer()" class="p-1 rounded hover:bg-slate-800 text-slate-400">
+            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="log-output" class="flex-1 overflow-y-auto p-3 space-y-1 selectable leading-relaxed" dir="ltr">
+        <div class="text-slate-500">[21:10:04] <span class="text-emerald-400">INFO</span> Loaded project "Hollow Knight — تعريب" (Unity 2021.3 Mono).</div>
+        <div class="text-slate-500">[21:10:05] <span class="text-sky-400">SYNC</span> Google Sheets connected: 3 active collaborators online.</div>
+        <div class="text-slate-500">[21:11:12] <span class="text-brand-400">AI</span> Gemini 2.5 Flash ready (Batch size: 25, Rate limit: 60 RPM).</div>
+      </div>
+    </div>
+
+    <!-- الشريط السفلي الثابت -->
+    <footer class="h-8 px-4 bg-white dark:bg-[#0f1523] border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+      <div class="flex items-center gap-3 flex-1 min-w-0">
+        <div class="flex items-center gap-2">
+          <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="status-text" class="text-slate-600 dark:text-slate-300 truncate">جاهز — متصل بمحرك Gemini 2.5 Flash</span>
+        </div>
+        <!-- شريط تقدّم المهمة (يظهر أثناء العمليات) -->
+        <div id="task-progress-wrap" class="hidden items-center gap-2 max-w-xs w-full">
+          <div class="flex-1 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div id="task-progress-bar" class="h-full bg-brand-500 transition-all duration-300" style="width: 45%"></div>
+          </div>
+          <span id="task-progress-pct" class="font-mono text-[11px] text-brand-400">45%</span>
+          <button onclick="stopTask()" class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white text-[11px] font-medium flex items-center gap-1 transition">
+            <i data-lucide="square" class="w-2.5 h-2.5 fill-current"></i> إيقاف
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <button onclick="simulateLongTask()" class="text-slate-400 hover:text-brand-400 transition hidden sm:inline">
+          ▶ محاكاة مهمة طويلة
+        </button>
+        <button onclick="toggleLogDrawer()" class="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 transition">
+          <span>السجل</span>
+          <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- حاوية الإشعارات المنبثقة (Toast Container) -->
+  <div id="toast-container" class="fixed bottom-11 left-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- حاوية النوافذ الحوارية (Modal Backdrop) -->
+  <div id="modal-backdrop" class="hidden fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+    <div id="modal-box" class="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <!-- يُملأ ديناميكياً -->
+    </div>
+  </div>
+
+  <!-- قائمة السياق عند النقر بالزر الأيمن على سطر الجدول -->
+  <div id="context-menu" class="hidden fixed z-50 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 text-xs">
+    <button onclick="ctxAction('ترجمة السطر عبر AI')" class="w-full px-3 py-2 text-start hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"><i data-lucide="sparkles" class="w-3.5 h-3.5 text-brand-400"></i> ترجم هذا السطر</button>
+    <button onclick="ctxAction('تم نسخ الأصل للترجمة')" class="w-full px-3 py-2 text-start hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"><i data-lucide="copy" class="w-3.5 h-3.5 text-amber-400"></i> نسخ الأصل للترجمة</button>
+    <button onclick="ctxAction('تم اعتماد السطر كمدقق')" class="w-full px-3 py-2 text-start hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"><i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-400"></i> تعيين كـ «مدقق»</button>
+    <div class="my-1 border-t border-slate-200 dark:border-slate-800"></div>
+    <button onclick="navigate('assistant')" class="w-full px-3 py-2 text-start hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"><i data-lucide="bot" class="w-3.5 h-3.5 text-purple-400"></i> أرسل للمساعد الذكي</button>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. البيانات والحالة العامة (Application State)
+    // ==========================================
+    let currentPage = 'editor';
+    let sidebarCollapsed = false;
+    let inspectorOpen = true;
+    let selectedRowId = 2;
+    let activeFilter = 'all';
+    let selectedRows = new Set([2, 4]);
+    let taskInterval = null;
+
+    const navProjectItems = [
+      { id: 'projects', label: 'المشاريع', en: 'Projects', icon: 'folder-kanban' },
+      { id: 'editor', label: 'الترجمة', en: 'Translation', icon: 'languages', badge: '14,280' },
+      { id: 'qa', label: 'فحص الجودة', en: 'QA Check', icon: 'shield-check', badge: '12', badgeColor: 'bg-rose-500/20 text-rose-400' },
+      { id: 'glossary', label: 'الأسماء', en: 'Glossary', icon: 'users' },
+      { id: 'images', label: 'الصور', en: 'Textures', icon: 'image' },
+      { id: 'assistant', label: 'المساعد', en: 'AI Assistant', icon: 'bot' },
+      { id: 'patch', label: 'التطبيق على اللعبة', en: 'Patch Game', icon: 'gamepad-2' },
+      { id: 'installer', label: 'برنامج التثبيت', en: 'Installer', icon: 'package-check' },
+    ];
+
+    const navGlobalItems = [
+      { id: 'providers', label: 'محركات الترجمة', en: 'Providers', icon: 'cpu' },
+      { id: 'guide', label: 'الدليل', en: 'User Guide', icon: 'book-open' },
+      { id: 'settings', label: 'الإعدادات', en: 'Settings', icon: 'settings' },
+    ];
+
+    // بيانات تجريبية لجدول الترجمة تغطي الحالات الخمس
+    const translationRows = [
+      { id: 1, key: 'UI_MENU_START', speaker: 'System', orig: 'Press {BTN_A} to descend into Hallownest.', trans: 'اضغط {BTN_A} للهبوط إلى أعماق هولونيست.', status: 'reviewed', note: 'معتمد من قائد الفريق' },
+      { id: 2, key: 'NPC_ELDER_01', speaker: 'Elderbug', orig: 'Ah, a traveler! It has been ages since anyone came down the well.\\nBe careful down there.', trans: 'آه، مسافر! لقد مرّ زمن طويل منذ أن نزل أحدهم إلى البئر.\\nكن حذراً في الأسفل.', status: 'translated', note: '' },
+      { id: 3, key: 'ITEM_NAIL_DESC', speaker: 'Inventory', orig: 'A traditional weapon of Hallownest. Its blade is blunted with age.', trans: '', status: 'untranslated', note: '' },
+      { id: 4, key: 'BOSS_HORNET_04', speaker: 'Hornet', orig: 'Show me you can accept this kingdom’s past, {PLAYER_NAME}!', trans: 'أرني أنك قادر على تقبّل ماضي هذه المملكة!', status: 'warning', note: 'تحذير جودة: المتغير {PLAYER_NAME} مفقود!' },
+      { id: 5, key: 'SFX_SHAW', speaker: 'Hornet', orig: 'Shaw!', trans: 'Shaw!', status: 'copied', note: 'صرخة قتالية تبقى كما هي' },
+      { id: 6, key: 'NPC_QUIRREL_12', speaker: 'Quirrel', orig: 'The archives hold secrets older than the Pale King himself.', trans: 'تحتفظ المحفوظات بأسرار أقدم من الملك الشاحب نفسه.', status: 'reviewed', note: '' },
+    ];
+
+    const statusMeta = {
+      untranslated: { label: 'غير مترجم', color: 'bg-slate-500/15 text-slate-400 border-slate-500/30', dot: 'bg-slate-400' },
+      translated:   { label: 'مترجم', color: 'bg-sky-500/15 text-sky-400 border-sky-500/30', dot: 'bg-sky-400' },
+      reviewed:     { label: 'مدقق', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', dot: 'bg-emerald-400', lock: true },
+      copied:       { label: 'منسوخ', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30', dot: 'bg-amber-400' },
+      warning:      { label: 'يحتاج مراجعة', color: 'bg-rose-500/15 text-rose-400 border-rose-500/30', dot: 'bg-rose-400' },
+    };
+
+    // ==========================================
+    // 2. التنقل وبناء القائمة الجانبية
+    // ==========================================
+    function renderSidebar() {
+      const renderList = (items, containerId) => {
+        const el = document.getElementById(containerId);
+        el.innerHTML = items.map(item => {
+          const active = currentPage === item.id;
+          return `
+            <button onclick="navigate('${item.id}')" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition ${
+              active
+                ? 'bg-brand-600 text-white shadow-sm shadow-brand-600/30'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+            }">
+              <div class="flex items-center gap-2.5 truncate">
+                <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}"></i>
+                <span class="sidebar-label truncate">${item.label}</span>
+              </div>
+              ${item.badge ? `<span class="sidebar-label px-1.5 py-0.5 rounded-md text-[10px] font-mono ${active ? 'bg-white/20 text-white' : (item.badgeColor || 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400')}">${item.badge}</span>` : ''}
+            </button>
+          `;
+        }).join('');
+      };
+      renderList(navProjectItems, 'nav-project-items');
+      renderList(navGlobalItems, 'nav-global-items');
+      lucide.createIcons();
+    }
+
+    function toggleSidebar() {
+      sidebarCollapsed = !sidebarCollapsed;
+      const sb = document.getElementById('sidebar');
+      sb.classList.toggle('w-64', !sidebarCollapsed);
+      sb.classList.toggle('w-[68px]', sidebarCollapsed);
+      document.querySelectorAll('.sidebar-label').forEach(el => {
+        el.classList.toggle('hidden', sidebarCollapsed);
+      });
+    }
+
+    function navigate(pageId) {
+      currentPage = pageId;
+      renderSidebar();
+      renderPage();
+    }
+
+    // ==========================================
+    // 3. عرض الشاشات المختلفة (Page Renderers)
+    // ==========================================
+    function renderPage() {
+      const header = document.getElementById('page-header');
+      const content = document.getElementById('page-content');
+      content.className = 'flex-1 overflow-y-auto p-6 relative';
+
+      switch (currentPage) {
+        case 'projects': renderProjectsPage(header, content); break;
+        case 'editor': renderEditorPage(header, content); break;
+        case 'qa': renderQAPage(header, content); break;
+        case 'providers': renderProvidersPage(header, content); break;
+        case 'glossary': renderGlossaryPage(header, content); break;
+        case 'images': renderImagesPage(header, content); break;
+        case 'assistant': renderAssistantPage(header, content); break;
+        case 'patch': renderPatchPage(header, content); break;
+        case 'installer': renderInstallerPage(header, content); break;
+        case 'guide': renderGuidePage(header, content); break;
+        case 'settings': renderSettingsPage(header, content); break;
+      }
+      lucide.createIcons();
+    }
+
+    // --- 4.2 صفحة المشاريع ---
+    function renderProjectsPage(header, content) {
+      header.innerHTML = `
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold">مشاريعي</h1>
+            <button onclick="navigate('guide')" title="دليل إدارة المشاريع" class="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-brand-400 flex items-center justify-center text-xs font-bold">؟</button>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">إدارة مشاريع التعريب، استيراد الحزم، ومزامنة العمل الجماعي</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="showToast('تم فتح نافذة اختيار ملف .mproj', 'info')" class="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i> استيراد مشروع
+          </button>
+          <button onclick="openNewProjectModal()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/20 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i> إنشاء مشروع جديد
+          </button>
+        </div>
+      `;
+
+      const projects = [
+        { title: 'Hollow Knight — تعريب', game: 'Hollow Knight', engine: 'Unity (Mono)', pct: 68, lines: '14,280', shared: true, updated: 'منذ 12 دقيقة', img: 'https://placehold.co/400x180/1e1b4b/818cf8?text=Hollow+Knight' },
+        { title: 'Celeste Arabic', game: 'Celeste', engine: 'MonoGame / XNA', pct: 100, lines: '6,410', shared: false, updated: 'أمس', img: 'https://placehold.co/400x180/31102f/f472b6?text=Celeste' },
+        { title: 'Hades II — مسودة الفريق', game: 'Hades II', engine: 'Custom Lua', pct: 34, lines: '28,900', shared: true, updated: 'منذ 3 أيام', img: 'https://placehold.co/400x180/064e3b/34d399?text=Hades+II' },
+      ];
+
+      content.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div class="relative w-72">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute top-2.5 right-3"></i>
+            <input type="text" placeholder="ابحث في المشاريع..." class="w-full pr-9 pl-3 py-2 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs focus:outline-none focus:border-brand-500">
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <select class="px-3 py-2 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+              <option>الترتيب: الأحدث تعديلاً</option>
+              <option>الترتيب: نسبة الإنجاز</option>
+              <option>الترتيب: الاسم</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${projects.map(p => `
+            <div onclick="navigate('editor')" class="group cursor-pointer rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:border-brand-500/60 overflow-hidden transition shadow-sm hover:shadow-lg">
+              <div class="relative h-32 overflow-hidden bg-slate-800">
+                <img src="${p.img}" alt="${p.game}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent"></div>
+                <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                  ${p.shared ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 backdrop-blur border border-emerald-400/30 text-emerald-300 text-[10px] font-medium flex items-center gap-1"><i data-lucide="cloud" class="w-3 h-3"></i> مشترك</span>` : ''}
+                  <span class="px-2 py-0.5 rounded-full bg-slate-900/80 backdrop-blur text-slate-200 text-[10px] font-mono">${p.engine}</span>
+                </div>
+                <div class="absolute bottom-2.5 right-3 left-3 flex items-end justify-between">
+                  <div>
+                    <h3 class="font-bold text-white text-sm">${p.title}</h3>
+                    <p class="text-[11px] text-slate-300">الإنجليزية ← العربية • ${p.lines} سطر</p>
+                  </div>
+                </div>
+              </div>
+              <div class="p-4">
+                <div class="flex justify-between text-xs mb-1.5">
+                  <span class="text-slate-400">نسبة الإنجاز</span>
+                  <span class="font-mono font-bold ${p.pct === 100 ? 'text-emerald-400' : 'text-brand-400'}">${p.pct}%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+                  <div class="h-full ${p.pct === 100 ? 'bg-emerald-500' : 'bg-brand-500'} rounded-full" style="width: ${p.pct}%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                  <span>آخر تعديل: ${p.updated}</span>
+                  <span class="text-brand-400 font-medium group-hover:underline">فتح المحرر ←</span>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    // --- 4.3 صفحة محرر الترجمة (الشاشة المحورية) ---
+    function renderEditorPage(header, content) {
+      content.className = 'flex-1 flex flex-col overflow-hidden';
+
+      header.innerHTML = `
+        <div class="flex items-center gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base font-bold">Hollow Knight — تعريب</h1>
+              <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-mono text-slate-400">EN → AR</span>
+              <button onclick="navigate('guide')" title="مساعدة المحرر" class="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-brand-400 flex items-center justify-center text-[11px] font-bold">؟</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- شريط أدوات المحرر الرئيسي -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- زر ترجمة مع اختيار المحرك -->
+          <div class="inline-flex rounded-xl shadow-sm">
+            <button onclick="simulateLongTask()" class="px-3.5 py-1.5 rounded-r-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> ترجمة غير المترجم ▾
+            </button>
+            <select class="px-2.5 py-1.5 rounded-l-xl bg-brand-700 text-white text-xs border-r border-brand-500/40 focus:outline-none">
+              <option>Gemini 2.5 Flash</option>
+              <option>Claude 3.7 Sonnet</option>
+              <option>DeepL Pro</option>
+              <option>Ollama (محلي)</option>
+            </select>
+          </div>
+
+          <button onclick="showToast('تمت مزامنة 14 سطراً مع Google Sheets بنجاح', 'success')" class="px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 border border-emerald-500/20 text-xs font-medium flex items-center gap-1.5 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> مزامنة الآن
+            <span class="text-[10px] opacity-75 hidden xl:inline">(منذ دقيقتين • 3 متعاونين)</span>
+          </button>
+
+          <div class="h-5 w-px bg-slate-200 dark:bg-slate-800 mx-0.5"></div>
+
+          <button onclick="showToast('خيارات الاستيراد: Excel, CSV, JSON, PO, XLIFF', 'info')" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> استيراد ▾
+          </button>
+          <button onclick="showToast('خيارات التصدير: Excel, CSV, JSON, PO, XLIFF', 'info')" class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs flex items-center gap-1">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i> تصدير ▾
+          </button>
+
+          <div class="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <button onclick="showToast('تراجع (Undo)', 'info')" title="تراجع" class="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="undo-2" class="w-3.5 h-3.5"></i></button>
+            <button onclick="showToast('إعادة (Redo)', 'info')" title="إعادة" class="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 border-r border-slate-200 dark:border-slate-700"><i data-lucide="redo-2" class="w-3.5 h-3.5"></i></button>
+          </div>
+
+          <button onclick="toggleInspector()" title="إظهار/إخفاء لوحة السياق" class="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 ${inspectorOpen ? 'text-brand-400 border-brand-500/40' : ''}">
+            <i data-lucide="panel-left" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `;
+
+      const filtered = activeFilter === 'all' ? translationRows : translationRows.filter(r => r.status === activeFilter);
+      const selectedRow = translationRows.find(r => r.id === selectedRowId) || translationRows[0];
+
+      const formatOrig = (text) => text.replace(/(\{[^}]+\}|\\n)/g, '<span class="code-token">$1</span>');
+
+      content.innerHTML = `
+        <!-- شريط عدّادات الحالات التفاعلية (Filter Chips) + شريط التقدم -->
+        <div class="px-5 py-2.5 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            ${[
+              { id: 'all', label: 'الكل', count: '14,280' },
+              { id: 'untranslated', label: 'غير مترجم', count: '4,510', dot: 'bg-slate-400' },
+              { id: 'translated', label: 'مترجم', count: '6,120', dot: 'bg-sky-400' },
+              { id: 'reviewed', label: 'مدقق', count: '3,490', dot: 'bg-emerald-400' },
+              { id: 'copied', label: 'منسوخ', count: '148', dot: 'bg-amber-400' },
+              { id: 'warning', label: 'يحتاج مراجعة', count: '12', dot: 'bg-rose-400' },
+            ].map(f => `
+              <button onclick="setEditorFilter('${f.id}')" class="px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 transition ${
+                activeFilter === f.id
+                  ? 'bg-brand-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+              }">
+                ${f.dot ? `<span class="w-2 h-2 rounded-full ${f.dot}"></span>` : ''}
+                <span>${f.label}</span>
+                <span class="font-mono text-[10px] opacity-80">${f.count}</span>
+              </button>
+            `).join('')}
+          </div>
+
+          <!-- شريط البحث السريع -->
+          <div class="flex items-center gap-2">
+            <div class="relative w-60">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute top-2 right-2.5"></i>
+              <input type="text" placeholder="بحث في الأصل أو الترجمة..." class="w-full pr-8 pl-14 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-brand-500 text-xs focus:outline-none">
+              <span class="absolute top-1 left-1.5 px-1 py-0.5 rounded text-[10px] font-mono bg-slate-200 dark:bg-slate-700 text-slate-400" title="تفعيل التعبيرات النمطية Regex">.*</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- منطقة العمل: الجدول + اللوحة الجانبية للسياق -->
+        <div class="flex-1 flex overflow-hidden relative">
+          <!-- الجدول الرئيسي (Virtualized Table) -->
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-right border-collapse">
+              <thead class="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 text-[11px] font-semibold border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="p-2.5 w-9 text-center"><input type="checkbox" checked class="rounded accent-brand-600"></th>
+                  <th class="p-2.5 w-12 font-mono">#</th>
+                  <th class="p-2.5 w-[42%]">النص الأصلي (English)</th>
+                  <th class="p-2.5 w-[42%]">الترجمة العربية (تحرير مباشر)</th>
+                  <th class="p-2.5 w-28">الحالة</th>
+                  <th class="p-2.5 w-10 text-center">💬</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-xs">
+                ${filtered.map(row => {
+                  const isSel = row.id === selectedRowId;
+                  const st = statusMeta[row.status];
+                  return `
+                    <tr onclick="selectEditorRow(${row.id})" oncontextmenu="openContextMenu(event, ${row.id})" class="cursor-pointer transition ${
+                      isSel ? 'bg-brand-500/10 dark:bg-brand-500/15' : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/40'
+                    } ${row.status === 'warning' ? 'border-r-4 border-r-rose-500' : ''}">
+                      <td class="p-2.5 text-center" onclick="event.stopPropagation()">
+                        <input type="checkbox" ${selectedRows.has(row.id) ? 'checked' : ''} onchange="toggleRowCheck(${row.id})" class="rounded accent-brand-600">
+                      </td>
+                      <td class="p-2.5 font-mono text-slate-400">${row.id}</td>
+                      <td class="p-2.5 font-mono text-[12px] text-slate-700 dark:text-slate-200 leading-relaxed selectable" dir="ltr">${formatOrig(row.orig)}</td>
+                      <td class="p-2.5 leading-relaxed">
+                        <div contenteditable="true" onclick="event.stopPropagation()" class="px-2 py-1 rounded-lg border border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-brand-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none min-h-[28px] ${!row.trans ? 'text-slate-400 italic' : ''}">
+                          ${row.trans || 'انقر للكتابة...'}
+                        </div>
+                      </td>
+                      <td class="p-2.5">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${st.color}">
+                          ${st.lock ? '<i data-lucide="lock" class="w-2.5 h-2.5"></i>' : `<span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>`}
+                          ${st.label}
+                        </span>
+                      </td>
+                      <td class="p-2.5 text-center">
+                        ${row.note ? `<span title="${row.note}" class="text-brand-400"><i data-lucide="message-square" class="w-3.5 h-3.5 inline"></i></span>` : '<span class="text-slate-600 opacity-30"><i data-lucide="message-square" class="w-3.5 h-3.5 inline"></i></span>'}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+
+            <!-- شريط الأفعال الجماعية العائم (Bulk Actions Bar) -->
+            ${selectedRows.size > 0 ? `
+              <div class="sticky bottom-4 mx-auto w-fit px-4 py-2 rounded-2xl bg-slate-900 dark:bg-slate-800 text-white shadow-xl border border-slate-700 flex items-center gap-3 text-xs z-20">
+                <span class="font-semibold text-brand-400">${selectedRows.size} أسطر محددة</span>
+                <div class="h-4 w-px bg-slate-700"></div>
+                <button onclick="simulateLongTask()" class="hover:text-brand-300 flex items-center gap-1"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i> ترجم المحدد</button>
+                <button onclick="showToast('تم اعتماد الأسطر المحددة', 'success')" class="hover:text-emerald-300 flex items-center gap-1"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> تعيين كمدقق</button>
+                <button onclick="showToast('تم مسح ترجمة الأسطر المحددة', 'info')" class="hover:text-rose-300 flex items-center gap-1"><i data-lucide="eraser" class="w-3.5 h-3.5"></i> مسح الترجمة</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- اللوحة الجانبية للسياق (Context Inspector Panel) -->
+          ${inspectorOpen ? `
+            <aside class="w-80 shrink-0 bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-4 space-y-4 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-slate-700 dark:text-slate-200">تفاصيل السطر #${selectedRow.id}</span>
+                <span class="font-mono text-[11px] text-slate-400">${selectedRow.key}</span>
+              </div>
+
+              <!-- المتكلم والسياق -->
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-400">المتكلم:</span>
+                  <span class="font-semibold text-brand-400">${selectedRow.speaker}</span>
+                </div>
+                <div class="text-[11px] text-slate-400 border-t border-slate-200 dark:border-slate-700 pt-2">
+                  <div class="opacity-60 mb-1">السطر السابق: "The well leads to forgotten ruins."</div>
+                  <div class="opacity-60">السطر اللاحق: "Many seek glory, few return."</div>
+                </div>
+              </div>
+
+              <!-- مصطلحات القاموس المطابقة -->
+              <div>
+                <div class="font-semibold text-slate-400 mb-1.5">مصطلحات القاموس في هذا السطر</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[11px]">Hallownest = هولونيست</span>
+                  <span class="px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[11px]">Elderbug = الخنفساء العجوز</span>
+                </div>
+              </div>
+
+              <!-- أزرار الإجراءات السريعة للسطر -->
+              <div class="pt-2 space-y-2">
+                <button onclick="showToast('تم اعتماد السطر #${selectedRow.id} كمدقق 🔒', 'success')" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="lock" class="w-3.5 h-3.5"></i> اعتماد كمدقق
+                </button>
+                <button onclick="showToast('جاري إعادة الترجمة عبر Claude 3.7...', 'info')" class="w-full py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> ترجم بمحرك آخر ▾
+                </button>
+              </div>
+            </aside>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function setEditorFilter(f) { activeFilter = f; renderPage(); }
+    function selectEditorRow(id) { selectedRowId = id; renderPage(); }
+    function toggleInspector() { inspectorOpen = !inspectorOpen; renderPage(); }
+    function toggleRowCheck(id) {
+      if (selectedRows.has(id)) selectedRows.delete(id); else selectedRows.add(id);
+      renderPage();
+    }
+
+    // --- 4.4 صفحة فحص الجودة (QA) ---
+    function renderQAPage(header, content) {
+      header.innerHTML = `
+        <div>
+          <h1 class="text-lg font-bold">فحص الجودة (Quality Assurance)</h1>
+          <p class="text-xs text-slate-400">اكتشاف أخطاء الوسوم، الأرقام، الاتساق، ومراجعة الذكاء الاصطناعي</p>
+        </div>
+        <button onclick="showToast('اكتمل فحص 14,280 سطراً — تم العثور على 12 ملاحظة', 'success')" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/20">
+          <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i> تشغيل الفحص الشامل
+        </button>
+      `;
+
+      content.innerHTML = `
+        <!-- بطاقات الملخص -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div class="p-4 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
+            <div class="text-xs text-slate-400">رموز ووسوم ناقصة</div>
+            <div class="text-2xl font-bold font-mono text-rose-400 mt-1">4</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
+            <div class="text-xs text-slate-400">عدم اتساق المصطلحات</div>
+            <div class="text-2xl font-bold font-mono text-amber-400 mt-1">5</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
+            <div class="text-xs text-slate-400">طول نص زائد (>130%)</div>
+            <div class="text-2xl font-bold font-mono text-sky-400 mt-1">3</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800">
+            <div class="text-xs text-slate-400">سلامة الملفات الكلية</div>
+            <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">99.9%</div>
+          </div>
+        </div>
+
+        <!-- بطاقة مثال لنتيجة فحص جودة + اقتراح AI -->
+        <div class="space-y-3">
+          <div class="p-4 rounded-2xl bg-white dark:bg-[#111827] border border-rose-500/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-xs font-semibold">وسم برمجي مفقود: {PLAYER_NAME}</span>
+              <div class="flex items-center gap-2 text-xs">
+                <button onclick="navigate('editor')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">فتح في المحرر</button>
+                <button onclick="showToast('تم تجاهل التنبيه', 'info')" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200">تجاهل</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 font-mono" dir="ltr">Show me you can accept this kingdom’s past, <span class="code-token">{PLAYER_NAME}</span>!</div>
+              <div class="p-3 rounded-xl bg-rose-500/5 border border-rose-500/20">
+                <div class="text-slate-400 text-[11px] mb-1">الترجمة الحالية:</div>
+                <div>أرني أنك قادر على تقبّل ماضي هذه المملكة!</div>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span class="text-emerald-400 font-semibold">اقتراح الإصلاح (AI): </span>
+                <span>أرني أنك قادر على تقبّل ماضي هذه المملكة، <span class="code-token">{PLAYER_NAME}</span>!</span>
+              </div>
+              <button onclick="showToast('تم تطبيق الإصلاح المقترح بنجاح ✓', 'success')" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">قبول الإصلاح</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- 4.5 صفحة محركات الترجمة (Providers) ---
+    function renderProvidersPage(header, content) {
+      header.innerHTML = `
+        <div>
+          <h1 class="text-lg font-bold">محركات الترجمة والذكاء الاصطناعي</h1>
+          <p class="text-xs text-slate-400">إعداد المفاتيح، النماذج المحلية، حجم الدفعات، والسلسلة الاحتياطية</p>
+        </div>
+        <button onclick="showToast('تم حفظ إعدادات المحركات بنجاح', 'success')" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">حفظ التغييرات</button>
+      `;
+
+      const providers = [
+        { name: 'Gemini', tag: 'مجاني محدود', status: 'ok', active: true },
+        { name: 'OpenAI', tag: 'مدفوع', status: 'ok', active: false },
+        { name: 'Anthropic Claude', tag: 'مدفوع', status: 'key', active: false },
+        { name: 'DeepSeek', tag: 'مدفوع', status: 'ok', active: false },
+        { name: 'Ollama (محلي)', tag: 'محلي', status: 'ok', active: false },
+        { name: 'LM Studio', tag: 'محلي', status: 'off', active: false },
+        { name: 'DeepL Pro', tag: 'مدفوع', status: 'key', active: false },
+      ];
+
+      content.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- القائمة الجانبية للمحركات -->
+          <div class="lg:col-span-4 space-y-3">
+            <input type="text" placeholder="ابحث عن محرك (Gemini, Ollama...)" class="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs">
+            <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-2 space-y-1">
+              ${providers.map(p => `
+                <div class="flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer ${p.active ? 'bg-brand-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full ${p.status === 'ok' ? 'bg-emerald-400' : (p.status === 'key' ? 'bg-amber-400' : 'bg-slate-500')}"></span>
+                    <span class="font-semibold text-xs">${p.name}</span>
+                    ${p.active ? '<i data-lucide="star" class="w-3.5 h-3.5 fill-amber-300 text-amber-300"></i>' : ''}
+                  </div>
+                  <span class="text-[10px] px-2 py-0.5 rounded-md ${p.active ? 'bg-white/20' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">${p.tag}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- لوحة إعدادات المحرك المختار -->
+          <div class="lg:col-span-8 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="text-base font-bold">Google Gemini AI</h2>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[11px]">الافتراضي ★</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">سريع جداً وممتاز في فهم سياق الألعاب والحفاظ على الوسوم البرمجية.</p>
+              </div>
+              <button onclick="showToast('تم الاتصال بنجاح! زمن الاستجابة: 310ms ✓', 'success')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5">
+                <i data-lucide="zap" class="w-3.5 h-3.5"></i> اختبار الاتصال
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label class="block text-slate-400 mb-1.5">مفتاح API (يدعم تدوير المفاتيح)</label>
+                <div class="flex gap-1.5">
+                  <input type="password" value="AIzaSyDummyKeyForPreview12345" class="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono">
+                  <button onclick="showToast('تم نسخ المفتاح', 'info')" class="px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1.5">النموذج (Model)</label>
+                <select class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono">
+                  <option>gemini-2.5-flash</option>
+                  <option>gemini-2.5-pro</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1.5">عدد النصوص في كل دفعة (Batch Size)</label>
+                <input type="number" value="25" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1.5">درجة الإبداع / الحرارة (Temperature: 0.3)</label>
+                <input type="range" min="0" max="1" step="0.1" value="0.3" class="w-full accent-brand-600 mt-2">
+              </div>
+            </div>
+
+            <!-- منطقة التجربة الحية -->
+            <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div class="text-xs font-semibold text-slate-400">تجربة حية للمحرك</div>
+              <div class="flex gap-2">
+                <input type="text" value="May the pale light guide your nail." dir="ltr" class="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 font-mono text-xs">
+                <button onclick="showToast('تمت الترجمة التجريبية', 'success')" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">ترجم</button>
+              </div>
+              <div class="p-2.5 rounded-lg bg-brand-500/10 text-brand-300 text-xs">النتيجة: «ليُرشد النور الشاحب نصل سيفك.»</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- بقية الصفحات (عرض مكثف وأنيق يوضح الهيكلة) ---
+    function renderGlossaryPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">قاموس الأسماء والمصطلحات</h1><p class="text-xs text-slate-400">توحيد أسماء الشخصيات والأماكن والمهارات عبر اللعبة</p></div>
+      <button onclick="showToast('جاري استخراج الأسماء المتكررة...', 'info')" class="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">استخراج الأسماء تلقائياً</button>`;
+      content.innerHTML = `<div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-6 text-center space-y-2">
+        <div class="text-sm font-semibold">يحتوي المشروع على 184 مصطلحاً معتمداً</div>
+        <p class="text-xs text-slate-400">يتم حقن هذه المصطلحات تلقائياً في سياق الذكاء الاصطناعي أثناء الترجمة لضمان الثبات.</p>
+      </div>`;
+    }
+
+    function renderImagesPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">تعريب الصور والقواميس (Textures)</h1><p class="text-xs text-slate-400">سير عمل من 5 خطوات: استخراج ← OCR ← ترجمة ← مسح ← إعادة رسم</p></div>`;
+      content.innerHTML = `
+        <div class="flex items-center justify-between max-w-2xl mx-auto mb-6 text-xs">
+          ${['① استخراج النص', '② ترجمة', '③ إزالة النص الأصلي', '④ كتابة العربية', '⑤ معاينة وحفظ'].map((s, i) => `
+            <div class="flex items-center gap-1.5 ${i === 3 ? 'text-brand-400 font-bold' : 'text-slate-400'}">
+              <span class="px-2.5 py-1 rounded-full ${i === 3 ? 'bg-brand-600 text-white' : 'bg-slate-200 dark:bg-slate-800'}">${s}</span>
+            </div>
+          `).join('')}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 text-center">
+            <div class="text-xs text-slate-400 mb-2">الصورة الأصلية (EN)</div>
+            <img src="https://placehold.co/500x260/1e293b/94a3b8?text=MAP+OF+HALLOWNEST" class="w-full rounded-xl">
+          </div>
+          <div class="rounded-2xl bg-white dark:bg-[#111827] border border-brand-500/40 p-4 text-center">
+            <div class="text-xs text-brand-400 font-semibold mb-2">النتيجة المعرّبة (AR)</div>
+            <img src="https://placehold.co/500x260/1e1b4b/818cf8?text=خريطة+هولونيست" class="w-full rounded-xl">
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAssistantPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">المساعد الذكي للمشروع</h1><p class="text-xs text-slate-400">اسأل عن سياق القصة، أرفق لقطة شاشة من اللعبة، أو اطلب تعديلات جماعية</p></div>`;
+      content.innerHTML = `
+        <div class="max-w-3xl mx-auto rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div class="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs leading-relaxed">
+            مرحباً! أنا مطّلع على ملفات لعبة <b>Hollow Knight</b> وملاحظات فريقك. يمكنك لصق صورة من داخل اللعبة هنا لأساعدك في ضبط طول النص ليتناسب مع واجهة اللعبة.
+          </div>
+          <div class="flex gap-2">
+            <input type="text" placeholder="اكتب سؤالك أو الصق لقطة شاشة (Ctrl+V)..." class="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
+            <button onclick="showToast('تم إرسال الرسالة للمساعد', 'info')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-semibold">إرسال</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPatchPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">التطبيق على اللعبة (Build & Patch)</h1><p class="text-xs text-slate-400">توليد الخطوط العربية وحقن النصوص داخل مجلد اللعبة</p></div>`;
+      content.innerHTML = `
+        <div class="max-w-2xl mx-auto space-y-4">
+          <div class="p-5 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 space-y-4">
+            <div class="flex justify-between items-center">
+              <span class="font-bold">معاينة الخط العربي داخل اللعبة</span>
+              <select class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs"><option>Changa SemiBold (موصى به)</option><option>Cairo Bold</option></select>
+            </div>
+            <div class="p-4 rounded-xl bg-slate-950 text-white text-center text-lg">
+              «في أعماق المملكة المنسية، يبدأ الصمت بالكلام.»
+            </div>
+            <div class="flex flex-wrap gap-3 pt-2">
+              <button onclick="simulateLongTask()" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs">تطبيق التعريب على اللعبة الآن</button>
+              <button onclick="confirmDangerModal()" class="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-500 border border-rose-500/30 font-semibold text-xs transition">إزالة التعريب</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInstallerPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">إنشاء برنامج تثبيت (Installer Builder)</h1><p class="text-xs text-slate-400">تصدير ملف EXE مستقل لنشر تعريبك للاعبين بسهولة</p></div>`;
+      content.innerHTML = `
+        <div class="max-w-xl mx-auto p-5 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+          <div><label class="block text-slate-400 mb-1">اسم التعريب</label><input type="text" value="تعريب Hollow Knight الاحترافي" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"></div>
+          <div><label class="block text-slate-400 mb-1">اسم الفريق / المعرّب</label><input type="text" value="فريق مُعرّب" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"></div>
+          <button onclick="simulateLongTask()" class="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-sm shadow-lg shadow-brand-600/20">إنشاء برنامج التثبيت (.exe)</button>
+        </div>
+      `;
+    }
+
+    function renderGuidePage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">دليل استخدام مُعرّب ستوديو</h1><p class="text-xs text-slate-400">شرح خطوات العمل، اختصارات لوحة المفاتيح، وحل المشكلات</p></div>`;
+      content.innerHTML = `<div class="max-w-2xl mx-auto p-6 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 space-y-3 text-xs leading-relaxed">
+        <h2 class="text-base font-bold text-brand-400">اختصارات لوحة المفاتيح في المحرر</h2>
+        <ul class="list-disc pr-5 space-y-1.5 text-slate-300">
+          <li><b>Enter:</b> حفظ الترجمة والانتقال للسطر التالي.</li>
+          <li><b>Ctrl + Space:</b> ترجمة السطر الحالي بالمحرك الافتراضي.</li>
+          <li><b>Ctrl + Enter:</b> اعتماد السطر الحالي كـ «مدقق» وقفله.</li>
+        </ul>
+      </div>`;
+    }
+
+    function renderSettingsPage(header, content) {
+      header.innerHTML = `<div><h1 class="text-lg font-bold">إعدادات البرنامج</h1><p class="text-xs text-slate-400">تخصيص الواجهة، اللهجة، وتعليمات الذكاء الاصطناعي (Prompts)</p></div>`;
+      content.innerHTML = `<div class="max-w-2xl mx-auto p-5 rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+        <div class="flex items-center justify-between">
+          <div><div class="font-semibold">اللغة الافتراضية للواجهة</div><div class="text-slate-400">تبديل اتجاه التطبيق فوراً</div></div>
+          <div class="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+            <button onclick="setLang('ar')" class="px-3 py-1 rounded-lg bg-brand-600 text-white">العربية</button>
+            <button onclick="setLang('en')" class="px-3 py-1 rounded-lg">English</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div><div class="font-semibold">إعادة عرض شاشة الترحيب</div><div class="text-slate-400">معاينة معالج الإعداد الأولي (3 خطوات)</div></div>
+          <button onclick="openOnboarding()" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">تشغيل الترحيب</button>
+        </div>
+      </div>`;
+    }
+
+    // ==========================================
+    // 4. النوافذ الحوارية (Onboarding & Modals)
+    // ==========================================
+    let onboardingStep = 1;
+    function openOnboarding() {
+      onboardingStep = 1;
+      renderOnboardingModal();
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+    }
+
+    function renderOnboardingModal() {
+      const box = document.getElementById('modal-box');
+      box.innerHTML = `
+        <div class="p-6 text-center space-y-5">
+          <div class="flex justify-center gap-2">
+            ${[1, 2, 3].map(s => `<span class="h-1.5 rounded-full transition-all ${s === onboardingStep ? 'w-8 bg-brand-500' : 'w-2 bg-slate-600'}"></span>`).join('')}
+          </div>
+
+          ${onboardingStep === 1 ? `
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white font-bold text-3xl shadow-lg">ع</div>
+            <div>
+              <h2 class="text-xl font-bold">مرحباً بك في مُعرّب ستوديو</h2>
+              <p class="text-xs text-slate-400 mt-1 max-w-md mx-auto">استخرج نصوص ألعابك، ترجمها بأقوى محركات الذكاء الاصطناعي، دقّقها مع فريقك، وطبّقها بضغطة زر.</p>
+            </div>
+            <div class="grid grid-cols-2 gap-3 max-w-sm mx-auto pt-2">
+              <button onclick="setLang('ar')" class="p-4 rounded-2xl border-2 border-brand-500 bg-brand-500/10 font-bold text-sm">العربية (RTL)</button>
+              <button onclick="setLang('en')" class="p-4 rounded-2xl border border-slate-700 hover:border-slate-500 font-bold text-sm">English (LTR)</button>
+            </div>
+          ` : onboardingStep === 2 ? `
+            <h2 class="text-xl font-bold">اختر مظهر الواجهة المفضل</h2>
+            <p class="text-xs text-slate-400">صُمّم الوضع الداكن لتقليل إجهاد العين أثناء جلسات الترجمة الطويلة.</p>
+            <div class="grid grid-cols-3 gap-3 pt-2 text-xs font-semibold">
+              <button onclick="document.documentElement.classList.add('dark')" class="p-4 rounded-2xl border border-slate-700 hover:border-brand-500 bg-slate-900 text-slate-200">حسب النظام</button>
+              <button onclick="document.documentElement.classList.remove('dark')" class="p-4 rounded-2xl border border-slate-300 bg-slate-100 text-slate-900">فاتح (Light)</button>
+              <button onclick="document.documentElement.classList.add('dark')" class="p-4 rounded-2xl border-2 border-brand-500 bg-slate-950 text-white">داكن (Dark)</button>
+            </div>
+          ` : `
+            <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center"><i data-lucide="check" class="w-8 h-8"></i></div>
+            <h2 class="text-xl font-bold">أنت جاهز للبدء!</h2>
+            <p class="text-xs text-slate-400 max-w-md mx-auto">نصيحة: ابدأ بضبط مفتاح API في «محركات الترجمة» أو استخدم محركاً محلياً مجانياً مثل Ollama.</p>
+          `}
+
+          <div class="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
+            ${onboardingStep > 1 ? `<button onclick="onboardingStep--; renderOnboardingModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-xs">رجوع</button>` : '<div></div>'}
+            ${onboardingStep < 3
+              ? `<button onclick="onboardingStep++; renderOnboardingModal()" class="px-6 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold">التالي</button>`
+              : `<button onclick="closeModal()" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">ابدأ العمل</button>`}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function openNewProjectModal() {
+      const box = document.getElementById('modal-box');
+      box.innerHTML = `
+        <div class="p-5 space-y-4 text-xs">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+            <h2 class="text-base font-bold">إنشاء مشروع تعريب جديد</h2>
+            <button onclick="closeModal()" class="p-1 rounded-lg hover:bg-slate-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">مسار مجلد اللعبة</label>
+            <div class="flex gap-2">
+              <input type="text" value="C:\\Program Files (x86)\\Steam\\steamapps\\common\\Hollow Knight" dir="ltr" class="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono">
+              <button class="px-3 py-2 rounded-xl border border-slate-700">…</button>
+              <button onclick="showToast('تم جلب قائمة ألعاب Steam المثبتة', 'info')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-medium">من ألعاب Steam</button>
+            </div>
+            <div class="mt-1.5 text-emerald-400 font-medium flex items-center gap-1"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> نتيجة الكشف التلقائي: المحرك: Unity (Mono) ✓</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div>
+              <div class="font-semibold">مشروع مشترك (Google Sheets)</div>
+              <div class="text-slate-400 text-[11px]">مزامنة فورية للترجمة مع أعضاء فريقك</div>
+            </div>
+            <input type="checkbox" checked class="w-4 h-4 accent-brand-600">
+          </div>
+          <div class="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-700">إلغاء</button>
+            <button onclick="closeModal(); navigate('editor'); showToast('تم إنشاء المشروع واستخراج 14,280 سطراً!', 'success')" class="px-5 py-2 rounded-xl bg-brand-600 text-white font-semibold">إنشاء واستخراج النصوص</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function confirmDangerModal() {
+      const box = document.getElementById('modal-box');
+      box.innerHTML = `
+        <div class="p-5 space-y-4 text-xs">
+          <div class="flex items-center gap-2 text-rose-500 font-bold text-base">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i> تأكيد إزالة التعريب
+          </div>
+          <p class="text-slate-300 leading-relaxed">سيؤدي هذا الإجراء إلى استعادة ملفات اللعبة الأصلية وحذف خطوط التعريب المحقونة. (لن تتأثر ترجماتك المحفوظة داخل المشروع).</p>
+          <div class="flex justify-end gap-2 pt-2">
+            <button onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-700">إلغاء</button>
+            <button onclick="closeModal(); showToast('تمت إزالة التعريب واستعادة الملفات الأصلية', 'info')" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold">نعم، أزل التعريب</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeModal() { document.getElementById('modal-backdrop').classList.add('hidden'); }
+
+    // ==========================================
+    // 5. التفاعلات المساعدة (Theme, Lang, Toast, Tasks)
+    // ==========================================
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+    }
+
+    function setLang(lang) {
+      const html = document.documentElement;
+      html.lang = lang;
+      html.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.getElementById('btn-lang-ar').className = lang === 'ar' ? 'px-2 py-0.5 rounded-md font-medium transition bg-white dark:bg-slate-700 shadow-sm text-slate-900 dark:text-white' : 'px-2 py-0.5 rounded-md font-medium transition text-slate-500 dark:text-slate-400';
+      document.getElementById('btn-lang-en').className = lang === 'en' ? 'px-2 py-0.5 rounded-md font-medium transition bg-white dark:bg-slate-700 shadow-sm text-slate-900 dark:text-white' : 'px-2 py-0.5 rounded-md font-medium transition text-slate-500 dark:text-slate-400';
+      showToast(lang === 'ar' ? 'تم التبديل إلى الواجهة العربية (RTL)' : 'Switched to English Interface (LTR)', 'info');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'border-emerald-500/40 bg-slate-900 text-emerald-300',
+        error: 'border-rose-500/40 bg-slate-900 text-rose-300',
+        info: 'border-brand-500/40 bg-slate-900 text-slate-200',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-2 transition-all ${colors[type]}`;
+      el.innerHTML = `<span>${msg}</span>`;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3200);
+    }
+
+    function toggleLogDrawer() {
+      document.getElementById('log-drawer').classList.toggle('hidden');
+    }
+
+    function copyLogs() {
+      const text = document.getElementById('log-output').innerText;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('تم نسخ السجل إلى الحافظة', 'success');
+    }
+
+    function simulateLongTask() {
+      if (taskInterval) clearInterval(taskInterval);
+      const wrap = document.getElementById('task-progress-wrap');
+      const bar = document.getElementById('task-progress-bar');
+      const pctEl = document.getElementById('task-progress-pct');
+      const stText = document.getElementById('status-text');
+      wrap.classList.remove('hidden');
+      wrap.classList.add('flex');
+      let pct = 10;
+      stText.innerText = 'جاري ترجمة الدفعة (12/40) عبر Gemini...';
+      taskInterval = setInterval(() => {
+        pct += 15;
+        if (pct >= 100) {
+          stopTask();
+          showToast('اكتملت المهمة بنجاح! ✓', 'success');
+        } else {
+          bar.style.width = pct + '%';
+          pctEl.innerText = pct + '%';
+        }
+      }, 600);
+    }
+
+    function stopTask() {
+      if (taskInterval) clearInterval(taskInterval);
+      taskInterval = null;
+      document.getElementById('task-progress-wrap').classList.add('hidden');
+      document.getElementById('task-progress-wrap').classList.remove('flex');
+      document.getElementById('status-text').innerText = 'جاهز — متصل بمحرك Gemini 2.5 Flash';
+    }
+
+    function openContextMenu(e, rowId) {
+      e.preventDefault();
+      selectedRowId = rowId;
+      const menu = document.getElementById('context-menu');
+      menu.style.top = `${Math.min(e.clientY, window.innerHeight - 160)}px`;
+      menu.style.left = `${Math.min(e.clientX, window.innerWidth - 220)}px`;
+      menu.classList.remove('hidden');
+    }
+
+    function ctxAction(msg) {
+      document.getElementById('context-menu').classList.add('hidden');
+      showToast(msg, 'success');
+    }
+
+    window.addEventListener('click', () => document.getElementById('context-menu').classList.add('hidden'));
+
+    // التشغيل الأولي
+    renderSidebar();
+    renderPage();
+  </script>
+</body>
+</html>

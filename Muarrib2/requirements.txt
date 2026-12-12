@@ -1,0 +1,13 @@
+arabic-reshaper>=3.0
+python-bidi>=0.4
+requests>=2.31
+pywebview>=5.0
+fonttools>=4.50
+pillow>=10.0
+numpy>=1.26
+scipy>=1.11
+UnityPy>=1.20
+bsdiff4>=1.2
+playwright>=1.49
+mcp>=2.3
+anthropic>=0.70

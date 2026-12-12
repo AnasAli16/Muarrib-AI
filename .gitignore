@@ -29,3 +29,26 @@ Muarrib/mods_src/**/out/
 
 # PyInstaller output
 Muarrib/dist/
+
+# Muarrib2 (new version): same exclusions
+Muarrib2/settings.json
+Muarrib2/cache/
+Muarrib2/chats/
+Muarrib2/work/
+Muarrib2/output/
+Muarrib2/Mods/
+Muarrib2/browser_profile/
+Muarrib2/browser_profile_lm/
+Muarrib2/.impeccable/
+Muarrib2/tools/ms-playwright/
+Muarrib2/tools/ubol/
+Muarrib2/tools/installer/
+Muarrib2/tools/packages/
+Muarrib2/tools/dl_*/
+Muarrib2/tools/gdre/
+Muarrib2/tools/*.exe
+Muarrib2/tools/*.dll
+Muarrib2/mods_src/**/out/
+Muarrib2/dist/
+Muarrib2/projects/
+Muarrib2/secrets.bin
