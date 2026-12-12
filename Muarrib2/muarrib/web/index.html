@@ -89,6 +89,12 @@
         <button class="btn" id="chatHistory"><i data-icon="history"></i><span data-i18n="as.history"></span></button>
         <button class="btn primary" id="chatNew"><i data-icon="message-square-plus"></i><span data-i18n="as.newChat"></span></button>
       </div>
+      <div class="page-actions" data-for="installer">
+        <button class="btn primary" id="btnBuild"><i data-icon="package"></i><span data-i18n="in.build"></span></button>
+      </div>
+      <div class="page-actions" data-for="images">
+        <button class="btn primary" id="imgApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
+      </div>
       <div class="page-actions" data-for="apply">
         <button class="btn danger" id="btnRemove"><i data-icon="rotate-ccw"></i><span data-i18n="apply.remove"></span></button>
         <button class="btn primary" id="btnApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
@@ -321,6 +327,77 @@
       </div>
     </section>
 
+    <!-- ===================================== installer -->
+    <section class="page" id="page-installer">
+      <div class="page-body col gap-4" style="max-width:860px">
+        <div class="card">
+          <div class="card-title"><i data-icon="package-open" class="sm"></i><span data-i18n="in.content"></span></div>
+          <div id="inInfo"></div>
+        </div>
+        <div class="card col gap-3">
+          <div class="field"><label data-i18n="in.title"></label><input class="input" id="inTitle" dir="auto"></div>
+          <div class="field"><label data-i18n="in.author"></label><input class="input" id="inAuthor" dir="auto"></div>
+          <div class="field"><label data-i18n="in.notes"></label><textarea class="input" id="inNotes" rows="3" dir="auto"></textarea></div>
+          <div class="field"><label data-i18n="in.out"></label>
+            <div class="pathfield"><input class="input ltr" id="inOut"><button class="btn" id="inOutPick">…</button></div></div>
+        </div>
+        <div class="alert ok hidden" id="inResult"><i data-icon="circle-check"></i>
+          <div class="grow" style="min-width:0"><b data-i18n="in.built"></b><div class="mono xs truncate ltr" id="inPath"></div></div>
+          <button class="btn sm" id="inReveal"><i data-icon="folder-open" class="sm"></i><span data-i18n="in.reveal"></span></button></div>
+        <div class="card"><div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="in.howTitle"></span></div>
+          <p class="small text-2" style="line-height:1.8" data-i18n="in.how"></p></div>
+      </div>
+    </section>
+
+    <!-- ===================================== images -->
+    <section class="page" id="page-images">
+      <div class="page-body col gap-4">
+        <div class="card">
+          <div class="steps" id="imgSteps"></div>
+          <div class="row wrap gap-2" style="margin-top:14px">
+            <select class="input sm" id="imgScope" style="width:auto"><option value="one" data-i18n="img.scopeOne"></option><option value="all" data-i18n="img.scopeAll"></option></select>
+            <button class="btn sm" id="imgDetectFast" data-i18n-title="img.fastTip"><span class="step-n sm">1</span><span data-i18n="img.detectFast"></span></button>
+            <button class="btn sm" id="imgDetectAi" data-i18n-title="img.aiTip"><span class="step-n sm">1</span><span data-i18n="img.detectAi"></span></button>
+            <button class="btn sm" id="imgApproveBoxes"><span class="step-n sm">2</span><span data-i18n="img.approveBoxes"></span></button>
+            <button class="btn sm" id="imgRead" data-i18n-title="img.readTip"><span class="step-n sm">3</span><span data-i18n="img.read"></span></button>
+            <button class="btn sm" id="imgApproveText"><span class="step-n sm">4</span><span data-i18n="img.approveText"></span></button>
+          </div>
+          <div class="row wrap gap-4" style="margin-top:10px">
+            <select class="input sm" id="imgFilter" style="width:auto">
+              <option value="" data-i18n="img.f.all"></option><option value="boxes" data-i18n="img.f.boxes"></option>
+              <option value="boxes_ok" data-i18n="img.f.boxes_ok"></option><option value="read" data-i18n="img.f.read"></option>
+              <option value="text_ok" data-i18n="img.f.text_ok"></option><option value="missing" data-i18n="img.f.missing"></option>
+            </select>
+            <label class="check xs"><input type="checkbox" id="imgAll"><span data-i18n="img.allImages"></span></label>
+            <span class="xs muted grow" id="imgCount"></span>
+          </div>
+        </div>
+        <div class="img-layout">
+          <div class="card flush img-list" id="imgList"></div>
+          <div class="card img-empty" id="imgEmpty"><div class="empty"><div class="art"><i data-icon="image"></i></div><p data-i18n="img.pickHint"></p></div></div>
+          <div class="card hidden col gap-3" id="imgEditor">
+            <div class="row wrap gap-2">
+              <b class="truncate ltr" id="imgName"></b><span class="badge accent" id="imgStageBadge"></span><span class="grow"></span>
+              <button class="btn sm" id="imgPreview"><i data-icon="eye" class="sm"></i><span data-i18n="img.preview"></span></button>
+              <button class="btn sm" id="imgEditOrig" data-i18n-title="img.pcOrigTip"><i data-icon="pencil" class="sm"></i><span data-i18n="img.pcOrig"></span></button>
+              <button class="btn sm" id="imgEdit" data-i18n-title="img.pcAfterTip"><i data-icon="pencil" class="sm"></i><span data-i18n="img.pcAfter"></span></button>
+              <button class="btn sm ghost danger hidden" id="imgDiscard"><span data-i18n="img.discard"></span></button>
+              <button class="btn sm primary" id="imgSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button>
+            </div>
+            <div class="alert info hidden" id="imgEditedNote"><i data-icon="info"></i><div data-i18n="img.edited"></div></div>
+            <p class="hint" data-i18n="img.mouseHint"></p>
+            <div class="img-pair">
+              <figure><figcaption class="xs muted" data-i18n="img.original"></figcaption>
+                <div class="img-stage" id="imgStage"><img id="imgOrig" alt=""><div id="imgBoxes"></div><div id="imgDrag" class="img-box drag hidden"></div></div></figure>
+              <figure><figcaption class="xs muted"><span data-i18n="img.result"></span> <span class="accent-text" id="imgPlaceHint"></span></figcaption>
+                <div class="img-stage" id="imgStageResult"><img id="imgResult" alt=""><div id="imgPlaces"></div><div id="imgPlaceDrag" class="img-box place hidden"></div></div></figure>
+            </div>
+            <div class="img-lines" id="imgLines"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================================== settings -->
     <section class="page" id="page-settings">
       <div class="page-body">
@@ -530,6 +607,8 @@
 <script src="pages/names.js"></script>
 <script src="pages/model.js"></script>
 <script src="pages/assistant.js"></script>
+<script src="pages/installer.js"></script>
+<script src="pages/images.js"></script>
 <script src="pages/settings.js"></script>
 <script src="mock.js"></script>
 </body>

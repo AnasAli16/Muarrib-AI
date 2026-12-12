@@ -36,6 +36,12 @@
     font_list: () => ok({ fonts: [{ file: "Changa_Bold.ttf", name: "Changa Bold" }, { file: "Cairo.ttf", name: "Cairo Bold" }], current: "", default: "Changa_Bold.ttf" }),
     cache_info: () => ok({ name: "Silksong", count: 67, parts: { translations: { files: 1, mb: 0.4 }, work: { files: 12, mb: 33.1 }, glossary: { files: 2, mb: 0 }, tools: { files: 0, mb: 0 } } }),
     toggle_server: () => ok({ server: true }),
+    images_list: () => ok({ total: 214, checked: 214, items: [
+      { name: "Sprites/UI/title_logo.png", stage: "read", missing: 0, edited: false, lines: [{ box: [60, 40, 580, 130], text: "HOLLOW KNIGHT", ar: "فارس الفراغ", kind: "ui", style: {} }, { box: [200, 260, 440, 300], text: "PRESS START", ar: "اضغط للبدء", kind: "ui", style: { fit: true } }] },
+      { name: "Sprites/UI/menu_bg.png", stage: "boxes", missing: 0, edited: false, lines: [{ box: [20, 20, 200, 60], text: "", ar: "", style: {} }] },
+      { name: "Sprites/Maps/map_dirtmouth.png", stage: "text_ok", missing: 1, edited: true, lines: [] }] }),
+    image_view: () => { const svg = (t) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#1b2433"/><text x="320" y="105" font-size="60" fill="#e9eef7" text-anchor="middle" font-family="Georgia">${t[0]}</text><text x="320" y="290" font-size="26" fill="#9fb3cf" text-anchor="middle">${t[1]}</text></svg>`);
+      return ok({ original: svg(["HOLLOW KNIGHT", "PRESS START"]), result: svg(["فارس الفراغ", "اضغط للبدء"]), width: 640, height: 360, edited: false }); },
     lm_models: () => ok({ models: ["qwen3-30b-a3b", "gemma-3-27b-it"] }),
     game_notes: () => ok({ text: "هورنت أنثى\nتجنّب الشتائم القاسية", limit: 3276, context: 32768 }),
     assistant_proposals: () => ok({ proposals: [
