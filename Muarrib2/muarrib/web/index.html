@@ -81,6 +81,9 @@
           <button class="btn primary" id="btnTranslateMenu"><i data-icon="chevron-down" class="sm"></i></button>
         </div>
       </div>
+      <div class="page-actions" data-for="names">
+        <button class="btn primary" id="nmExtract"><i data-icon="scan-search"></i><span data-i18n="nm.extract"></span></button>
+      </div>
       <div class="page-actions" data-for="apply">
         <button class="btn danger" id="btnRemove"><i data-icon="rotate-ccw"></i><span data-i18n="apply.remove"></span></button>
         <button class="btn primary" id="btnApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
@@ -213,9 +216,65 @@
           <div class="row" style="margin-top:10px"><span class="small muted" id="apFilesSum"></span><span class="grow"></span>
             <button class="btn primary sm" id="apFilesSave" data-i18n="apply.filesSave"></button></div>
         </div>
+        <div class="card hidden" id="apFontCard">
+          <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="apply.font"></span></div>
+          <div class="row gap-2 hidden" id="apFontRow">
+            <select class="input sm grow" id="apFont"></select>
+            <button class="btn sm" id="apFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button>
+          </div>
+          <div class="font-sample hidden" id="apFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. 0123456789</div>
+          <div class="hidden" id="apSizeRow">
+            <div class="row gap-3" style="margin-top:12px">
+              <span class="bold small" data-i18n="apply.size"></span>
+              <span class="xs muted" data-i18n="apply.smaller"></span>
+              <input type="range" class="range grow" id="apSize" min="50" max="200" step="5" value="100">
+              <span class="xs muted" data-i18n="apply.bigger"></span>
+              <b class="mono" id="apSizeVal" style="min-width:48px;text-align:center">100%</b>
+              <button class="btn ghost sm" id="apSizeReset" data-i18n="apply.sizeReset"></button>
+            </div>
+            <p class="hint" data-i18n="apply.sizeHint"></p>
+          </div>
+          <p class="hint" data-i18n="apply.fontHint"></p>
+        </div>
         <div class="card" id="apGameCard">
           <div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="apply.game"></span></div>
           <div class="col small" id="apGameInfo"></div>
+          <div class="row wrap gap-2" style="margin-top:12px">
+            <button class="btn sm hidden" id="apServer"><i data-icon="radio-tower" class="sm"></i><span id="apServerLbl"></span></button>
+            <span class="grow"></span>
+            <button class="btn ghost danger sm" id="apClear"><i data-icon="trash-2" class="sm"></i><span data-i18n="apply.clear"></span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================== names -->
+    <section class="page" id="page-names">
+      <div class="page-body col gap-4">
+        <div class="card">
+          <div class="row wrap gap-4">
+            <label class="check"><input type="checkbox" id="nmWeb"><span data-i18n="nm.web"></span></label>
+            <label class="check"><span data-i18n="nm.min"></span><input type="number" class="input sm" id="nmMin" min="1" max="50" value="3" style="width:72px"></label>
+          </div>
+          <p class="hint" style="margin-top:8px" data-i18n="nm.sources"></p>
+        </div>
+        <div class="card flush">
+          <div class="toolbar">
+            <div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="nmSearch" data-i18n-ph="nm.search"></div>
+            <label class="check"><input type="checkbox" id="nmPending"><span data-i18n="nm.pendingOnly"></span></label>
+            <button class="btn sm" id="nmAdd"><i data-icon="plus" class="sm"></i><span data-i18n="nm.add"></span></button>
+            <button class="btn sm" id="nmSuggest"><i data-icon="sparkles" class="sm"></i><span data-i18n="nm.suggest"></span></button>
+            <button class="btn sm ghost danger" id="nmDelete"><i data-icon="trash-2" class="sm"></i><span data-i18n="nm.delete"></span></button>
+            <button class="btn sm success" id="nmApprove"><i data-icon="check" class="sm"></i><span data-i18n="nm.approve"></span></button>
+          </div>
+          <div class="nm-table" id="nmTable"></div>
+          <div class="toolbar xs muted" id="nmCount"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i data-icon="book-a" class="sm"></i><span data-i18n="nm.glossary"></span><span class="grow"></span>
+            <button class="btn sm" id="nmGlossSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button></div>
+          <p class="hint" style="margin-bottom:8px" data-i18n="nm.glossaryHint"></p>
+          <textarea class="input" dir="ltr" id="nmGloss" rows="8" spellcheck="false"></textarea>
         </div>
       </div>
     </section>
@@ -386,6 +445,12 @@
     <button class="btn primary" id="frApply" disabled data-i18n="fr.apply"></button></div>
 </dialog>
 
+<dialog class="modal" id="dlgClear">
+  <div class="modal-head"><i data-icon="trash-2"></i><h2 data-i18n="clear.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body"><p class="small text-2" data-i18n="clear.text"></p><div class="col gap-3" id="clearKinds"></div></div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn danger" id="clearGo" data-i18n="clear.go"></button></div>
+</dialog>
+
 <dialog class="modal" id="dlgAsk">
   <div class="modal-head"><i data-icon="circle-help" id="askIcon"></i><h2 id="askTitle"></h2></div>
   <div class="modal-body"><p id="askText" class="text-2"></p><input class="input hidden" id="askInput"></div>
@@ -396,6 +461,7 @@
 <script src="pages/projects.js"></script>
 <script src="pages/translate.js"></script>
 <script src="pages/apply.js"></script>
+<script src="pages/names.js"></script>
 <script src="pages/settings.js"></script>
 <script src="mock.js"></script>
 </body>

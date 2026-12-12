@@ -168,7 +168,9 @@ function menuFor(btn, items) {
   const rtl = document.documentElement.dir === "rtl";
   openMenu(items, rtl ? r.right - 210 : r.left, r.bottom + 4);
 }
-function ask({ title, text = "", yes = t("common.ok"), danger = false, input = null, icon: ic = null }) {
+// yes → true (or the input's text); cancel → false (null with an input). With `no`, a second answer:
+// that button says `no` and gives "no", while closing the dialog still gives false.
+function ask({ title, text = "", yes = t("common.ok"), no = null, danger = false, input = null, icon: ic = null }) {
   return new Promise((resolve) => {
     const d = $("#dlgAsk");
     $("#askTitle").textContent = title;
@@ -179,11 +181,12 @@ function ask({ title, text = "", yes = t("common.ok"), danger = false, input = n
     const y = $("#askYes");
     y.textContent = yes;
     y.className = "btn " + (danger ? "danger" : "primary");
+    $("#askNo").textContent = no || t("common.cancel");
     const svgSlot = $("#askIcon");
     if (svgSlot) svgSlot.outerHTML = `<span id="askIcon">${icon(ic || (danger ? "triangle-alert" : "circle-help"))}</span>`;
     const done = (v) => { d.close(); y.onclick = $("#askNo").onclick = null; resolve(v); };
     y.onclick = () => done(input === null ? true : inp.value);
-    $("#askNo").onclick = () => done(input === null ? false : null);
+    $("#askNo").onclick = () => done(no ? "no" : input === null ? false : null);
     d.onclose = () => resolve(input === null ? false : null);
     d.showModal();
     if (input !== null) { inp.focus(); inp.select(); }

@@ -296,11 +296,26 @@ Pages.translate = {
   },
   async translate(which) {
     if (App.busy) return toast(t("status.busyNow"), "err");
+    if (!(await this.namesFirst())) return;
     await call("translate_lines", which, false);
   },
   async translateAll() {
     const yes = await ask({ title: t("ed.translateAll"), text: t("ed.translateAllText"), yes: t("ed.translateAll") });
-    if (yes) call("translate_lines", "all", true);
+    if (yes && (await this.namesFirst())) call("translate_lines", "all", true);
+  },
+  // Names found and approved first make every line use the same Arabic names. Asked once per project
+  // while Muarrib is open; "go on" translates without them.
+  namesSkipped: new Set(),
+  async namesFirst() {
+    const id = App.project?.id;
+    if (!id || this.namesSkipped.has(id)) return true;
+    const n = await quiet("names_list");
+    if (!n?.ok || (n.extracted && !n.pending)) return true;
+    const a = await ask({ title: t("ed.namesTitle"), icon: "users", yes: t("ed.namesGo"), no: t("ed.namesSkip"),
+      text: n.extracted ? t("ed.namesPending", { n: fmt(n.pending) }) : t("ed.namesNone") });
+    if (a === true) { go("names"); return false; }
+    if (a === "no") { this.namesSkipped.add(id); return true; }
+    return false;
   },
   async showSide(src) {
     $("#sideEmpty").classList.toggle("hidden", !!src);
