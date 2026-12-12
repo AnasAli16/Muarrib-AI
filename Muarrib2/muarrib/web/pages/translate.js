@@ -238,7 +238,7 @@ Pages.translate = {
     if (!tr || !r || this.editing === src) return;
     this.editing = src;
     const td = tr.querySelector("td.ar");
-    td.innerHTML = `<textarea>${esc(r.ar)}</textarea>`;
+    td.innerHTML = `<textarea data-size>${esc(r.ar)}</textarea>`;
     const ta = td.querySelector("textarea");
     ta.style.height = Math.max(54, ta.scrollHeight + 4) + "px";
     ta.focus();

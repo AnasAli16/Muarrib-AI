@@ -601,5 +601,7 @@ window.I18N.en = {
   "job.images_read": "Reading and translating images…",
   "job.installer": "Building the installer…",
   "job.review_lookup": "Searching the internet…",
-  "job.textfile": "Translating the file…"
+  "job.textfile": "Translating the file…",
+  "size.tip": "{p}% of the normal size",
+  "size.normal": "Normal size"
 };

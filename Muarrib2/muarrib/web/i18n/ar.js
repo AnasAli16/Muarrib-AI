@@ -601,5 +601,7 @@ window.I18N.ar = {
   "job.images_read": "جارٍ قراءة الصور وترجمتها…",
   "job.installer": "جارٍ بناء برنامج التثبيت…",
   "job.review_lookup": "جارٍ البحث في الإنترنت…",
-  "job.textfile": "جارٍ ترجمة الملف…"
+  "job.textfile": "جارٍ ترجمة الملف…",
+  "size.tip": "حجم {p}% من النص العادي",
+  "size.normal": "الحجم العادي"
 };

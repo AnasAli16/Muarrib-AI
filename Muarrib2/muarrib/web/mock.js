@@ -32,7 +32,7 @@
       dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" }, review_web_modes: { off: 1, auto: 1, flagged: 1, manual: 1 }, lm_contexts: [4096, 8192, 16384, 32768], lm_roles: { translate: { context: 8192, parallel: 4, temperature: 0.2 }, review: { context: 16384, parallel: 2, temperature: 0.1 }, assistant: { context: 32768, parallel: 1, temperature: 0.3 } } }),
     save_settings: () => ok(),
     projects_list: () => ok({ projects: projects.map((p) => ({ ...p, open: project && project.id === p.id })) }),
-    project_open: (id) => { project = { ...projects.find((p) => p.id === id), stats: counts() }; return ok({ project, game: { path: project.game_path, engine_name: project.engine_name, installed: false, font_engines: true, font_size_supported: true, font_size: 110, is_unity: true } }); },
+    project_open: (id) => { project = { ...projects.find((p) => p.id === id), stats: counts() }; return ok({ project, game: { path: project.game_path, engine_name: project.engine_name, installed: false, font_engines: true, font_size_supported: true, font_size: 110, is_unity: true, size_tag: "tmp" } }); },
     font_list: () => ok({ fonts: [{ file: "Changa_Bold.ttf", name: "Changa Bold" }, { file: "Cairo.ttf", name: "Cairo Bold" }], current: "", default: "Changa_Bold.ttf" }),
     cache_info: () => ok({ name: "Silksong", count: 67, parts: { translations: { files: 1, mb: 0.4 }, work: { files: 12, mb: 33.1 }, glossary: { files: 2, mb: 0 }, tools: { files: 0, mb: 0 } } }),
     toggle_server: () => ok({ server: true }),

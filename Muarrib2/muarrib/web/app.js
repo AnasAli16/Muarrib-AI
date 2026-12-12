@@ -34,6 +34,7 @@ function setLang(l, save = true) {
   applyI18n();
   setPageHead();
   Pages[App.page]?.relabel?.();
+  SizeBar.relabel();
   if (App.project) setProject(App.project);
   $$("[data-lang-seg] button, #setLang button").forEach((b) => b.classList.toggle("active", b.dataset.v === UI.lang));
   if (save && App.api) call("save_settings", { ui_lang: UI.lang });

@@ -559,3 +559,8 @@ html[dir="rtl"] .bulkbar { padding: 6px 14px 6px 8px; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; background: var(--text-muted); }
 .dot.ok { background: var(--success); }
+
+/* ---------------------------------------------------------------- size bar (selected words in a translation) */
+.size-bar { position: fixed; z-index: 60; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--bg-elevated);
+  border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-lg); }
+.size-bar .sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
