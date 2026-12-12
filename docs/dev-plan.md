@@ -1,11 +1,12 @@
-# خطة برمجة «مُعرّب ستوديو» (لـ Claude Code)
+# خطة برمجة «مُعرّب» (لـ Claude Code)
 
 هذا الملف هو المرجع الذي يعمل منه Claude لبناء النسخة الجديدة. يُقرأ مع `CLAUDE.md` (قواعد المشروع وما تعلمناه من كل محرك)
-ومع `docs/studio-ui-brief.md` (شكل الواجهة). كل مرحلة تنتهي باختبارات ناجحة و commit.
+ومع `docs/ui-brief.md` (شكل الواجهة). كل مرحلة تنتهي باختبارات ناجحة و commit.
 
 ## 0. قواعد العمل
-- **الأصل لا يُمس:** `E:\Muarrib AI\Muarrib` يبقى كما هو. كل العمل في `E:\Muarrib AI\Muarrib Studio`.
-- **الترجمة السحابية مسموحة** في الستوديو (قرار المستخدم 2026-12-12). LM Studio يبقى المحرك الافتراضي.
+- **الأصل لا يُمس:** `E:\Muarrib AI\Muarrib` يبقى كما هو. كل العمل في `E:\Muarrib AI\Muarrib2`.
+- **اسم البرنامج «مُعرّب» (Muarrib) فقط** في النافذة والواجهة والمثبّت والملفات؛ `Muarrib2` اسم المجلد وحده، ليبقى بعيداً عن الأصل.
+- **الترجمة السحابية مسموحة** في النسخة الجديدة (قرار المستخدم 2026-12-12). LM Studio يبقى المحرك الافتراضي.
   Claude Code نفسه لا يكتب ترجمات عربية للعبة: الصياغة العربية تأتي من المحرك الذي يختاره المستخدم أو من المستخدم.
 - **لا تكسر ما يعمل:** كل محرك ألعاب معتمد (القسم 1) يجب أن يكتب نفس الملفات بعد التحويل للمشاريع. اختبارات `tests/` الحالية كلها تبقى ناجحة.
 - **مكتبات جديدة أو أدوات تُنزّل:** تُذكر للمستخدم قبل التثبيت.
@@ -62,11 +63,11 @@
 ## 2. المراحل
 
 ### المرحلة 1: إنشاء النسخة
-1. `robocopy "Muarrib" "Muarrib Studio" /E` مع استثناء: `cache chats work output Mods browser_profile browser_profile_lm dist __pycache__` والملف `settings.json`.
-2. `.gitignore`: تكرار كل سطر `Muarrib/...` بصيغة `Muarrib Studio/...`.
-3. `Muarrib Studio/Muarrib Studio.bat` (= `pythonw -X utf8 run.py`)، وعنوان النافذة «مُعرّب ستوديو» في `webapp.py`.
-4. تحديث `CLAUDE.md`: قسم «مُعرّب ستوديو» يشير لهذا الملف، وتعديل قاعدة «محلي فقط» إلى أنها للأصل فقط.
-- **قبول:** الاختبارات تنجح من `Muarrib Studio`، والبرنامج يفتح كالأصل.
+1. `robocopy "Muarrib" "Muarrib2" /E` مع استثناء: `cache chats work output Mods browser_profile browser_profile_lm dist __pycache__` والملف `settings.json`.
+2. `.gitignore`: تكرار كل سطر `Muarrib/...` بصيغة `Muarrib2/...`.
+3. `Muarrib2/Muarrib.bat` (= `pythonw -X utf8 run.py`)، وعنوان النافذة «مُعرّب» في `webapp.py`.
+4. تحديث `CLAUDE.md`: قسم «النسخة الجديدة (Muarrib2)» يشير لهذا الملف، وتعديل قاعدة «محلي فقط» إلى أنها للأصل فقط.
+- **قبول:** الاختبارات تنجح من `Muarrib2`، والبرنامج يفتح كالأصل.
 
 ### المرحلة 2: أساس الواجهة (لغتان ومظهران وترحيب)
 - `web/i18n/ar.json`, `web/i18n/en.json`: كل نص ثابت بمفتاح. سمات `data-i18n`, `data-i18n-title`, `data-i18n-ph`.
@@ -174,13 +175,13 @@
 - مراجعة كل الصفحات بالاتجاهين والمظهرين.
 
 ### المرحلة 11: البناء والتوزيع
-- تحديث `muarrib.spec` و`build_exe.bat` للستوديو (المكتبات الجديدة، `web/i18n`، `web/guide`، `web/icons`).
-- `README.md` للستوديو بلقطات جديدة.
+- تحديث `muarrib.spec` و`build_exe.bat` للنسخة الجديدة (المكتبات الجديدة، `web/i18n`، `web/guide`، `web/icons`).
+- `README.md` للنسخة الجديدة بلقطات جديدة.
 
 ---
 
 ## 3. التحقق الشامل (بعد المراحل)
-1. الاختبارات كلها: `python -X utf8 -m unittest discover -s tests` من `Muarrib Studio`.
+1. الاختبارات كلها: `python -X utf8 -m unittest discover -s tests` من `Muarrib2`.
 2. تشغيل البرنامج ومعاينته: حذف `onboarded` لرؤية الترحيب، تبديل اللغة (اتجاه الصفحة) والمظهر.
 3. لكل لعبة معتمدة في `CLAUDE.md` (Dawnwalker، ONI، RoR2، Celeste، Hello Charlotte، SuperTux، Neva، Buckshot Roulette):
    «استيراد من مُعرّب» ثم «تطبيق على اللعبة» من الذاكرة، ومقارنة الملفات الناتجة بما يكتبه الأصل (نفس البايتات أو نفس النصوص).
