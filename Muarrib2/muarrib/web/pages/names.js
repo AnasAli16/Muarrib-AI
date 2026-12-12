@@ -44,7 +44,7 @@ Pages.names = {
     const tb = $("#nmTable");
     tb.addEventListener("change", (e) => this.onChange(e));
     tb.addEventListener("click", (e) => this.onClick(e));
-    on("done:names", (ok) => { if (ok) { toast(t("nm.ready"), "ok"); this.load(); } });
+    on("done:names", (e) => { if (e.ok) { toast(t("nm.ready"), "ok"); this.load(); } });
   },
   async show() { await this.load(); this.loadGlossary(); },
   relabel() { this.render(); },

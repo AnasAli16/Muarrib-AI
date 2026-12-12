@@ -84,6 +84,11 @@
       <div class="page-actions" data-for="names">
         <button class="btn primary" id="nmExtract"><i data-icon="scan-search"></i><span data-i18n="nm.extract"></span></button>
       </div>
+      <div class="page-actions" data-for="assistant">
+        <button class="btn" data-model="assistant"></button>
+        <button class="btn" id="chatHistory"><i data-icon="history"></i><span data-i18n="as.history"></span></button>
+        <button class="btn primary" id="chatNew"><i data-icon="message-square-plus"></i><span data-i18n="as.newChat"></span></button>
+      </div>
       <div class="page-actions" data-for="apply">
         <button class="btn danger" id="btnRemove"><i data-icon="rotate-ccw"></i><span data-i18n="apply.remove"></span></button>
         <button class="btn primary" id="btnApply"><i data-icon="wand-sparkles"></i><span data-i18n="apply.apply"></span></button>
@@ -279,6 +284,43 @@
       </div>
     </section>
 
+    <!-- ===================================== assistant -->
+    <section class="page" id="page-assistant">
+      <div class="page-body as-grid">
+        <div class="card flush as-chat">
+          <div class="toolbar">
+            <i data-icon="message-square" class="sm"></i><b class="truncate grow" id="chatTitle"></b>
+            <button class="btn ghost sm hidden" id="chatRename"><i data-icon="pencil" class="sm"></i><span data-i18n="as.rename"></span></button>
+            <button class="btn ghost sm danger hidden" id="chatDelete"><i data-icon="trash-2" class="sm"></i><span data-i18n="as.delete"></span></button>
+          </div>
+          <div class="chat-log" id="chatLog"></div>
+          <div class="composer">
+            <div class="chat-img hidden" id="chatImg"><span id="chatImgBox"></span>
+              <button class="btn ghost icon sm" id="chatImgDel" data-i18n-title="as.removeImg"><i data-icon="x" class="sm"></i></button></div>
+            <div class="row gap-2">
+              <textarea class="input grow" id="chatIn" rows="2" data-i18n-ph="as.placeholder"></textarea>
+              <label class="btn icon" data-i18n-title="as.attach"><i data-icon="paperclip"></i><input type="file" id="chatFile" accept="image/*" hidden></label>
+              <button class="btn primary" id="chatSend"><i data-icon="send" class="flip-rtl"></i><span data-i18n="as.send"></span></button>
+            </div>
+            <div class="row gap-3"><span class="xs muted grow" id="chatStep"></span>
+              <label class="check xs"><input type="checkbox" id="chatWeb"><span data-i18n="as.web"></span></label></div>
+          </div>
+        </div>
+        <div class="col gap-4 as-side">
+          <div class="card">
+            <div class="card-title"><i data-icon="lightbulb" class="sm"></i><span data-i18n="as.props"></span><span class="badge accent" id="asPropCount"></span></div>
+            <div class="col gap-3" id="asProps"></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i data-icon="sticky-note" class="sm"></i><span data-i18n="as.notes"></span><span class="grow"></span><span class="badge neutral" id="notesCount"></span></div>
+            <p class="hint" style="margin-bottom:8px" data-i18n="as.notesHint"></p>
+            <textarea class="input" id="notesText" rows="5" dir="auto" data-i18n-ph="as.notesPh"></textarea>
+            <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn sm" id="notesSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================================== settings -->
     <section class="page" id="page-settings">
       <div class="page-body">
@@ -451,6 +493,30 @@
   <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn danger" id="clearGo" data-i18n="clear.go"></button></div>
 </dialog>
 
+<dialog class="modal wide" id="dlgHistory">
+  <div class="modal-head"><i data-icon="history"></i><h2 data-i18n="as.history"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body">
+    <div class="search"><i data-icon="search" class="sm"></i><input class="input" id="histSearch" data-i18n-ph="as.histSearch"></div>
+    <div class="col hist-list" id="histList"></div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="dlgModel">
+  <div class="modal-head"><i data-icon="brain"></i><h2 id="mdTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body">
+    <div class="alert warn hidden" id="mdNone"><i data-icon="triangle-alert"></i><div data-i18n="model.none"></div></div>
+    <div class="field"><label data-i18n="model.model"></label><select class="input" id="mdModel"></select></div>
+    <p class="hint" id="mdHint"></p>
+    <div class="row gap-3">
+      <div class="field grow"><label data-i18n="model.context"></label><select class="input" id="mdContext"></select></div>
+      <div class="field" style="width:110px"><label data-i18n="model.parallel"></label><input class="input" type="number" id="mdParallel" min="1" max="8"></div>
+      <div class="field" style="width:110px"><label data-i18n="model.temp"></label><input class="input" type="number" id="mdTemp" min="0" max="1" step="0.05"></div>
+    </div>
+  </div>
+  <div class="modal-foot"><button class="btn ghost" id="mdReset" data-i18n="model.reset"></button><span class="grow"></span>
+    <button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="mdSave" data-i18n="common.save"></button></div>
+</dialog>
+
 <dialog class="modal" id="dlgAsk">
   <div class="modal-head"><i data-icon="circle-help" id="askIcon"></i><h2 id="askTitle"></h2></div>
   <div class="modal-body"><p id="askText" class="text-2"></p><input class="input hidden" id="askInput"></div>
@@ -462,6 +528,8 @@
 <script src="pages/translate.js"></script>
 <script src="pages/apply.js"></script>
 <script src="pages/names.js"></script>
+<script src="pages/model.js"></script>
+<script src="pages/assistant.js"></script>
 <script src="pages/settings.js"></script>
 <script src="mock.js"></script>
 </body>

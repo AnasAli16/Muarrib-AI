@@ -47,6 +47,8 @@ Pages.translate = {
       { label: t("ed.translateUntranslated"), icon: "sparkles", run: () => this.translate("untranslated") },
       { label: t("ed.translateSel"), icon: "list-checks", disabled: !this.sel.size, run: () => this.translate([...this.sel]) },
       { label: t("ed.translateAll"), icon: "refresh-cw", run: () => this.translateAll() },
+      "-",
+      { label: `${t("model.for.translate")}: ${Model.label("translate")}`, icon: "brain", run: () => Model.open("translate") },
     ]);
     $("#btnFindReplace").onclick = () => FindReplace.open();
     // side panel

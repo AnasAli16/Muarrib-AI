@@ -29,13 +29,21 @@
   const ok = (x = {}) => Promise.resolve({ ok: true, ...x });
   const api = {
     state: () => Promise.resolve({ settings: { onboarded: false }, project, game: project ? { path: project.game_path, engine_name: project.engine_name, installed: false } : null,
-      dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" } }),
+      dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" }, lm_contexts: [4096, 8192, 16384, 32768], lm_roles: { translate: { context: 8192, parallel: 4, temperature: 0.2 }, review: { context: 16384, parallel: 2, temperature: 0.1 }, assistant: { context: 32768, parallel: 1, temperature: 0.3 } } }),
     save_settings: () => ok(),
     projects_list: () => ok({ projects: projects.map((p) => ({ ...p, open: project && project.id === p.id })) }),
     project_open: (id) => { project = { ...projects.find((p) => p.id === id), stats: counts() }; return ok({ project, game: { path: project.game_path, engine_name: project.engine_name, installed: false, font_engines: true, font_size_supported: true, font_size: 110, is_unity: true } }); },
     font_list: () => ok({ fonts: [{ file: "Changa_Bold.ttf", name: "Changa Bold" }, { file: "Cairo.ttf", name: "Cairo Bold" }], current: "", default: "Changa_Bold.ttf" }),
     cache_info: () => ok({ name: "Silksong", count: 67, parts: { translations: { files: 1, mb: 0.4 }, work: { files: 12, mb: 33.1 }, glossary: { files: 2, mb: 0 }, tools: { files: 0, mb: 0 } } }),
     toggle_server: () => ok({ server: true }),
+    lm_models: () => ok({ models: ["qwen3-30b-a3b", "gemma-3-27b-it"] }),
+    game_notes: () => ok({ text: "هورنت أنثى\nتجنّب الشتائم القاسية", limit: 3276, context: 32768 }),
+    assistant_proposals: () => ok({ proposals: [
+      { id: 1, kind: "fix", status: "accepted", english: "OK", old: "OK", arabic: "حسناً" },
+      { id: 2, kind: "glossary", status: "pending", english: "Silk", old: "", arabic: "الحرير" },
+      { id: 3, kind: "batch", status: "pending", instruction: "خاطب هورنت بصيغة المؤنث", lines: 2, speaker: "Lace", items: [
+        { english: "You dare tread upon Pharloom?", old: "أتجرؤ على وطء فارلوم؟", arabic: "أتجرئين على وطء فارلوم؟" },
+        { english: "Your silk will unravel here.", old: "سيتلاشى حريرك هنا.", arabic: "سيتلاشى حريركِ هنا." }] }] }),
     names_list: () => ok({ names: [{ src: "Hornet", ar: "هورنت", kind: "character", gender: "female", count: 412, sources: ["engine", "text"], approved: true }, { src: "Pharloom", ar: "فارلوم", kind: "place", gender: "", count: 88, sources: ["text", "web"], approved: false }, { src: "Lace", ar: "", kind: "character", gender: "", count: 51, sources: ["text"], approved: false }], kinds: { character: 1, place: 1, name: 1 }, genders: { "": 1, male: 1, female: 1 } }),
     game_glossary: () => Promise.resolve({ text: "Hornet = هورنت\nSilk = الحرير" }),
     game_art: () => Promise.resolve(""),

@@ -61,7 +61,7 @@ Pages.apply = {
       $("#dlgClear").close();
       call("clear_cache", kinds);
     };
-    on("done:clear_cache", (ok) => { if (ok) { toast(t("clear.done"), "ok"); refreshProject(); } });
+    on("done:clear_cache", (e) => { if (e.ok) { toast(t("clear.done"), "ok"); refreshProject(); } });
     on("done:arabize", () => this.show());
     on("done:remove", () => this.show());
   },
