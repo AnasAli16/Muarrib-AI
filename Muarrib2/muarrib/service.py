@@ -2063,13 +2063,37 @@ class Service:
                 raise RuntimeError(gsheets.explain(e)) from e
         return run
 
+    def _sheets_link(self) -> str:
+        """The open project's Apps Script link (web app address + "#" + token), kept encrypted."""
+        from .core import secrets
+        got = secrets.get(f"sheets_link:{self.project['id']}") if self.project else []
+        return got[0] if got else ""
+
+    def _sheets_backend(self):
+        from .core import gsheets
+        sh = self._shared()
+        if sh.get("mode") == "script":
+            link = self._sheets_link()
+            if not link:
+                raise RuntimeError("رابط الجدول غير محفوظ على هذا الجهاز: الصقه من جديد")
+            return gsheets.Script(link)
+        if sh.get("sheet"):
+            return gsheets.OAuthSheet(sh["sheet"])
+        raise RuntimeError("المشروع غير مربوط بجدول")
+
+    def _sheets_linked(self) -> bool:
+        sh = self._shared()
+        return bool(sh.get("sheet")) or (sh.get("mode") == "script" and bool(self._sheets_link()))
+
     def sheets_state(self) -> dict:
         from .core import gsheets
         self._sheets_timer()
         sh = self._shared()
+        script = sh.get("mode") == "script"
         return {"ok": True, "has_client": gsheets.has_client(), "connected": gsheets.connected(),
-                "me": self._sheets_me(), "sheet": sh.get("sheet", ""),
-                "url": gsheets.url(sh["sheet"]) if sh.get("sheet") else "", "owner": sh.get("owner", ""),
+                "me": self._sheets_me(), "linked": self._sheets_linked(), "mode": sh.get("mode") or ("oauth" if sh.get("sheet") else ""),
+                "sheet": sh.get("sheet", ""), "share_link": self._sheets_link() if script else "",
+                "url": sh.get("url") or (gsheets.url(sh["sheet"]) if sh.get("sheet") else ""), "owner": sh.get("owner", ""),
                 "auto": int(sh.get("auto") or 0), "last_sync": sh.get("last_sync", ""),
                 "last_stats": sh.get("last_stats") or {}}
 
@@ -2147,10 +2171,70 @@ class Service:
         return self.sheets_state()
 
     def sheets_unlink(self) -> dict:
+        from .core import secrets
         if err := self._need_project():
             return err
-        self._set_shared(sheet="", owner="", auto=0, last_sync="", last_stats={})
+        self._set_shared(sheet="", mode="", url="", owner="", auto=0, last_sync="", last_stats={})
+        secrets.set(f"sheets_link:{self.project['id']}", [])
         return {"ok": True}
+
+    # the easy way: an Apps Script web app in the sheet (core/gsheets_script.gs)
+    def sheets_script_code(self) -> dict:
+        """The script to paste in the sheet, with a new token for this project (kept until it's linked)."""
+        from .core import gsheets, secrets
+        if err := self._need_project():
+            return err
+        key = f"sheets_token:{self.project['id']}"
+        tok = (secrets.get(key) or [""])[0]
+        if not tok:
+            tok = gsheets.new_token()
+            secrets.set(key, [tok])
+        return {"ok": True, "code": gsheets.script_code(tok)}
+
+    def sheets_script_connect(self, url: str) -> dict:
+        """The owner pasted the web app's address: check it answers, link the project, and fill an
+        empty sheet with every line."""
+        from .core import gsheets, secrets
+        if err := self._need_project():
+            return err
+        tok = (secrets.get(f"sheets_token:{self.project['id']}") or [""])[0]
+        if not tok:
+            return {"ok": False, "error": "انسخ الكود من مُعرّب أولاً"}
+        try:
+            link = gsheets.make_link(url, tok)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+
+        def job():
+            api = gsheets.Script(link)
+            info = api.info()
+            me = self._sheets_me()
+            secrets.set(f"sheets_link:{self.project['id']}", [link])
+            self._set_shared(mode="script", sheet="", url=info.get("url", ""), owner=me, last_sync="", last_stats={})
+            if not info.get("rows"):
+                rows = [[str(i), src, v["ar"], v["status"], v["note"], v["updated"] or gsheets.now(), me]
+                        for i, (src, v) in enumerate(self._sheet_rows(me).items(), 1)]
+                self.log(f"أكتب {len(rows)} سطراً في الجدول…")
+                api.append(rows)
+                self._set_shared(last_sync=gsheets.now(), last_stats={"added": len(rows)})
+            self.log(f"رُبط المشروع بالجدول «{info.get('name', '')}» ✓")
+            return self.sheets_state()
+        return self._bg("sheets", self._sheets_job(job))
+
+    def sheets_join(self, link: str, owner: str = "") -> dict:
+        """A team member pasted the owner's link: check it answers and link the project."""
+        from .core import gsheets, secrets
+        if err := self._need_project():
+            return err
+        try:
+            api = gsheets.Script(link)
+            info = api.info()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+        secrets.set(f"sheets_link:{self.project['id']}", [link.strip()])
+        self._set_shared(mode="script", sheet="", url=info.get("url", ""), owner=(owner or "").strip(),
+                         last_sync="", last_stats={})
+        return self.sheets_state()
 
     def sheets_auto(self, minutes: int) -> dict:
         if err := self._need_project():
@@ -2164,12 +2248,13 @@ class Service:
         if err := self._need_project():
             return err
         sh = self._shared()
-        if not sh.get("sheet"):
+        if not self._sheets_linked():
             return {"ok": False, "error": "المشروع غير مربوط بجدول"}
 
         def job():
             me = self._sheets_me()
-            remote = gsheets.read_rows(sh["sheet"])
+            api = self._sheets_backend()
+            remote = api.read()
             out = gsheets.merge(self._sheet_rows(me), remote, sh.get("owner", ""), me)
             tc = self._tc()
             try:
@@ -2184,9 +2269,9 @@ class Service:
             finally:
                 tc.close()
             if out["update"]:
-                gsheets.update_rows(sh["sheet"], out["update"])
+                api.update(out["update"])
             if out["append"]:
-                gsheets.append_rows(sh["sheet"], out["append"])
+                api.append(out["append"])
             st = out["stats"]
             self.log(f"مزامنة Google Sheets: سُحب {st['pulled']}، دُفع {st['pushed']}، أضيف {st['added']}، "
                      f"تعارض {st['conflicts']}" + (f" ({'، '.join(out['conflicts'][:5])})" if out["conflicts"] else ""))
@@ -2207,7 +2292,7 @@ class Service:
                 try:
                     sh = self._shared()
                     mins = int(sh.get("auto") or 0)
-                    if not (self.project and sh.get("sheet") and mins) or self._busy:
+                    if not (self.project and mins and self._sheets_linked()) or self._busy:
                         continue
                     last = sh.get("last_sync") or ""
                     import datetime as _d

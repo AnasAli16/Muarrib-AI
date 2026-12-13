@@ -764,39 +764,69 @@
   <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="imGo" disabled><i data-icon="download" class="sm"></i><span id="imGoLabel"></span></button></div>
 </dialog>
 
-<dialog class="modal" id="dlgSheets">
+<dialog class="modal wide" id="dlgSheets">
   <div class="modal-head"><i data-icon="sheet"></i><h2 data-i18n="sh.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body col gap-3">
     <p class="small text-2" data-i18n="sh.intro"></p>
-    <div class="col gap-2 hidden" id="shStepClient">
-      <div class="alert info"><i data-icon="info"></i><div data-i18n="sh.clientHelp"></div></div>
-      <div class="row gap-2"><button class="btn primary" id="shClient"><i data-icon="file-up" class="sm"></i><span data-i18n="sh.pickClient"></span></button>
-        <button class="btn ghost" id="shGuide"><i data-icon="external-link" class="sm"></i><span data-i18n="sh.guide"></span></button></div>
+    <div class="field"><label data-i18n="sh.me"></label><input class="input" id="shMe" dir="auto"></div>
+
+    <!-- linked: sync -->
+    <div class="col gap-3 hidden" id="shLinked">
+      <div class="row gap-2"><i data-icon="check" class="sm accent-text"></i><span class="small grow" data-i18n="sh.linkedText"></span>
+        <button class="btn sm ghost" id="shOpen"><i data-icon="external-link" class="sm"></i><span data-i18n="sh.open"></span></button></div>
+      <div class="col gap-1 hidden" id="shShareBox"><label class="small bold" data-i18n="sh.teamLink"></label>
+        <div class="pathfield"><input class="input ltr" id="shShare" readonly><button class="btn" id="shCopyLink"><i data-icon="copy" class="sm"></i><span data-i18n="common.copy"></span></button></div>
+        <span class="hint" data-i18n="sh.teamLinkHint"></span></div>
+      <div class="hint" id="shOwnerText"></div>
+      <div class="xs muted" id="shLast"></div>
+      <div class="row gap-2"><button class="btn primary" id="shSync"><i data-icon="refresh-ccw" class="sm"></i><span data-i18n="sh.sync"></span></button>
+        <span class="grow"></span><label class="small" data-i18n="sh.auto"></label>
+        <select class="input sm" id="shAuto" style="width:auto"><option value="0" data-i18n="sh.autoOff"></option><option value="5">5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
+      <div class="row"><button class="btn sm ghost danger-text" id="shUnlink"><i data-icon="unlink" class="sm"></i><span data-i18n="sh.unlink"></span></button></div>
     </div>
-    <div class="col gap-2 hidden" id="shStepConnect">
-      <p class="small" data-i18n="sh.connectText"></p>
-      <div class="row"><button class="btn primary" id="shConnect"><i data-icon="link" class="sm"></i><span data-i18n="sh.connect"></span></button></div>
-    </div>
-    <div class="col gap-3 hidden" id="shAccount">
-      <div class="row gap-2"><div class="field grow"><label data-i18n="sh.me"></label><input class="input" id="shMe" dir="auto"></div>
-        <button class="btn ghost sm" id="shDisconnect" style="align-self:flex-end"><i data-icon="unlink" class="sm"></i><span data-i18n="sh.disconnect"></span></button></div>
-      <div class="col gap-3 hidden" id="shNone">
-        <div class="card"><div class="bold small" data-i18n="sh.createTitle"></div><p class="hint" data-i18n="sh.createHint"></p>
-          <button class="btn primary" id="shCreate" style="margin-top:8px"><i data-icon="sheet" class="sm"></i><span data-i18n="sh.create"></span></button></div>
-        <div class="card"><div class="bold small" data-i18n="sh.joinTitle"></div><p class="hint" data-i18n="sh.joinHint"></p>
-          <div class="col gap-2" style="margin-top:8px"><input class="input ltr" id="shUrl" placeholder="https://docs.google.com/spreadsheets/d/…">
-            <input class="input" id="shOwner" dir="auto" data-i18n-ph="sh.ownerPh">
-            <div class="row"><button class="btn" id="shLink"><i data-icon="link" class="sm"></i><span data-i18n="sh.join"></span></button></div></div></div>
+
+    <!-- not linked: choose a way -->
+    <div class="col gap-3 hidden" id="shSetup">
+      <div class="seg" id="shWays"><button data-way="owner" class="active" data-i18n="sh.wayOwner"></button><button data-way="join" data-i18n="sh.wayJoin"></button><button data-way="oauth" data-i18n="sh.wayOauth"></button></div>
+
+      <div class="col gap-2" data-wayp="owner">
+        <ol class="sh-steps">
+          <li><span data-i18n="sh.s1"></span> <button class="btn sm" id="shNewSheet"><i data-icon="external-link" class="sm"></i><span data-i18n="sh.s1btn"></span></button></li>
+          <li><span data-i18n="sh.s2"></span> <button class="btn sm primary" id="shCopyCode"><i data-icon="copy" class="sm"></i><span data-i18n="sh.s2btn"></span></button></li>
+          <li data-i18n="sh.s3"></li>
+          <li data-i18n="sh.s4"></li>
+          <li><span data-i18n="sh.s5"></span>
+            <div class="pathfield" style="margin-top:6px"><input class="input ltr" id="shScriptUrl" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn primary" id="shScriptGo"><i data-icon="link" class="sm"></i><span data-i18n="sh.connectSheet"></span></button></div></li>
+        </ol>
       </div>
-      <div class="col gap-3 hidden" id="shLinked">
-        <div class="row gap-2"><i data-icon="check" class="sm accent-text"></i><span class="small grow" data-i18n="sh.linkedText"></span>
-          <button class="btn sm ghost" id="shOpen"><i data-icon="external-link" class="sm"></i><span data-i18n="sh.open"></span></button></div>
-        <div class="hint" id="shOwnerText"></div>
-        <div class="xs muted" id="shLast"></div>
-        <div class="row gap-2"><button class="btn primary" id="shSync"><i data-icon="refresh-ccw" class="sm"></i><span data-i18n="sh.sync"></span></button>
-          <span class="grow"></span><label class="small" data-i18n="sh.auto"></label>
-          <select class="input sm" id="shAuto" style="width:auto"><option value="0" data-i18n="sh.autoOff"></option><option value="5">5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
-        <div class="row"><button class="btn sm ghost danger-text" id="shUnlink"><i data-icon="unlink" class="sm"></i><span data-i18n="sh.unlink"></span></button></div>
+
+      <div class="col gap-2 hidden" data-wayp="join">
+        <p class="hint" data-i18n="sh.joinLinkHint"></p>
+        <input class="input ltr" id="shJoinLink" placeholder="https://script.google.com/macros/s/…/exec#…">
+        <input class="input" id="shJoinOwner" dir="auto" data-i18n-ph="sh.ownerPh">
+        <div class="row"><button class="btn primary" id="shJoinGo"><i data-icon="link" class="sm"></i><span data-i18n="sh.join"></span></button></div>
+      </div>
+
+      <div class="col gap-3 hidden" data-wayp="oauth">
+        <p class="hint" data-i18n="sh.oauthHint"></p>
+        <div class="col gap-2 hidden" id="shStepClient">
+          <div class="alert info"><i data-icon="info"></i><div data-i18n="sh.clientHelp"></div></div>
+          <div class="row gap-2"><button class="btn primary" id="shClient"><i data-icon="file-up" class="sm"></i><span data-i18n="sh.pickClient"></span></button>
+            <button class="btn ghost" id="shGuide"><i data-icon="external-link" class="sm"></i><span data-i18n="sh.guide"></span></button></div>
+        </div>
+        <div class="col gap-2 hidden" id="shStepConnect">
+          <p class="small" data-i18n="sh.connectText"></p>
+          <div class="row"><button class="btn primary" id="shConnect"><i data-icon="link" class="sm"></i><span data-i18n="sh.connect"></span></button></div>
+        </div>
+        <div class="col gap-3 hidden" id="shAccount">
+          <div class="row"><button class="btn ghost sm" id="shDisconnect"><i data-icon="unlink" class="sm"></i><span data-i18n="sh.disconnect"></span></button></div>
+          <div class="card"><div class="bold small" data-i18n="sh.createTitle"></div><p class="hint" data-i18n="sh.createHint"></p>
+            <button class="btn primary" id="shCreate" style="margin-top:8px"><i data-icon="sheet" class="sm"></i><span data-i18n="sh.create"></span></button></div>
+          <div class="card"><div class="bold small" data-i18n="sh.joinTitle"></div><p class="hint" data-i18n="sh.joinHint"></p>
+            <div class="col gap-2" style="margin-top:8px"><input class="input ltr" id="shUrl" placeholder="https://docs.google.com/spreadsheets/d/…">
+              <input class="input" id="shOwner" dir="auto" data-i18n-ph="sh.ownerPh">
+              <div class="row"><button class="btn" id="shLink"><i data-icon="link" class="sm"></i><span data-i18n="sh.join"></span></button></div></div></div>
+        </div>
       </div>
     </div>
   </div>

@@ -267,3 +267,94 @@ def append_rows(sid: str, rows: list[list[str]]) -> None:
         return
     have = len(_service().values().get(spreadsheetId=sid, range=f"{SHEET}!B1:B").execute().get("values", []))
     write_rows(sid, rows, have + 1)
+
+
+# ------------------------------------------------------------------------------------------- Apps Script link
+# The easy way: the project's owner pastes SCRIPT (with its token) into the sheet's Apps Script and
+# deploys it as a web app; the team pastes one link (the web app's address + "#" + the token). No Google
+# Cloud project, no sign-in in Muarrib.
+SCRIPT_FILE = __import__("pathlib").Path(__file__).with_name("gsheets_script.gs")
+_SCRIPT_URL = re.compile(r"^https://script\.google\.com/(?:a/[^/]+/)?macros/s/[A-Za-z0-9_-]{20,}/exec$")
+
+
+def new_token() -> str:
+    import base64
+    import os
+    return base64.urlsafe_b64encode(os.urandom(18)).decode().rstrip("=")
+
+
+def script_code(token: str) -> str:
+    return SCRIPT_FILE.read_text(encoding="utf-8").replace("__TOKEN__", token)
+
+
+def make_link(url: str, token: str) -> str:
+    url = (url or "").strip()
+    if not _SCRIPT_URL.match(url):
+        raise ValueError("الصق رابط Web app من Apps Script (ينتهي بـ /exec)")
+    return f"{url}#{token}"
+
+
+def split_link(link: str) -> tuple[str, str]:
+    url, _, token = (link or "").strip().partition("#")
+    if not _SCRIPT_URL.match(url) or not token:
+        raise ValueError("رابط الفريق غير صحيح: انسخه كاملاً كما يظهر عند صاحب المشروع")
+    return url, token
+
+
+class Script:
+    """The sheet through its Apps Script web app."""
+
+    def __init__(self, link: str, timeout: int = 360):
+        self.url, self.token = split_link(link)
+        self.timeout = timeout
+
+    def _call(self, action: str, **kw):
+        import requests
+        try:
+            # Apps Script answers a POST with a redirect to the result, which requests follows as a GET
+            r = requests.post(self.url, data=json.dumps({"token": self.token, "action": action, **kw}),
+                              headers={"Content-Type": "text/plain;charset=utf-8"}, timeout=self.timeout)
+        except requests.RequestException as e:
+            raise RuntimeError(f"تعذّر الاتصال بالجدول ({type(e).__name__})") from e
+        try:
+            data = r.json()
+        except ValueError:
+            # an HTML page: Google's sign-in (access isn't «Anyone») or an error page
+            raise RuntimeError("الرابط لا يعمل: في Apps Script اختر Deploy ← Manage deployments وتأكد أن "
+                               "Who has access = Anyone، ثم انسخ رابط Web app من جديد") from None
+        if not data.get("ok"):
+            if data.get("error") == "token":
+                raise RuntimeError("الرمز في الرابط لا يطابق الكود في الجدول: انسخ الكود والرابط من مُعرّب من جديد")
+            raise RuntimeError(f"الجدول رفض الطلب: {data.get('error')}")
+        return data
+
+    def info(self) -> dict:
+        return self._call("info")
+
+    def read(self) -> list[list[str]]:
+        return self._call("read").get("rows", [])
+
+    def update(self, rows: dict[int, list[str]]) -> None:
+        items = sorted(rows.items())
+        for i in range(0, len(items), 5000):
+            self._call("update", rows=[[n, r] for n, r in items[i:i + 5000]])
+
+    def append(self, rows: list[list[str]]) -> None:
+        for i in range(0, len(rows), 5000):
+            self._call("append", rows=rows[i:i + 5000])
+
+
+class OAuthSheet:
+    """The sheet through the user's own Google Cloud client (the advanced way)."""
+
+    def __init__(self, sid: str):
+        self.sid = sid
+
+    def read(self):
+        return read_rows(self.sid)
+
+    def update(self, rows):
+        update_rows(self.sid, rows)
+
+    def append(self, rows):
+        append_rows(self.sid, rows)

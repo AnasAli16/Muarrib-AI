@@ -743,5 +743,21 @@ window.I18N.en = {
   "job.sheets": "Working on Google Sheets…",
   "job.sheets_connect": "Waiting for permission in the browser…",
   "sh.waiting": "Google's page is open in the browser: allow access. If Google refuses, click «Connect» again once the cause is fixed.",
-  "sh.connected": "Google account connected"
+  "sh.connected": "Google account connected",
+  "sh.wayOwner": "New sheet (I own the project)",
+  "sh.wayJoin": "Join a team",
+  "sh.wayOauth": "Google account (advanced)",
+  "sh.s1": "Open a new, empty Google sheet:",
+  "sh.s1btn": "New sheet",
+  "sh.s2": "In the sheet choose Extensions → Apps Script, delete what's in the editor, and paste the code:",
+  "sh.s2btn": "Copy the code",
+  "sh.s3": "Click Deploy → New deployment, and from ⚙ choose Web app. Set Execute as = Me and Who has access = Anyone, then Deploy.",
+  "sh.s4": "Google asks for permission: Authorize access → your account → Advanced → Go to … (unsafe) → Allow. (It's your code in your sheet; the warning is because it isn't published.)",
+  "sh.s5": "Copy the Web app URL (it ends with /exec) and paste it here:",
+  "sh.connectSheet": "Connect",
+  "sh.codeCopied": "Code copied: paste it in Apps Script",
+  "sh.joinLinkHint": "Paste the team link the project's owner sent you, and type their name as it shows in the By column. No Google account needed.",
+  "sh.oauthHint": "To connect with your own account directly: needs a Google Cloud project and an OAuth client file.",
+  "sh.teamLink": "Team link",
+  "sh.teamLinkHint": "Send it only to people translating with you: anyone with the link can write to the sheet."
 };

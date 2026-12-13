@@ -1,10 +1,39 @@
-// A shared project on Google Sheets: connect the Google account (an OAuth client file the user makes
-// in Google Cloud), make a sheet from the project or join one someone shared, sync now or every N minutes.
+// A shared project on Google Sheets. Three ways in:
+// - owner: a new sheet with a small script Muarrib gives (Apps Script web app), no Google Cloud;
+// - join: paste the link the owner shares;
+// - advanced: the user's own Google Cloud OAuth client (sign in from Muarrib).
+// Then sync now or every N minutes.
 "use strict";
 const Sheets = {
-  st: null,
+  st: null, way: "owner",
   init() {
     $("#btnSheets").onclick = () => this.open();
+    $("#shMe").onchange = (e) => call("sheets_me", e.target.value.trim());
+    $("#shWays").onclick = (e) => { const b = e.target.closest("button"); if (b) this.setWay(b.dataset.way); };
+    // owner: new sheet + script
+    $("#shNewSheet").onclick = () => call("open_url", "https://sheets.new");
+    $("#shCopyCode").onclick = async () => {
+      const r = await call("sheets_script_code");
+      if (!r?.ok) return;
+      await navigator.clipboard.writeText(r.code);
+      toast(t("sh.codeCopied"), "ok");
+    };
+    $("#shScriptGo").onclick = () => {
+      const u = $("#shScriptUrl").value.trim();
+      if (!u) return $("#shScriptUrl").focus();
+      call("sheets_script_connect", u);
+    };
+    // join
+    $("#shJoinGo").onclick = async () => {
+      const l = $("#shJoinLink").value.trim();
+      if (!l) return $("#shJoinLink").focus();
+      const b = $("#shJoinGo");
+      b.classList.add("loading");
+      const r = await call("sheets_join", l, $("#shJoinOwner").value.trim());
+      b.classList.remove("loading");
+      if (r?.ok) { this.st = r; this.render(); toast(t("sh.linked"), "ok"); }
+    };
+    // advanced: OAuth
     $("#shClient").onclick = async () => {
       const f = await quiet("pick_file", "OAuth client (*.json)");
       if (!f) return;
@@ -15,7 +44,6 @@ const Sheets = {
       if (!(await ask({ title: t("sh.disconnectTitle"), yes: t("sh.disconnect"), danger: true }))) return;
       await call("sheets_disconnect"); this.refresh();
     };
-    $("#shMe").onchange = (e) => call("sheets_me", e.target.value.trim());
     $("#shCreate").onclick = () => call("sheets_create");
     $("#shLink").onclick = async () => {
       const url = $("#shUrl").value.trim();
@@ -23,6 +51,9 @@ const Sheets = {
       const r = await call("sheets_link", url, $("#shOwner").value.trim());
       if (r?.ok) { this.st = r; this.render(); toast(t("sh.linked"), "ok"); }
     };
+    $("#shGuide").onclick = () => call("open_url", "https://developers.google.com/workspace/guides/create-credentials#desktop-app");
+    // linked
+    $("#shCopyLink").onclick = async () => { await navigator.clipboard.writeText($("#shShare").value); toast(t("common.copied"), "ok"); };
     $("#shOpen").onclick = () => this.st?.url && call("open_url", this.st.url);
     $("#shSync").onclick = () => call("sheets_sync");
     $("#shAuto").onchange = (e) => call("sheets_auto", +e.target.value);
@@ -30,19 +61,24 @@ const Sheets = {
       if (!(await ask({ title: t("sh.unlinkTitle"), text: t("sh.unlinkText"), yes: t("sh.unlink"), danger: true }))) return;
       await call("sheets_unlink"); this.refresh();
     };
-    $("#shGuide").onclick = () => call("open_url", "https://developers.google.com/workspace/guides/create-credentials#desktop-app");
     on("done:sheets_connect", (e) => { this.refresh(); if (e.ok) toast(t("sh.connected"), "ok"); });  // errors: app.js
     on("done:sheets", (e) => {
       this.refresh();
-      if (e.ok && e.result?.stats) {
+      if (!e.ok) return;
+      if (e.result?.stats) {
         const s = e.result.stats;
         toast(t("sh.synced", { p: fmt(s.pulled), u: fmt(s.pushed), a: fmt(s.added), c: fmt(s.conflicts) }), s.conflicts ? "" : "ok");
         if (s.pulled && App.page === "translate") Pages.translate.reload();
         refreshProject();
-      }
+      } else if (e.result?.linked) toast(t("sh.linked"), "ok");
     });
   },
   open() { this.refresh(); $("#dlgSheets").showModal(); },
+  setWay(w) {
+    this.way = w;
+    $$("#shWays button").forEach((b) => b.classList.toggle("active", b.dataset.way === w));
+    $$("[data-wayp]").forEach((p) => p.classList.toggle("hidden", p.dataset.wayp !== w));
+  },
   async refresh() {
     const r = await quiet("sheets_state");
     if (!r?.ok) return;
@@ -51,22 +87,25 @@ const Sheets = {
   },
   render() {
     const s = this.st;
+    $("#shMe").value = s.me;
+    $("#shLinked").classList.toggle("hidden", !s.linked);
+    $("#shSetup").classList.toggle("hidden", !!s.linked);
+    this.setWay(this.way);
+    // the advanced way's own steps
     const step = !s.has_client ? 1 : !s.connected ? 2 : 3;
     $("#shStepClient").classList.toggle("hidden", step !== 1);
     $("#shStepConnect").classList.toggle("hidden", step !== 2);
     $("#shAccount").classList.toggle("hidden", step !== 3);
-    $("#shMe").value = s.me;
-    const linked = step === 3 && !!s.sheet;
-    $("#shNone").classList.toggle("hidden", step !== 3 || linked);
-    $("#shLinked").classList.toggle("hidden", !linked);
-    if (linked) {
-      $("#shOwnerText").textContent = s.owner ? t(s.owner === s.me ? "sh.ownerMe" : "sh.ownerIs", { n: s.owner }) : t("sh.ownerNone");
-      $("#shAuto").value = String(s.auto || 0);
-      const ls = s.last_stats || {};
-      $("#shLast").textContent = s.last_sync
-        ? t("sh.last", { d: new Date(s.last_sync).toLocaleString(LOCALE()), p: fmt(ls.pulled || 0), u: fmt(ls.pushed || 0), a: fmt(ls.added || 0), c: fmt(ls.conflicts || 0) })
-        : t("sh.never");
-    }
+    if (!s.linked) return;
+    $("#shShareBox").classList.toggle("hidden", !s.share_link);
+    $("#shShare").value = s.share_link || "";
+    $("#shOpen").classList.toggle("hidden", !s.url);
+    $("#shOwnerText").textContent = s.owner ? t(s.owner === s.me ? "sh.ownerMe" : "sh.ownerIs", { n: s.owner }) : t("sh.ownerNone");
+    $("#shAuto").value = String(s.auto || 0);
+    const ls = s.last_stats || {};
+    $("#shLast").textContent = s.last_sync
+      ? t("sh.last", { d: new Date(s.last_sync).toLocaleString(LOCALE()), p: fmt(ls.pulled || 0), u: fmt(ls.pushed || 0), a: fmt(ls.added || 0), c: fmt(ls.conflicts || 0) })
+      : t("sh.never");
   },
 };
 document.addEventListener("DOMContentLoaded", () => Sheets.init());

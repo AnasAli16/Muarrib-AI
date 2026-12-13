@@ -597,3 +597,9 @@ html[dir="rtl"] .bulkbar { padding: 6px 14px 6px 8px; }
 #imStats .stat { padding: var(--sp-2) var(--sp-3); }
 .stat.warn .stat-n { color: var(--danger); }
 .stat.accent .stat-n { color: var(--accent); }
+
+/* ---------------------------------------------------------------- Google Sheets steps */
+.sh-steps { margin: 0; padding-inline-start: 1.4em; display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-sm); line-height: 1.7; }
+.sh-steps li::marker { font-weight: 700; color: var(--accent); }
+.sh-steps .btn { margin-inline-start: 6px; vertical-align: middle; }
+.sh-steps b { color: var(--text); }

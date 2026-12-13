@@ -743,5 +743,21 @@ window.I18N.ar = {
   "job.sheets": "جارٍ العمل على Google Sheets…",
   "job.sheets_connect": "بانتظار السماح في المتصفح…",
   "sh.waiting": "صفحة Google مفتوحة في المتصفح: اسمح بالوصول. إن رفض Google، اضغط «ربط» مرة أخرى بعد إصلاح السبب.",
-  "sh.connected": "رُبط حساب Google"
+  "sh.connected": "رُبط حساب Google",
+  "sh.wayOwner": "جدول جديد (أنا صاحب المشروع)",
+  "sh.wayJoin": "انضمام لفريق",
+  "sh.wayOauth": "حساب Google (متقدم)",
+  "sh.s1": "افتح جدول Google جديداً فارغاً:",
+  "sh.s1btn": "جدول جديد",
+  "sh.s2": "في الجدول افتح قائمة Extensions ثم Apps Script، احذف ما في المحرر، والصق الكود:",
+  "sh.s2btn": "نسخ الكود",
+  "sh.s3": "اضغط Deploy ثم New deployment، ومن ⚙ اختر Web app. اجعل Execute as على Me، واجعل Who has access على Anyone، ثم اضغط Deploy.",
+  "sh.s4": "سيطلب Google السماح: اضغط Authorize access ثم اختر حسابك ثم Advanced ثم Go to … (unsafe) ثم Allow. التحذير لأن الكود غير منشور، وهو كودك في جدولك.",
+  "sh.s5": "انسخ رابط Web app (آخره كلمة exec) والصقه هنا:",
+  "sh.connectSheet": "ربط",
+  "sh.codeCopied": "نُسخ الكود: الصقه في Apps Script",
+  "sh.joinLinkHint": "الصق رابط الفريق الذي أرسله لك صاحب المشروع، واكتب اسمه كما يظهر في عمود By. لا يحتاج حساب Google.",
+  "sh.oauthHint": "لمن يريد الربط بحسابه مباشرة: يحتاج مشروعاً في Google Cloud وملف OAuth client.",
+  "sh.teamLink": "رابط الفريق",
+  "sh.teamLinkHint": "أرسله لمن يترجم معك فقط: من معه الرابط يكتب في الجدول."
 };
