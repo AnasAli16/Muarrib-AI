@@ -638,7 +638,7 @@
   </div>
   <pre id="logText"></pre>
 </div>
-<div class="toasts" id="toasts"></div>
+<div class="toasts" id="toasts" popover="manual"></div>
 <div class="menu hidden" id="menu"></div>
 
 <!-- ============================================================ dialogs -->
@@ -853,6 +853,7 @@
 <dialog class="modal" id="dlgClaim">
   <div class="modal-head"><i data-icon="bookmark"></i><h2 id="cfTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body col gap-3">
+    <div class="alert err hidden" id="cfErr"><i data-icon="circle-x"></i><div id="cfErrText"></div></div>
     <div class="row gap-3"><div class="field grow"><label data-i18n="cl.from"></label><input class="input num" type="number" min="1" id="cfFrom"></div>
       <div class="field grow"><label data-i18n="cl.to"></label><input class="input num" type="number" min="1" id="cfTo"></div></div>
     <div class="setting" style="padding:0;border:0"><div><div class="bold small"><span data-i18n="cl.lock"></span></div><div class="hint" data-i18n="cl.lockHint"></div></div><button class="toggle" id="cfLock"></button></div>

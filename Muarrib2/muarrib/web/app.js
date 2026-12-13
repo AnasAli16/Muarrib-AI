@@ -132,8 +132,12 @@ function toast(msg, kind = "info", ms = 4500) {
   const el = document.createElement("div");
   el.className = "toast " + kind;
   el.innerHTML = icon(kind === "ok" ? "circle-check" : kind === "err" ? "circle-x" : "info") + `<span>${esc(msg)}</span>`;
-  $("#toasts").append(el);
-  setTimeout(() => el.remove(), kind === "err" ? ms * 1.6 : ms);
+  const box = $("#toasts");
+  box.append(el);
+  // shown again on top of the top layer, so it stays above a dialog opened after it (showModal)
+  if (box.showPopover) { try { box.hidePopover(); } catch {} try { box.showPopover(); } catch {} }
+  setTimeout(() => { el.remove(); if (!box.childElementCount && box.hidePopover) try { box.hidePopover(); } catch {} },
+    kind === "err" ? ms * 1.6 : ms);
 }
 
 // ------------------------------------------------------------------ menus and dialogs

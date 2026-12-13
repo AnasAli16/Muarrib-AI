@@ -71,6 +71,7 @@ const Claims = {
     if (!this.st) await this.refresh();
     if (!this.st.supported) return this.openList();
     this.edit = c;
+    $("#cfErr").classList.add("hidden");
     $("#cfTitle").textContent = t(c ? "cl.editTitle" : "cl.newTitle");
     $("#cfFrom").value = c ? c.from : (a || "");
     $("#cfTo").value = c ? c.to : (b || "");
@@ -88,9 +89,13 @@ const Claims = {
     if (!claim.from || !claim.to) return $("#cfFrom").focus();
     const b = $("#cfSave");
     b.classList.add("loading");
-    const r = await call("claim_save", claim);
+    const r = await quiet("claim_save", claim);
     b.classList.remove("loading");
-    if (!r?.ok) return;
+    if (!r?.ok) {
+      $("#cfErrText").textContent = r?.error || t("cl.failed");
+      $("#cfErr").classList.remove("hidden");
+      return;
+    }
     this.st = r;
     $("#dlgClaim").close();
     toast(t("cl.saved", { a: fmt(r.claim.from), b: fmt(r.claim.to) }), "ok");

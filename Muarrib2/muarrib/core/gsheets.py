@@ -315,7 +315,8 @@ class ClaimOverlap(RuntimeError):
 
     def __init__(self, claim: dict):
         self.claim = claim
-        super().__init__(f"الأسطر {claim.get('from')}–{claim.get('to')} محجوزة لـ {claim.get('name', '')}")
+        super().__init__(f"لا يمكن الحجز: الأسطر من {claim.get('from')} إلى {claim.get('to')} محجوزة لـ {claim.get('name', '')}. "
+                         "اختر أسطراً غير محجوزة.")
 
 
 class Script:

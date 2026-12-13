@@ -158,6 +158,8 @@ class FakeScript:
                         out = {"ok": True, "name": "T", "url": "https://docs.google.com/spreadsheets/d/x/edit", "rows": len(outer.rows)}
                     elif req["action"] == "read":
                         out = {"ok": True, "rows": outer.rows, "claims": outer.claims, "version": 2}
+                    elif req["action"] == "claims":
+                        out = {"ok": True, "claims": outer.claims}
                     elif req["action"] == "claim_put":
                         c = req["claim"]
                         clash = next((o for o in outer.claims if o["id"] != c["id"]
@@ -286,6 +288,7 @@ class Claims(unittest.TestCase):
                 self.assertEqual(cm.exception.claim["name"], "sara")
                 rows, claims, version = api.read_all()
                 self.assertEqual((version, [c["name"] for c in claims]), (2, ["sara"]))
+                self.assertEqual([c["id"] for c in api.claims()], ["1"])
                 self.assertEqual(api.claim_del("1"), [])
             finally:
                 srv.close()

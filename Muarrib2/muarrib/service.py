@@ -2407,8 +2407,8 @@ class Service:
             claims = api.claim_put(new)
         except gsheets.ClaimOverlap as e:
             c = e.claim
-            msg = (f"حجزت الأسطر {c.get('from')}–{c.get('to')} من قبل: عدّل ذلك الحجز بدل حجز جديد"
-                   if c.get("name") == me else str(e))
+            msg = (f"لا يمكن الحجز: الأسطر من {c.get('from')} إلى {c.get('to')} محجوزة لك من قبل. "
+                   "لتغيير نطاقها افتح «الحجوزات» واضغط «تعديل» على ذلك الحجز." if c.get("name") == me else str(e))
             return {"ok": False, "error": msg, "claim": c}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": gsheets.explain(e)}

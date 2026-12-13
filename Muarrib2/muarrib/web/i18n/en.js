@@ -809,5 +809,6 @@ window.I18N.en = {
   "cl.skipTitle": "Lines reserved by others",
   "cl.skipText": "Some lines are reserved by {n}. Locked ones are always left out.",
   "cl.skip": "Leave reserved lines",
-  "cl.include": "Translate them too"
+  "cl.include": "Translate them too",
+  "cl.failed": "The reservation wasn't saved"
 };

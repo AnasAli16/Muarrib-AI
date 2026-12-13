@@ -308,6 +308,9 @@ dialog.modal[open] { display: flex; flex-direction: column; animation: pop var(-
 /* toasts */
 .toasts { position: fixed; bottom: calc(var(--statusbar-h) + 14px); inset-inline-end: 16px; z-index: 120; display: flex;
   flex-direction: column; gap: 8px; }
+.toasts[popover] { inset: auto; inset-inline-end: 16px; bottom: calc(var(--statusbar-h) + 14px); margin: 0; padding: 0; border: 0;
+  background: transparent; overflow: visible; color: inherit; }
+.toasts[popover]:not(:popover-open) { display: none; }
 .toast { display: flex; align-items: center; gap: 10px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 14px; box-shadow: var(--shadow-lg);
   font-size: var(--fs-sm); max-width: 420px; animation: pop var(--ease); }
 .toast.ok { border-color: rgba(16, 185, 129, 0.45); }
