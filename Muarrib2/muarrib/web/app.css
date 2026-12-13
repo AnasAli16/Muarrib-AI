@@ -656,3 +656,18 @@ table.grid tr.claimed td.num { background: color-mix(in srgb, var(--cl) 18%, tra
 .sd-term[data-ins] { cursor: pointer; }
 .sd-term[data-ins]:hover { background: var(--bg-hover); }
 #edTermMiss.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+/* ---------------------------------------------------------------- line panel: collapsible cards, status box */
+.sd-card > summary { list-style: none; cursor: pointer; margin-bottom: 0; }
+.sd-card > summary::-webkit-details-marker { display: none; }
+.sd-card[open] > summary { margin-bottom: var(--sp-3); }
+.sd-card .sd-chev { color: var(--text-muted); transition: transform var(--ease); }
+.sd-card:not([open]) .sd-chev { transform: rotate(90deg); }
+html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
+.sd-states { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sd-state { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: var(--r-md); border: 1px solid var(--border);
+  background: var(--bg-input); color: var(--text-2); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-align: start; }
+.sd-state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.sd-state:hover:not(:disabled) { border-color: var(--c); color: var(--text); }
+.sd-state.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--text); font-weight: 700; }
+.sd-state:disabled { opacity: 0.4; cursor: not-allowed; }

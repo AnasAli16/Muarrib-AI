@@ -71,10 +71,16 @@ Pages.translate = {
     ]);
     $("#btnFindReplace").onclick = () => FindReplace.open();
     // side panel
-    $("#sdReview").onclick = () => { if (this.cur) this.setStatus([this.cur], "reviewed"); };
+    $("#sdStates").onclick = (e) => { const b = e.target.closest("[data-st]"); if (b && !b.disabled) this.setLineStatus(b.dataset.st); };
+    $("#sdNoteSave").onclick = async () => {
+      if (!this.cur) return;
+      await this.note(this.cur, $("#sdNote").value);
+      this.noteSaved = $("#sdNote").value;
+      toast(t("ed.noteSaved"), "ok");
+    };
+    $("#sdNoteCancel").onclick = () => { $("#sdNote").value = this.noteSaved || ""; };
     $("#sdGlossGo").onclick = () => go("names");
     $("#sdRetr").onclick = () => this.cur && this.translate([this.cur]);
-    $("#sdNote").onchange = () => this.cur && this.note(this.cur, $("#sdNote").value);
     document.addEventListener("keydown", (e) => {
       if (App.page !== "translate" || e.target.closest("textarea, input, dialog")) return;
       if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); this.undo(false); }
@@ -306,6 +312,21 @@ Pages.translate = {
     await this.reload(true);
     if (this.cur && srcs.includes(this.cur)) this.showSide(this.cur);
   },
+  // the line panel's status box: «untranslated» clears the translation and «copied» puts the
+  // original in its place, so both ask first
+  async setLineStatus(st) {
+    const d = this.sideLine;
+    if (!d || !this.cur || st === d.status) return;
+    if (st === "untranslated" && d.ar.trim()) {
+      if (!(await ask({ title: t("ed.clearTitle"), text: t("ed.clearText"), yes: t("ed.clear"), danger: true }))) return;
+      return this.clear([this.cur]);
+    }
+    if (st === "copied") {
+      if (d.ar.trim() && !(await ask({ title: t("ed.copyTitle"), text: t("ed.copyText"), yes: t("ed.copySrc") }))) return;
+      return this.copySrc([this.cur]);
+    }
+    return this.setStatus([this.cur], st);
+  },
   async setStatus(srcs, st) { this.afterChange(await call("set_status", srcs, st), srcs); },
   async copySrc(srcs) { this.afterChange(await call("copy_source", srcs), srcs); },
   async clear(srcs) { this.afterChange(await call("clear_translation", srcs), srcs); },
@@ -386,10 +407,11 @@ Pages.translate = {
     const d = await quiet("line_detail", src);
     if (!d?.ok || this.cur !== src) return;
     $("#sdN").textContent = "#" + d.n;
-    $("#sdSt").innerHTML = `<span class="badge st st-${d.status}">${esc(t("st." + d.status))}</span>`;
-    $("#sdSrc").innerHTML = tokens(d.src);
-    $("#sdSrc").className = "box " + (this.srcRtl ? "rtl" : "mono ltr");
-    $("#sdNote").value = d.note || "";
+    this.sideLine = d;
+    // the line's status: the five, the current one marked; «translated» needs a translation
+    $("#sdStates").innerHTML = STATUSES.map((s) => `<button class="sd-state${s === d.status ? " on" : ""}" data-st="${s}" style="--c:var(--st-${s})"
+        ${s === "translated" && !d.ar.trim() ? "disabled" : ""}><span class="dot"></span>${s === "reviewed" ? icon("lock", "sm") : ""}${esc(t("st." + s))}</button>`).join("");
+    $("#sdNote").value = this.noteSaved = d.note || "";
     $("#sdSpeakerCard").classList.toggle("hidden", !d.speaker);
     $("#sdSpeaker").textContent = d.speaker || "";
     const g = d.terms || [];

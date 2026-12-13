@@ -198,23 +198,29 @@
         <aside class="side" id="side">
           <div class="card" id="sideEmpty"><p class="muted small" data-i18n="ed.pickLine"></p></div>
           <div id="sideBody" class="col gap-3 hidden">
-            <div class="card col">
-              <div class="row between"><div class="bold"><span data-i18n="ed.line"></span> <span id="sdN" class="mono"></span></div><span id="sdSt"></span></div>
-              <div class="label" data-i18n="ed.colSrc"></div>
-              <div class="box mono ltr" id="sdSrc"></div>
-              <div class="label" data-i18n="ed.note"></div>
-              <textarea class="input" id="sdNote" rows="4" data-i18n-ph="ed.notePh"></textarea>
-              <div class="row">
-                <button class="btn success sm grow" id="sdReview"><i data-icon="lock" class="sm"></i><span data-i18n="ed.approve"></span></button>
-                <button class="btn sm" id="sdRetr" data-i18n-title="ed.translateThis"><i data-icon="sparkles" class="sm"></i></button>
+            <details class="card sd-card" open>
+              <summary class="card-title"><i data-icon="tag" class="sm"></i><span data-i18n="ed.lineStatus"></span>
+                <span class="xs muted mono" id="sdN"></span><span class="grow"></span><i data-icon="chevron-down" class="sm sd-chev"></i></summary>
+              <div class="sd-states" id="sdStates"></div>
+              <button class="btn sm ghost sd-link" id="sdRetr"><i data-icon="sparkles" class="sm"></i><span data-i18n="ed.translateThis"></span></button>
+            </details>
+            <details class="card sd-card" open>
+              <summary class="card-title"><i data-icon="file-text" class="sm"></i><span data-i18n="ed.lineNotes"></span>
+                <span class="grow"></span><i data-icon="chevron-down" class="sm sd-chev"></i></summary>
+              <p class="hint" data-i18n="ed.notesHint"></p>
+              <textarea class="input" id="sdNote" rows="3" dir="auto" data-i18n-ph="ed.notePh"></textarea>
+              <div class="row gap-2" style="margin-top:8px">
+                <button class="btn sm primary" id="sdNoteSave" data-i18n="ed.saveNote"></button>
+                <button class="btn sm ghost" id="sdNoteCancel" data-i18n="common.cancel"></button>
               </div>
-            </div>
+            </details>
             <div class="card hidden" id="sdSpeakerCard"><div class="card-title"><i data-icon="user" class="sm"></i><span data-i18n="ed.speaker"></span></div><div id="sdSpeaker"></div></div>
-            <div class="card" id="sdGlossCard">
-              <div class="card-title"><i data-icon="book-a" class="sm"></i><span data-i18n="ed.termsBase"></span><span class="badge accent" id="sdGlossN"></span></div>
+            <details class="card sd-card" id="sdGlossCard" open>
+              <summary class="card-title"><i data-icon="book-a" class="sm"></i><span data-i18n="ed.termsBase"></span><span class="badge accent" id="sdGlossN"></span>
+                <span class="grow"></span><i data-icon="chevron-down" class="sm sd-chev"></i></summary>
               <div class="col gap-2" id="sdGloss"></div>
               <button class="btn sm ghost sd-link" id="sdGlossGo"><i data-icon="external-link" class="sm"></i><span data-i18n="ed.openTerms"></span></button>
-            </div>
+            </details>
           </div>
         </aside>
       </div>

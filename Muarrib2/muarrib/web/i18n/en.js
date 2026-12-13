@@ -863,5 +863,13 @@ window.I18N.en = {
   "ed.insertTip": "Click to insert the fixed translation into the line's translation",
   "ed.addTerm": "Add to terms",
   "tm.saved": "Term saved",
-  "qa.allProblems": "All problems"
+  "qa.allProblems": "All problems",
+  "ed.lineStatus": "Line status",
+  "ed.lineNotes": "Line notes",
+  "ed.notesHint": "Select a line to add a note or review comment.",
+  "ed.saveNote": "Save note",
+  "ed.noteSaved": "Note saved",
+  "ed.clearTitle": "Make the line untranslated?",
+  "ed.clearText": "Its current translation is cleared (you can undo).",
+  "ed.copyTitle": "Copy the original over the translation?"
 };
