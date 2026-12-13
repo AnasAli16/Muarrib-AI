@@ -160,7 +160,7 @@ class FakeScript:
                         out = {"ok": True, "rows": outer.rows, "claims": outer.claims, "version": 2}
                     elif req["action"] == "claim_put":
                         c = req["claim"]
-                        clash = next((o for o in outer.claims if o["id"] != c["id"] and o["name"] != c["name"]
+                        clash = next((o for o in outer.claims if o["id"] != c["id"]
                                       and o["from"] <= c["to"] and c["from"] <= o["to"]), None)
                         if clash:
                             out = {"ok": False, "error": "overlap", "claim": clash}
@@ -251,8 +251,9 @@ class Claims(unittest.TestCase):
         from muarrib.core.gsheets import claim_at, overlap
         cs = [{"id": "a", "name": "sara", "from": 1, "to": 500}, {"id": "b", "name": "anas", "from": 501, "to": 900}]
         self.assertEqual(overlap(cs, {"id": "n", "name": "omar", "from": 450, "to": 600})["name"], "sara")
-        self.assertIsNone(overlap(cs, {"id": "n", "name": "anas", "from": 880, "to": 1000}))  # one's own may touch
-        self.assertIsNone(overlap(cs, {"id": "a", "name": "sara", "from": 1, "to": 600}) and None)
+        self.assertEqual(overlap(cs, {"id": "n", "name": "anas", "from": 880, "to": 1000})["id"], "b")  # one's own too
+        self.assertIsNone(overlap(cs, {"id": "n", "name": "anas", "from": 901, "to": 1000}))
+        self.assertIsNone(overlap(cs, {"id": "a", "name": "sara", "from": 1, "to": 500}))  # editing itself
         self.assertEqual(claim_at(cs, 500)["name"], "sara")
         self.assertIsNone(claim_at(cs, 901))
 

@@ -1,0 +1,32 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "Muarrib2/muarrib/web/index.html"
+        ],
+        "createdAt": "2026-12-12T19:40:26.553Z",
+        "reason": "Claude: the accent glow on the logo and primary buttons comes from the user's two interface examples in docs/"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-12T20:46:36.934Z",
+        "reason": "user chose Inter (downloaded locally) when deciding the new interface's fonts; Arabic uses Changa"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "app.css"
+        ],
+        "createdAt": "2026-12-12T20:46:37.395Z",
+        "reason": "Claude: L392-393 are a 3px inset on the first cell of a warned table row, not a rounded box; from the user's interface example 1"
+      }
+    ]
+  }
+}

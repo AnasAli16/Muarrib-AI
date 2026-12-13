@@ -2398,9 +2398,18 @@ class Service:
         new = {"id": claim.get("id") or gsheets.new_claim_id(), "name": old["name"] if old else me, "from": a, "to": b,
                "color": color, "locked": bool(claim.get("locked")), "updated": gsheets.now()}
         try:
-            claims = self._sheets_backend().claim_put(new)
+            api = self._sheets_backend()
+            # checked here against the sheet's latest list too (a script deployed earlier let one's own
+            # ranges overlap)
+            clash = gsheets.overlap(api.claims(), new)
+            if clash:
+                raise gsheets.ClaimOverlap(clash)
+            claims = api.claim_put(new)
         except gsheets.ClaimOverlap as e:
-            return {"ok": False, "error": str(e), "claim": e.claim}
+            c = e.claim
+            msg = (f"حجزت الأسطر {c.get('from')}–{c.get('to')} من قبل: عدّل ذلك الحجز بدل حجز جديد"
+                   if c.get("name") == me else str(e))
+            return {"ok": False, "error": msg, "claim": c}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": gsheets.explain(e)}
         self._set_shared(claims=claims)

@@ -106,7 +106,7 @@ function doPost(e) {
     if (req.action === "claim_put") { // add or change one range; refused if it overlaps someone else's
       const c = req.claim;
       const list = readClaims_();
-      const clash = list.find((o) => o.id !== c.id && o.name !== c.name && o.from <= c.to && c.from <= o.to);
+      const clash = list.find((o) => o.id !== c.id && o.from <= c.to && c.from <= o.to); // a line is reserved once
       if (clash) return out_({ ok: false, error: "overlap", claim: clash, claims: list });
       const i = list.findIndex((o) => o.id === c.id);
       if (i >= 0) list[i] = c; else list.push(c);

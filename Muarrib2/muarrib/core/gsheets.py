@@ -475,9 +475,9 @@ def claim_to_row(c: dict) -> list[str]:
 
 
 def overlap(claims: list[dict], new: dict) -> dict | None:
-    """Someone else's reservation that shares lines with `new` (one's own ranges may touch)."""
+    """Another reservation (anyone's, one's own too) that shares lines with `new`: a line is reserved once."""
     for c in claims:
-        if c["id"] != new.get("id") and c["name"] != new["name"] and c["from"] <= new["to"] and new["from"] <= c["to"]:
+        if c["id"] != new.get("id") and c["from"] <= new["to"] and new["from"] <= c["to"]:
             return c
     return None
 
