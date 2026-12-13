@@ -651,3 +651,8 @@ table.grid tr.claimed td.num { background: color-mix(in srgb, var(--cl) 18%, tra
 .sd-term-src { font-weight: 600; }
 .sd-term.miss { outline: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
 .sd-link { align-self: flex-start; margin-top: 6px; }
+
+.term-add { position: fixed; z-index: 60; box-shadow: var(--shadow-lg); }
+.sd-term[data-ins] { cursor: pointer; }
+.sd-term[data-ins]:hover { background: var(--bg-hover); }
+#edTermMiss.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }

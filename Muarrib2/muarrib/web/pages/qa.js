@@ -2,6 +2,7 @@
 // glossary not followed…), and AI review: automatic (the suspicious lines), with the user's notes
 // (selected lines), or every line. The model's fixes come back as proposals the user accepts.
 "use strict";
+const QA_CODES = ["glossary", "untranslated", "latin", "codes", "long", "short", "punct", "chatter"];
 Pages.qa = {
   rows: [], offset: 0, props: [],
   init() {
@@ -41,12 +42,18 @@ Pages.qa = {
     $("#qaWeb").innerHTML = Object.keys(modes).map((k) => `<option value="${k}">${esc(t("qa.web." + k))}</option>`).join("");
     $("#qaWeb").value = App.S.settings?.review_web || "off";
     Model.paint();
+    // one kind of problem, or all
+    const keep = $("#qaCode").value;
+    $("#qaCode").innerHTML = `<option value="">${esc(t("qa.allProblems"))}</option>` +
+      QA_CODES.map((c) => `<option value="${c}">${esc(t("issue." + c))}</option>`).join("");
+    $("#qaCode").value = keep || "";
+    $("#qaCode").onchange = () => this.load(true);
     this.load(true);
   },
   relabel() { this.show(); },
   async load(reset) {
     if (reset) { this.offset = 0; this.rows = []; }
-    const r = await quiet("review_rows", $("#qaSearch").value, !$("#qaAll").checked, this.offset, 200);
+    const r = await quiet("review_rows", $("#qaSearch").value, !$("#qaAll").checked, this.offset, 200, $("#qaCode").value);
     if (!r) return;
     this.rows = reset ? r.rows : this.rows.concat(r.rows);
     this.offset = this.rows.length;

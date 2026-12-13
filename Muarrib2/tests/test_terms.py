@@ -27,6 +27,19 @@ class Matching(unittest.TestCase):
                          {"Ana": "آنا"})
 
 
+class Misses(unittest.TestCase):
+    def test_term_misses(self):
+        from muarrib.core.review import find_issues, term_misses, term_used
+        g = {"Devil": "الشيطان", "Ana": "آنا"}
+        self.assertTrue(term_used("الشيطان", "فرّ للشيطان"))           # the article merged after لـ
+        self.assertEqual(term_misses("The Devil came", "جاء إبليس", g), ["Devil"])
+        self.assertEqual(term_misses("The Devil came", "جاء الشيطان", g), [])
+        self.assertEqual(term_misses("Banana", "موز", g), [])               # «Ana» is a whole word only
+        self.assertEqual(term_misses("Banana", "موز", g, {"Ana": {"whole_word": False}}), ["Ana"])
+        self.assertEqual(term_misses("The Devil came", "", g), [])         # untranslated: nothing to miss
+        self.assertIn("glossary", find_issues("The Devil came here", "جاء إبليس إلى هنا", g))
+
+
 class WholeLine(unittest.TestCase):
     class Model:
         batch_size, max_chars, parallel, name = 10, 1000, 1, "M"

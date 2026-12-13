@@ -532,7 +532,7 @@ window.I18N.en = {
   "issue.codes": "Codes missing or extra",
   "issue.long": "Much longer than the source",
   "issue.short": "Much shorter than the source",
-  "issue.glossary": "Doesn't follow the glossary",
+  "issue.glossary": "Not matching terms",
   "issue.punct": "Question or exclamation mark missing",
   "issue.chatter": "Looks like the model talking, not a translation",
   "settings.prompts": "Model instructions",
@@ -857,5 +857,11 @@ window.I18N.en = {
   "ed.openTerms": "Open the terms base",
   "ed.noTerms": "No terms from the base in this line",
   "ed.termMiss": "Not used",
-  "ed.termMissTip": "The translation doesn't use this term's fixed translation"
+  "ed.termMissTip": "The translation doesn't use this term's fixed translation",
+  "ed.termMissF": "Not matching terms",
+  "ed.termMissTip2": "Show only lines whose translation doesn't use the fixed translation of a term in them",
+  "ed.insertTip": "Click to insert the fixed translation into the line's translation",
+  "ed.addTerm": "Add to terms",
+  "tm.saved": "Term saved",
+  "qa.allProblems": "All problems"
 };

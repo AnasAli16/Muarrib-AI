@@ -75,7 +75,27 @@ def _strip_codes(s: str) -> str:
     return _CODE_RE.sub(" ", s)
 
 
-def find_issues(src: str, ar: str, glossary: dict[str, str] | None = None) -> list[str]:
+def term_used(fixed: str, ar: str) -> bool:
+    """The translation uses the term's fixed Arabic ("الشيطان" also counts written "للشيطان": the
+    article merges after لـ)."""
+    fixed = fixed.strip()
+    forms = {fixed, fixed[2:]} if fixed.startswith("ال") and len(fixed) > 3 else {fixed}
+    return any(f and f in ar for f in forms)
+
+
+def term_misses(src: str, ar: str, glossary: dict[str, str] | None, opts: dict | None = None) -> list[str]:
+    """The terms in the line (with each term's matching options) whose fixed Arabic the translation
+    doesn't use. An untranslated line misses nothing."""
+    if not glossary or not (ar or "").strip():
+        return []
+    from .providers.prompting import term_in
+    opts = opts or {}
+    low = src.lower()
+    return [k for k, v in glossary.items()
+            if k.strip() and v.strip() and k.strip().lower() in low and term_in(k, src, opts.get(k)) and not term_used(v, ar)]
+
+
+def find_issues(src: str, ar: str, glossary: dict[str, str] | None = None, opts: dict | None = None) -> list[str]:
     out = []
     plain_src = _strip_codes(src)
     if not re.search(r"[A-Za-z]{2,}", plain_src):
@@ -95,12 +115,8 @@ def find_issues(src: str, ar: str, glossary: dict[str, str] | None = None) -> li
         out.append("long")
     if ls >= 25 and la < ls * 0.25:
         out.append("short")
-    for k, v in (glossary or {}).items():
-        # "الشيطان" also counts when written "للشيطان" (the article merges after لـ)
-        forms = {v, v[2:]} if v.startswith("ال") and len(v) > 3 else {v}
-        if re.search(rf"\b{re.escape(k)}\b", src, re.I) and not any(f in ar for f in forms):
-            out.append("glossary")
-            break
+    if term_misses(src, ar, glossary, opts):
+        out.append("glossary")
     for mark, ar_marks in (("?", "?؟"), ("!", "!")):
         if src.rstrip().endswith(mark) and not any(m in ar for m in ar_marks):
             out.append("punct")

@@ -39,6 +39,10 @@ Pages.translate = {
   init() {
     $("#edSearch").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 250); };
     $("#edField").onchange = $("#edSort").onchange = () => this.reload();
+    $("#edTermMiss").onclick = (e) => { this.termMiss = !this.termMiss; e.currentTarget.classList.toggle("active", this.termMiss); this.reload(); };
+    $("#sdGloss").onmousedown = (e) => { if (e.target.closest("[data-ins]")) e.preventDefault(); };  // keep the open edit box
+    $("#sdGloss").onclick = (e) => { const x = e.target.closest("[data-ins]"); if (x) this.insertTerm(x.dataset.ins); };
+    TermAdd.init();
     $("#edFrom").oninput = $("#edTo").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 300); };
     const tog = (id, key) => { $(id).onclick = () => { this[key] = !this[key]; $(id).classList.toggle("primary", this[key]); this.reload(); }; };
     tog("#edRegex", "regex"); tog("#edCase", "case"); tog("#edNotes", "notes");
@@ -117,19 +121,27 @@ Pages.translate = {
     this.offset = 0; this.loading = true;
     if (!keepScroll) $("#gridBody").innerHTML = this.skeleton();
     const seq = (this.seq = (this.seq || 0) + 1);  // a newer reload wins over an older one still running
-    const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200), ...this.range()), quiet("counts")]);
+    const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200), ...this.range(), !!this.termMiss), quiet("counts")]);
     if (seq !== this.seq) return;
     this.loading = false;
     if (c?.ok) this.setCounts(c);
     if (!r?.ok) { if (r?.error) toast(r.error, "err"); return; }
     this.rows = r.rows; this.matched = r.matched; this.total = r.total; this.offset = r.rows.length;
+    // a redraw (an automatic sync, a reservation) must not lose a translation being typed
+    const box = this.editing && $("#gridBody td.ar textarea");
+    const keep = box ? { src: this.editing, val: box.value, a: box.selectionStart, b: box.selectionEnd } : null;
     this.render();
+    if (keep && this.rowOf(keep.src)) {
+      await this.edit(keep.src, true);
+      const ta = $("#gridBody td.ar textarea");
+      if (ta) { ta.value = keep.val; ta.setSelectionRange(keep.a, keep.b); }
+    }
     if (keepScroll) $("#tableWrap").scrollTop = top; else $("#tableWrap").scrollTop = 0;
   },
   async more() {
     if (this.loading || this.offset >= this.matched) return;
     this.loading = true;
-    const r = await quiet("rows", ...this.query(), this.offset, 200, ...this.range());
+    const r = await quiet("rows", ...this.query(), this.offset, 200, ...this.range(), !!this.termMiss);
     this.loading = false;
     if (!r?.ok) return;
     this.rows = this.rows.concat(r.rows);
@@ -168,6 +180,7 @@ Pages.translate = {
       <td class="note"><button class="btn ghost icon sm${r.note ? " has" : ""}" data-act="note" title="${esc(r.note || t("ed.addNote"))}">${icon("message-square", "sm")}</button></td></tr>`;
   },
   render() {
+    this.editing = null;  // the rows are drawn again: no edit box is open any more
     $("#gridBody").innerHTML = this.rows.map((r) => this.rowHtml(r)).join("");
     $("#edEmpty").classList.toggle("hidden", this.rows.length > 0);
     $("#grid").classList.toggle("hidden", !this.rows.length && !this.loading);
@@ -247,11 +260,11 @@ Pages.translate = {
     this.select(n.src);
     this.trOf(n.src)?.scrollIntoView({ block: "nearest" });
   },
-  async edit(src) {
+  async edit(src, again) {
     const tr = this.trOf(src);
     const r = this.rowOf(src);
     if (!tr || !r || this.editing === src) return;
-    if (!(await Claims.mayEdit(r))) return;
+    if (!again && !(await Claims.mayEdit(r))) return;
     this.editing = src;
     const td = tr.querySelector("td.ar");
     td.innerHTML = `<textarea data-size>${esc(r.ar)}</textarea>`;
@@ -353,6 +366,19 @@ Pages.translate = {
     if (a === "no") { this.namesSkipped.add(id); return true; }
     return false;
   },
+  // put a term's fixed Arabic at the cursor of the line being edited (opens the edit box if needed)
+  async insertTerm(ar) {
+    if (!this.cur) return;
+    let ta = $("#gridBody td.ar textarea");
+    if (!ta || this.editing !== this.cur) { await this.edit(this.cur); ta = $("#gridBody td.ar textarea"); }
+    if (!ta) return;
+    ta.focus();
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    const before = ta.value.slice(0, a);
+    const pad = before && !/\s$/.test(before) ? " " : "";
+    ta.setRangeText(pad + ar, a, b, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
   async showSide(src) {
     $("#sideEmpty").classList.toggle("hidden", !!src);
     $("#sideBody").classList.toggle("hidden", !src);
@@ -369,7 +395,7 @@ Pages.translate = {
     const g = d.terms || [];
     $("#sdGlossN").textContent = fmt(g.length);
     // each term in the line, and whether the translation uses its fixed Arabic
-    $("#sdGloss").innerHTML = g.length ? g.map((x) => `<div class="sd-term${d.ar && !x.used ? " miss" : ""}">
+    $("#sdGloss").innerHTML = g.length ? g.map((x) => `<div class="sd-term${d.ar && !x.used ? " miss" : ""}" data-ins="${esc(x.ar)}" title="${esc(t("ed.insertTip"))}">
         <bdi dir="ltr" class="sd-term-src">${esc(x.src)}</bdi><span class="muted">${arrow()}</span><b dir="auto">${esc(x.ar)}</b>
         ${d.ar && !x.used ? `<span class="badge warn" title="${esc(t("ed.termMissTip"))}">${icon("triangle-alert", "sm")}${esc(t("ed.termMiss"))}</span>` : ""}</div>`).join("")
       : `<div class="xs muted">${esc(t("ed.noTerms"))}</div>`;

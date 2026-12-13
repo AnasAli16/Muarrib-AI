@@ -130,10 +130,11 @@ Pages.names = {
     this.render();
   },
   // ---- add / edit
-  openForm(n) {
+  async openForm(n, prefill) {
+    if (!Object.keys(this.kinds).length) await this.load();  // the page may not have been opened yet
     this.editing = n;
     $("#tfTitle").textContent = t(n ? "tm.editTitle" : "tm.newTitle");
-    $("#tfSrc").value = n?.src || "";
+    $("#tfSrc").value = n?.src || prefill || "";
     $("#tfAr").value = n?.ar || "";
     $("#tfWhole").checked = n ? !!n.whole_word : true;
     $("#tfCase").checked = n ? !!n.case : false;
@@ -145,7 +146,7 @@ Pages.names = {
     $("#tfGender").value = n?.gender || "";
     $("#tfErr").classList.add("hidden");
     $("#dlgTerm").showModal();
-    $("#tfSrc").focus();
+    (prefill ? $("#tfAr") : $("#tfSrc")).focus();
   },
   async saveForm() {
     const src = $("#tfSrc").value.trim(), ar = $("#tfAr").value.trim();
@@ -162,5 +163,7 @@ Pages.names = {
     $("#dlgTerm").close();
     this.sel = new Set([src]);
     await this.load();
+    if (App.page === "translate") { Pages.translate.reload(true); if (Pages.translate.cur) Pages.translate.showSide(Pages.translate.cur); }
+    toast(t("tm.saved"), "ok");
   },
 };

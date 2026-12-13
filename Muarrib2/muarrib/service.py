@@ -625,7 +625,7 @@ class Service:
 
     def rows(self, query: str = "", field: str = "both", regex: bool = False, case: bool = False,
              status=None, speaker: str = "", has_note: bool = False, sort: str = "order", desc: bool = False,
-             offset: int = 0, limit: int = 200, line_from: int = 0, line_to: int = 0) -> dict:
+             offset: int = 0, limit: int = 200, line_from: int = 0, line_to: int = 0, term_miss: bool = False) -> dict:
         """A page of the project's lines for the table, with quality warnings for the lines shown.
         line_from/line_to: only lines in that range of the # column (0 = no bound)."""
         if err := self._need_project():
@@ -644,6 +644,9 @@ class Service:
             out = editor.filter_rows(lines, q, speakers)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
+        if term_miss:  # only lines whose translation doesn't use a term's fixed Arabic
+            g, o = self._glossary(), self._term_opts()
+            out = [r for r in out if review.term_misses(r["src"], r["ar"], g, o)]
         page = out[offset:offset + limit]
         self._mark_terms(page)
         claims = self._claims()
@@ -655,10 +658,10 @@ class Service:
                 if c:
                     r["claim"] = {**c, "mine": c["name"] == me,
                                   "blocked": bool(c.get("locked")) and me not in (c["name"], owner)}
-        gloss = self._glossary()
+        gloss, topts = self._glossary(), self._term_opts()
         for r in page:
             # codes: the page shows them in its language ("issue.<code>")
-            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss)
+            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss, topts)
                            if r["ar"] and r["status"] != "reviewed" else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
 
@@ -777,7 +780,7 @@ class Service:
             speaker = ""
         line = lines[idx]
         ar = line[1] or ""
-        terms = [{"src": k, "ar": v, "used": v.strip() in ar}
+        terms = [{"src": k, "ar": v, "used": review.term_used(v, ar)}
                  for k, v in glossary_for(self._glossary(), [src], self._term_opts()).items()]
         return {"ok": True, "src": src, "ar": ar, "status": line[2], "note": line[3], "n": idx + 1,
                 "speaker": speaker, "terms": terms}
@@ -2754,11 +2757,13 @@ class Service:
         return self._bg("lm_download", job)
 
     # ------------------------------------------------------------------ review
-    def review_rows(self, query: str = "", only_issues: bool = False, offset: int = 0, limit: int = 200) -> dict:
+    def review_rows(self, query: str = "", only_issues: bool = False, offset: int = 0, limit: int = 200,
+                    code: str = "") -> dict:
+        """The quality check's table: lines with problems (or all), or only one kind of problem (code)."""
         if not self.detection:
             return {"rows": [], "total": 0, "shown": 0}
         rows = TranslationCache(self._game_name()).all()
-        gloss = self._glossary()
+        gloss, topts = self._glossary(), self._term_opts()
         kept = self._kept()
         q = (query or "").strip().lower()
         out = []
@@ -2766,8 +2771,10 @@ class Service:
             if q and q not in src.lower() and q not in ar:
                 continue
             is_kept = src in kept and ar == src
-            iss = [] if is_kept else review.find_issues(src, ar, gloss)
-            if only_issues and not iss:
+            iss = [] if is_kept else review.find_issues(src, ar, gloss, topts)
+            if (only_issues or code) and not iss:
+                continue
+            if code and code not in iss:
                 continue
             out.append({"src": src, "ar": ar, "issues": [review.ISSUES[i] for i in iss], "codes": iss, "kept": is_kept})
         return {"rows": out[offset:offset + limit], "total": len(rows), "matched": len(out)}

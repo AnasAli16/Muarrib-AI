@@ -153,6 +153,7 @@
             <button class="btn sm" id="edRegex" data-i18n-title="ed.regex">.*</button>
             <button class="btn sm" id="edCase" data-i18n-title="ed.case">Aa</button>
             <button class="btn sm" id="edNotes" data-i18n-title="ed.withNotes"><i data-icon="message-square" class="sm"></i></button>
+            <button class="btn sm" id="edTermMiss" data-i18n-title="ed.termMissTip2"><i data-icon="book-a" class="sm"></i><span data-i18n="ed.termMissF"></span></button>
             <div class="ed-range" data-i18n-title="ed.rangeTip"><span class="xs muted" data-i18n="ed.lines"></span>
               <input class="input sm num" type="number" min="1" id="edFrom" data-i18n-ph="ed.from"><span class="xs muted">–</span>
               <input class="input sm num" type="number" min="1" id="edTo" data-i18n-ph="ed.to"></div>
@@ -432,6 +433,7 @@
         <div class="card flush">
           <div class="toolbar">
             <div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="qaSearch" data-i18n-ph="ed.search"></div>
+            <select class="input sm" id="qaCode" style="width:auto"></select>
             <label class="check"><input type="checkbox" id="qaAll"><span data-i18n="qa.showAll"></span></label>
             <button class="btn sm" id="qaSend"><i data-icon="message-square" class="sm"></i><span data-i18n="qa.send"></span></button>
           </div>
@@ -932,6 +934,7 @@
 <script src="pages/installer.js"></script>
 <script src="pages/images.js"></script>
 <script src="pages/sizebar.js"></script>
+<script src="pages/termadd.js"></script>
 <script src="pages/exchange.js"></script>
 <script src="pages/sheets.js"></script>
 <script src="pages/claims.js"></script>
