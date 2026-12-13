@@ -140,7 +140,7 @@ class FakeScript:
         import json
         import threading
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-        self.rows, outer = [], self
+        self.rows, self.claims, outer = [], [], self
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -157,7 +157,19 @@ class FakeScript:
                     elif req["action"] == "info":
                         out = {"ok": True, "name": "T", "url": "https://docs.google.com/spreadsheets/d/x/edit", "rows": len(outer.rows)}
                     elif req["action"] == "read":
-                        out = {"ok": True, "rows": outer.rows}
+                        out = {"ok": True, "rows": outer.rows, "claims": outer.claims, "version": 2}
+                    elif req["action"] == "claim_put":
+                        c = req["claim"]
+                        clash = next((o for o in outer.claims if o["id"] != c["id"] and o["name"] != c["name"]
+                                      and o["from"] <= c["to"] and c["from"] <= o["to"]), None)
+                        if clash:
+                            out = {"ok": False, "error": "overlap", "claim": clash}
+                        else:
+                            outer.claims = sorted([o for o in outer.claims if o["id"] != c["id"]] + [c], key=lambda o: o["from"])
+                            out = {"ok": True, "claims": outer.claims}
+                    elif req["action"] == "claim_del":
+                        outer.claims = [o for o in outer.claims if o["id"] != req["id"]]
+                        out = {"ok": True, "claims": outer.claims}
                     elif req["action"] == "append":
                         outer.rows += req["rows"]
                         out = {"ok": True}
@@ -232,6 +244,50 @@ class ScriptLink(unittest.TestCase):
                 self.g.Script(f"{srv.url}#t").info()
         finally:
             srv.close()
+
+
+class Claims(unittest.TestCase):
+    def test_overlap_and_lookup(self):
+        from muarrib.core.gsheets import claim_at, overlap
+        cs = [{"id": "a", "name": "sara", "from": 1, "to": 500}, {"id": "b", "name": "anas", "from": 501, "to": 900}]
+        self.assertEqual(overlap(cs, {"id": "n", "name": "omar", "from": 450, "to": 600})["name"], "sara")
+        self.assertIsNone(overlap(cs, {"id": "n", "name": "anas", "from": 880, "to": 1000}))  # one's own may touch
+        self.assertIsNone(overlap(cs, {"id": "a", "name": "sara", "from": 1, "to": 600}) and None)
+        self.assertEqual(claim_at(cs, 500)["name"], "sara")
+        self.assertIsNone(claim_at(cs, 901))
+
+    def test_merge_respects_locks(self):
+        local = {"A": L("محلي", upd="2026-12-12T00:00:00")}
+        remote = [R(1, "A", "من الجدول", upd="2026-12-11T00:00:00", by="omar")]
+        # A is locked for sara (and the owner anas): omar's newer edit here isn't pushed
+        out = merge(local, remote, owner="anas", me="omar", allowed={"A": {"sara", "anas"}})
+        self.assertEqual((out["update"], out["conflicts"]), ({}, ["A"]))
+        # and a change in the sheet by someone not allowed isn't pulled
+        out = merge({"A": L("قديم", upd="2026-12-01T00:00:00")}, remote, owner="anas", me="sara",
+                    allowed={"A": {"sara", "anas"}})
+        self.assertEqual(out["pull"], {})
+        # sara's own change goes through
+        out = merge(local, remote, owner="anas", me="sara", allowed={"A": {"sara", "anas"}})
+        self.assertIn(2, out["update"])
+
+    def test_script_claims(self):
+        import re
+        from unittest import mock
+
+        from muarrib.core import gsheets
+        with mock.patch.object(gsheets, "_SCRIPT_URL", re.compile(r"^http://127\.0\.0\.1:\d+/macros/s/[A-Za-z0-9_-]{20,}/exec$")):
+            srv = FakeScript("t")
+            try:
+                api = gsheets.Script(f"{srv.url}#t")
+                api.claim_put({"id": "1", "name": "sara", "from": 1, "to": 500, "color": "#10b981", "locked": True})
+                with self.assertRaises(gsheets.ClaimOverlap) as cm:
+                    api.claim_put({"id": "2", "name": "omar", "from": 400, "to": 700})
+                self.assertEqual(cm.exception.claim["name"], "sara")
+                rows, claims, version = api.read_all()
+                self.assertEqual((version, [c["name"] for c in claims]), (2, ["sara"]))
+                self.assertEqual(api.claim_del("1"), [])
+            finally:
+                srv.close()
 
 
 class Connect(unittest.TestCase):

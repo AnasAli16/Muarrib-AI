@@ -21,6 +21,8 @@ DIALOGS = {"pick_folder", "pick_file", "pick_save", "pick_save_as"}
 
 
 def make_handler(service):
+    leftover: list = []  # events a closed page didn't get (a reloaded page's old request): sent to the next
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
             super().__init__(*a, directory=str(WEB), **k)
@@ -32,7 +34,7 @@ def make_handler(service):
             self.send_header("Cache-Control", "no-store")  # edits show on the next reload
             super().end_headers()
 
-        def _json(self, obj, code=200):
+        def _json(self, obj, code=200) -> bool:
             body = json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -40,19 +42,23 @@ def make_handler(service):
             self.end_headers()
             try:
                 self.wfile.write(body)
+                return True
             except ConnectionError:  # the page was reloaded while waiting for events
-                pass
+                return False
 
         def do_GET(self):
             if self.path.startswith("/events"):
-                batch = []
+                batch, leftover[:] = list(leftover), []
                 try:
-                    batch.append(service.events.get(timeout=20))
+                    if not batch:
+                        batch.append(service.events.get(timeout=20))
                     while len(batch) < 200:
                         batch.append(service.events.get_nowait())
                 except queue.Empty:
                     pass
-                return self._json(batch)
+                if not self._json(batch):
+                    leftover[:0] = batch
+                return None
             return super().do_GET()
 
         def do_POST(self):

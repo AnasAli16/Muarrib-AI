@@ -625,14 +625,16 @@ class Service:
 
     def rows(self, query: str = "", field: str = "both", regex: bool = False, case: bool = False,
              status=None, speaker: str = "", has_note: bool = False, sort: str = "order", desc: bool = False,
-             offset: int = 0, limit: int = 200) -> dict:
-        """A page of the project's lines for the table, with quality warnings for the lines shown."""
+             offset: int = 0, limit: int = 200, line_from: int = 0, line_to: int = 0) -> dict:
+        """A page of the project's lines for the table, with quality warnings for the lines shown.
+        line_from/line_to: only lines in that range of the # column (0 = no bound)."""
         if err := self._need_project():
             return err
         from .core import editor
         q = editor.Query(query, field, bool(regex), bool(case),
                          [status] if isinstance(status, str) and status else list(status or []),
-                         speaker, bool(has_note), sort if sort in editor.SORTS else "order", bool(desc))
+                         speaker, bool(has_note), sort if sort in editor.SORTS else "order", bool(desc),
+                         max(0, int(line_from or 0)), max(0, int(line_to or 0)))
         lines = self._lines()
         try:
             speakers = self._speaker_of() if (speaker or query) else {}
@@ -643,6 +645,15 @@ class Service:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         page = out[offset:offset + limit]
+        claims = self._claims()
+        if claims:
+            me, owner = self._sheets_me(), self._shared().get("owner", "")
+            from .core.gsheets import claim_at
+            for r in page:
+                c = claim_at(claims, r["n"])
+                if c:
+                    r["claim"] = {**c, "mine": c["name"] == me,
+                                  "blocked": bool(c.get("locked")) and me not in (c["name"], owner)}
         gloss = self._glossary()
         for r in page:
             # codes: the page shows them in its language ("issue.<code>")
@@ -656,7 +667,7 @@ class Service:
     def set_translation(self, src: str, ar: str) -> dict:
         """Typed by the user in the table: written even over a reviewed line (it stays reviewed only
         if the text did not change)."""
-        if err := self._need_project():
+        if err := self._need_project() or self._locked_out([src]):
             return err
         n = self._editor().change("تعديل ترجمة", [src], lambda tc: tc.set_lines({src: ar}, source="user", force=True))
         tc = self._tc()
@@ -668,7 +679,7 @@ class Service:
 
     def set_status(self, srcs: list[str], status: str) -> dict:
         from .core.editor import STATUSES
-        if err := self._need_project():
+        if err := self._need_project() or self._locked_out(srcs):
             return err
         if status not in STATUSES:
             return {"ok": False, "error": "حالة غير معروفة"}
@@ -693,13 +704,13 @@ class Service:
         return {"ok": True}
 
     def copy_source(self, srcs: list[str]) -> dict:
-        if err := self._need_project():
+        if err := self._need_project() or self._locked_out(srcs):
             return err
         return self._changed(self._editor().change(
             "نسخ الأصل", srcs, lambda tc: tc.set_lines({s: s for s in srcs}, source="user")))
 
     def clear_translation(self, srcs: list[str]) -> dict:
-        if err := self._need_project():
+        if err := self._need_project() or self._locked_out(srcs):
             return err
         return self._changed(self._editor().change(
             "مسح الترجمة", srcs, lambda tc: tc.set_lines({s: "" for s in srcs}, source="user")))
@@ -760,9 +771,10 @@ class Service:
                 "glossary": glossary_for(self._glossary(), [src]),
                 "similar": [{"src": l[0], "ar": l[1], "score": round(r * 100)} for r, l in sims if r >= 0.5]}
 
-    def translate_lines(self, which="untranslated", retranslate: bool = False) -> dict:
+    def translate_lines(self, which="untranslated", retranslate: bool = False, others: str = "skip") -> dict:
         """Translate lines of the open project: a list of lines, "untranslated" or "all"
-        (with retranslate: again, except reviewed lines)."""
+        (with retranslate: again, except reviewed lines). Lines in someone else's locked reservation
+        are never translated; in their unlocked reservations, only with others="include"."""
         if err := self._need_project():
             return err
         lines = self._lines()
@@ -774,6 +786,12 @@ class Service:
             texts = [l[0] for l in lines if l[2] != "reviewed"]
         else:
             texts = [l[0] for l in lines if l[2] == "untranslated"]
+        skip = self._others_lines(locked_only=others == "include")
+        if skip:
+            before = len(texts)
+            texts = [t for t in texts if t not in skip]
+            if before != len(texts):
+                self.log(f"تُركت {before - len(texts)} سطراً محجوزة لغيرك.")
         if not texts:
             return {"ok": False, "error": "لا أسطر للترجمة"}
         notes = None
@@ -2094,7 +2112,7 @@ class Service:
                 "me": self._sheets_me(), "linked": self._sheets_linked(), "mode": sh.get("mode") or ("oauth" if sh.get("sheet") else ""),
                 "sheet": sh.get("sheet", ""), "share_link": self._sheets_link() if script else "",
                 "url": sh.get("url") or (gsheets.url(sh["sheet"]) if sh.get("sheet") else ""), "owner": sh.get("owner", ""),
-                "auto": int(sh.get("auto") or 0), "last_sync": sh.get("last_sync", ""),
+                "auto": float(sh.get("auto") or 0), "last_sync": sh.get("last_sync", ""),
                 "last_stats": sh.get("last_stats") or {}}
 
     def sheets_client(self, path: str) -> dict:
@@ -2205,21 +2223,18 @@ class Service:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
 
-        def job():
-            api = gsheets.Script(link)
-            info = api.info()
-            me = self._sheets_me()
-            secrets.set(f"sheets_link:{self.project['id']}", [link])
-            self._set_shared(mode="script", sheet="", url=info.get("url", ""), owner=me, last_sync="", last_stats={})
-            if not info.get("rows"):
-                rows = [[str(i), src, v["ar"], v["status"], v["note"], v["updated"] or gsheets.now(), me]
-                        for i, (src, v) in enumerate(self._sheet_rows(me).items(), 1)]
-                self.log(f"أكتب {len(rows)} سطراً في الجدول…")
-                api.append(rows)
-                self._set_shared(last_sync=gsheets.now(), last_stats={"added": len(rows)})
-            self.log(f"رُبط المشروع بالجدول «{info.get('name', '')}» ✓")
-            return self.sheets_state()
-        return self._bg("sheets", self._sheets_job(job))
+        # check the link answers, link the project, and come back at once (the dialog shows it linked);
+        # the lines go up as an ordinary sync, with its progress bar
+        try:
+            info = gsheets.Script(link).info()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+        secrets.set(f"sheets_link:{self.project['id']}", [link])
+        self._set_shared(mode="script", sheet="", url=info.get("url", ""), owner=self._sheets_me(),
+                         last_sync="", last_stats={})
+        self.log(f"رُبط المشروع بالجدول «{info.get('name', '')}» ✓")
+        self.sheets_sync()
+        return self.sheets_state()
 
     def sheets_join(self, link: str, owner: str = "") -> dict:
         """A team member pasted the owner's link: check it answers and link the project."""
@@ -2239,7 +2254,7 @@ class Service:
     def sheets_auto(self, minutes: int) -> dict:
         if err := self._need_project():
             return err
-        self._set_shared(auto=max(0, int(minutes or 0)))
+        self._set_shared(auto=max(0.0, float(minutes or 0)))
         self._sheets_timer()
         return {"ok": True}
 
@@ -2254,8 +2269,11 @@ class Service:
         def job():
             me = self._sheets_me()
             api = self._sheets_backend()
-            remote = api.read()
-            out = gsheets.merge(self._sheet_rows(me), remote, sh.get("owner", ""), me)
+            remote, claims, version = api.read_all()
+            if claims is not None:
+                self._set_shared(claims=claims)
+            self._set_shared(script_version=version)
+            out = gsheets.merge(self._sheet_rows(me), remote, sh.get("owner", ""), me, self._locked_allowed())
             tc = self._tc()
             try:
                 groups: dict = {}
@@ -2269,15 +2287,143 @@ class Service:
             finally:
                 tc.close()
             if out["update"]:
-                api.update(out["update"])
+                self.log(f"أرسل {len(out['update'])} تعديلاً إلى الجدول…")
+                api.update(out["update"], self.progress)
             if out["append"]:
-                api.append(out["append"])
+                self.log(f"أضيف {len(out['append'])} سطراً إلى الجدول…")
+                api.append(out["append"], self.progress)
             st = out["stats"]
             self.log(f"مزامنة Google Sheets: سُحب {st['pulled']}، دُفع {st['pushed']}، أضيف {st['added']}، "
                      f"تعارض {st['conflicts']}" + (f" ({'، '.join(out['conflicts'][:5])})" if out["conflicts"] else ""))
             self._set_shared(last_sync=gsheets.now(), last_stats=st)
             return {"stats": st, "counts": projects.stats(self.project["id"])}
         return self._bg("sheets", self._sheets_job(job))
+
+    # reservations: who works on which line numbers (core/gsheets.py, the sheet's «Claims» tab)
+    def _claims(self) -> list:
+        return list(self._shared().get("claims") or []) if self.project else []
+
+    def _line_numbers(self) -> dict:
+        return {l[0]: i + 1 for i, l in enumerate(self._lines())}
+
+    def _others_lines(self, locked_only: bool = False) -> set:
+        """Sources in other people's reservations (only the locked ones, or all), that this user
+        may not change: the project's owner may change locked ones."""
+        claims = self._claims()
+        if not claims:
+            return set()
+        me, owner = self._sheets_me(), self._shared().get("owner", "")
+        take = [c for c in claims if c["name"] != me and (not locked_only or (c.get("locked") and me != owner))]
+        if not take:
+            return set()
+        out = set()
+        lines = self._lines()
+        for c in take:
+            for i in range(max(1, c["from"]), min(len(lines), c["to"]) + 1):
+                out.add(lines[i - 1][0])
+        return out
+
+    def _locked_out(self, srcs) -> dict | None:
+        """An error when any of these lines is in someone else's locked reservation."""
+        claims = [c for c in self._claims() if c.get("locked")]
+        if not claims:
+            return None
+        me, owner = self._sheets_me(), self._shared().get("owner", "")
+        if me == owner:
+            return None
+        from .core.gsheets import claim_at
+        nums = self._line_numbers()
+        for src in srcs:
+            c = claim_at(claims, nums.get(src, 0))
+            if c and c["name"] != me:
+                return {"ok": False, "error": f"السطر {nums[src]} محجوز ومقفل لـ {c['name']}", "locked_by": c["name"]}
+        return None
+
+    def _locked_allowed(self) -> dict:
+        """{source: names allowed to change it} for lines in locked reservations (for the sync)."""
+        owner = self._shared().get("owner", "")
+        out = {}
+        lines = self._lines()
+        for c in self._claims():
+            if c.get("locked"):
+                for i in range(max(1, c["from"]), min(len(lines), c["to"]) + 1):
+                    out[lines[i - 1][0]] = {c["name"], owner}
+        return out
+
+    def claims_state(self) -> dict:
+        from .core import gsheets
+        sh = self._shared()
+        linked = self._sheets_linked() if self.project else False
+        supported = linked and (sh.get("mode") != "script" or int(sh.get("script_version") or 1) >= 2)
+        me = self._sheets_me()
+        return {"ok": True, "linked": linked, "supported": supported, "claims": self._claims(), "me": me,
+                "owner": sh.get("owner", ""), "is_owner": bool(sh.get("owner")) and me == sh.get("owner"),
+                "color": self.cfg.get("sheets_color") or gsheets.color_for(me), "palette": gsheets.PALETTE,
+                "lines": len(self._lines()) if self.project else 0}
+
+    def claims_refresh(self) -> dict:
+        if err := self._need_project():
+            return err
+        try:
+            api = self._sheets_backend()
+            _rows, claims, version = api.read_all()
+        except Exception as e:  # noqa: BLE001
+            from .core import gsheets
+            return {"ok": False, "error": gsheets.explain(e)}
+        self._set_shared(claims=claims or [], script_version=version)
+        return self.claims_state()
+
+    def claim_save(self, claim: dict) -> dict:
+        """Reserve lines from..to (a new reservation, or change one: its owner or the project's owner)."""
+        from .core import gsheets
+        if err := self._need_project():
+            return err
+        st = self.claims_state()
+        if not st["supported"]:
+            return {"ok": False, "error": "حدّث كود الجدول أولاً (نافذة المشاركة)"}
+        try:
+            a, b = int(claim.get("from") or 0), int(claim.get("to") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "أرقام الأسطر غير صحيحة"}
+        a, b = min(a, b), max(a, b)
+        if a < 1 or b > st["lines"]:
+            return {"ok": False, "error": f"الأسطر من 1 إلى {st['lines']}"}
+        me = st["me"]
+        old = next((c for c in st["claims"] if c["id"] == claim.get("id")), None)
+        if old and old["name"] != me and not st["is_owner"]:
+            return {"ok": False, "error": f"هذا الحجز لـ {old['name']}: يغيّره هو أو صاحب المشروع"}
+        color = claim.get("color") or (old or {}).get("color") or st["color"]
+        if claim.get("color") and (not old or old["name"] == me):
+            self.save_settings({"sheets_color": claim["color"]})
+        new = {"id": claim.get("id") or gsheets.new_claim_id(), "name": old["name"] if old else me, "from": a, "to": b,
+               "color": color, "locked": bool(claim.get("locked")), "updated": gsheets.now()}
+        try:
+            claims = self._sheets_backend().claim_put(new)
+        except gsheets.ClaimOverlap as e:
+            return {"ok": False, "error": str(e), "claim": e.claim}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": gsheets.explain(e)}
+        self._set_shared(claims=claims)
+        self.log(f"حُجزت الأسطر {a}–{b} لـ {new['name']}" + (" (مقفلة)" if new["locked"] else ""))
+        return {**self.claims_state(), "claim": new}
+
+    def claim_release(self, cid: str) -> dict:
+        from .core import gsheets
+        if err := self._need_project():
+            return err
+        st = self.claims_state()
+        old = next((c for c in st["claims"] if c["id"] == cid), None)
+        if not old:
+            return self.claims_state()
+        if old["name"] != st["me"] and not st["is_owner"]:
+            return {"ok": False, "error": f"هذا الحجز لـ {old['name']}: يحرّره هو أو صاحب المشروع"}
+        try:
+            claims = self._sheets_backend().claim_del(cid)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": gsheets.explain(e)}
+        self._set_shared(claims=claims)
+        self.log(f"حُرّرت الأسطر {old['from']}–{old['to']}")
+        return self.claims_state()
 
     def _sheets_timer(self) -> None:
         """Automatic sync every N minutes for the open project (skipped while another job runs)."""
@@ -2288,10 +2434,10 @@ class Service:
 
         def loop():
             while True:
-                _t.sleep(30)
+                _t.sleep(10)
                 try:
                     sh = self._shared()
-                    mins = int(sh.get("auto") or 0)
+                    mins = float(sh.get("auto") or 0)
                     if not (self.project and mins and self._sheets_linked()) or self._busy:
                         continue
                     last = sh.get("last_sync") or ""

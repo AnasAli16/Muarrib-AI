@@ -76,7 +76,9 @@
         <button class="btn" id="btnScan"><i data-icon="scan-search"></i><span data-i18n="ed.scan"></span></button>
         <button class="btn" id="btnExport"><i data-icon="upload"></i><span data-i18n="ed.export"></span></button>
         <button class="btn" id="btnImportTr"><i data-icon="download"></i><span data-i18n="ed.import"></span></button>
-        <button class="btn icon" id="btnSheets" data-i18n-title="sh.title"><i data-icon="sheet"></i></button>
+        <button class="btn" id="btnSheets" data-i18n-title="sh.title"><i data-icon="share-2"></i><span data-i18n="sh.share"></span></button>
+        <button class="btn hidden" id="btnClaims" data-i18n-title="cl.title"><i data-icon="users"></i><span data-i18n="cl.short"></span></button>
+        <button class="btn hidden" id="btnSync" data-i18n-title="sh.sync"><i data-icon="refresh-ccw"></i><span data-i18n="sh.syncShort"></span></button>
         <div class="split">
           <button class="btn primary" id="btnTranslate"><i data-icon="sparkles"></i><span data-i18n="ed.translateUntranslated"></span></button>
           <button class="btn primary" id="btnTranslateMenu"><i data-icon="chevron-down" class="sm"></i></button>
@@ -150,6 +152,9 @@
             <button class="btn sm" id="edRegex" data-i18n-title="ed.regex">.*</button>
             <button class="btn sm" id="edCase" data-i18n-title="ed.case">Aa</button>
             <button class="btn sm" id="edNotes" data-i18n-title="ed.withNotes"><i data-icon="message-square" class="sm"></i></button>
+            <div class="ed-range" data-i18n-title="ed.rangeTip"><span class="xs muted" data-i18n="ed.lines"></span>
+              <input class="input sm num" type="number" min="1" id="edFrom" data-i18n-ph="ed.from"><span class="xs muted">–</span>
+              <input class="input sm num" type="number" min="1" id="edTo" data-i18n-ph="ed.to"></div>
             <select class="input" id="edSort" style="width:auto">
               <option value="order" data-i18n="ed.sortOrder"></option>
               <option value="src" data-i18n="ed.sortSrc"></option>
@@ -182,6 +187,7 @@
             <button class="btn sm ghost" data-bulk="translate"><i data-icon="sparkles" class="sm"></i><span data-i18n="ed.translateSel"></span></button>
             <button class="btn sm ghost" data-bulk="reviewed"><i data-icon="lock" class="sm"></i><span data-i18n="ed.markReviewed"></span></button>
             <button class="btn sm ghost" data-bulk="status"><i data-icon="tag" class="sm"></i><span data-i18n="ed.setStatus"></span><i data-icon="chevron-down" class="sm"></i></button>
+            <button class="btn sm ghost hidden" data-bulk="claim" id="bulkClaim"><i data-icon="bookmark" class="sm"></i><span data-i18n="cl.reserve"></span></button>
             <button class="btn sm ghost" data-bulk="copy"><i data-icon="copy" class="sm"></i><span data-i18n="ed.copySrc"></span></button>
             <button class="btn sm ghost" data-bulk="clear"><i data-icon="eraser" class="sm"></i><span data-i18n="ed.clear"></span></button>
             <button class="btn sm ghost icon" data-bulk="none" data-i18n-title="common.cancel"><i data-icon="x" class="sm"></i></button>
@@ -780,8 +786,8 @@
       <div class="hint" id="shOwnerText"></div>
       <div class="xs muted" id="shLast"></div>
       <div class="row gap-2"><button class="btn primary" id="shSync"><i data-icon="refresh-ccw" class="sm"></i><span data-i18n="sh.sync"></span></button>
-        <span class="grow"></span><label class="small" data-i18n="sh.auto"></label>
-        <select class="input sm" id="shAuto" style="width:auto"><option value="0" data-i18n="sh.autoOff"></option><option value="5">5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
+        <span class="grow"></span><label class="small" data-i18n="sh.autoSync"></label>
+        <select class="input sm" id="shAuto" style="width:auto"><option value="0" data-i18n="sh.autoOff"></option><option value="0.5" data-i18n="sh.every30s"></option><option value="1" data-i18n="sh.every1"></option><option value="2" data-i18n="sh.every2"></option><option value="5" data-i18n="sh.every5"></option><option value="15" data-i18n="sh.every15"></option><option value="30" data-i18n="sh.every30"></option><option value="60" data-i18n="sh.every60"></option></select></div>
       <div class="row"><button class="btn sm ghost danger-text" id="shUnlink"><i data-icon="unlink" class="sm"></i><span data-i18n="sh.unlink"></span></button></div>
     </div>
 
@@ -832,6 +838,30 @@
   </div>
 </dialog>
 
+<dialog class="modal" id="dlgClaims">
+  <div class="modal-head"><i data-icon="users"></i><h2 data-i18n="cl.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <p class="small text-2" data-i18n="cl.intro"></p>
+    <div class="alert warn hidden" id="clOld"><i data-icon="triangle-alert"></i><div class="col gap-2"><div data-i18n="cl.oldScript"></div>
+      <div><button class="btn sm" id="clCopyCode"><i data-icon="copy" class="sm"></i><span data-i18n="sh.s2btn"></span></button></div></div></div>
+    <div class="col gap-2" id="clList"></div>
+  </div>
+  <div class="modal-foot"><button class="btn ghost" id="clRefresh"><i data-icon="refresh-ccw" class="sm"></i><span data-i18n="cl.refresh"></span></button><span class="grow"></span>
+    <button class="btn primary" id="clNew"><i data-icon="bookmark" class="sm"></i><span data-i18n="cl.new"></span></button></div>
+</dialog>
+
+<dialog class="modal" id="dlgClaim">
+  <div class="modal-head"><i data-icon="bookmark"></i><h2 id="cfTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <div class="row gap-3"><div class="field grow"><label data-i18n="cl.from"></label><input class="input num" type="number" min="1" id="cfFrom"></div>
+      <div class="field grow"><label data-i18n="cl.to"></label><input class="input num" type="number" min="1" id="cfTo"></div></div>
+    <div class="setting" style="padding:0;border:0"><div><div class="bold small"><span data-i18n="cl.lock"></span></div><div class="hint" data-i18n="cl.lockHint"></div></div><button class="toggle" id="cfLock"></button></div>
+    <div class="field" id="cfColorBox"><label data-i18n="cl.color"></label><div class="row gap-2 wrap" id="cfColors"></div></div>
+  </div>
+  <div class="modal-foot"><button class="btn ghost danger-text hidden" id="cfFree"><i data-icon="unlock" class="sm"></i><span data-i18n="cl.free"></span></button><span class="grow"></span>
+    <button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="cfSave"><i data-icon="check" class="sm"></i><span data-i18n="cl.reserve"></span></button></div>
+</dialog>
+
 <dialog class="modal" id="dlgClear">
   <div class="modal-head"><i data-icon="trash-2"></i><h2 data-i18n="clear.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body"><p class="small text-2" data-i18n="clear.text"></p><div class="col gap-3" id="clearKinds"></div></div>
@@ -880,6 +910,7 @@
 <script src="pages/sizebar.js"></script>
 <script src="pages/exchange.js"></script>
 <script src="pages/sheets.js"></script>
+<script src="pages/claims.js"></script>
 <script src="pages/qa.js"></script>
 <script src="pages/engines.js"></script>
 <script src="pages/settings.js"></script>

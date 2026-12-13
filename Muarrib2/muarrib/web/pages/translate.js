@@ -25,6 +25,7 @@ Pages.translate = {
   init() {
     $("#edSearch").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 250); };
     $("#edField").onchange = $("#edSort").onchange = () => this.reload();
+    $("#edFrom").oninput = $("#edTo").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 300); };
     const tog = (id, key) => { $(id).onclick = () => { this[key] = !this[key]; $(id).classList.toggle("primary", this[key]); this.reload(); }; };
     tog("#edRegex", "regex"); tog("#edCase", "case"); tog("#edNotes", "notes");
     $("#stChips").onclick = (e) => { const c = e.target.closest(".chip"); if (c) { this.status = c.dataset.st; this.renderChips(); this.reload(); } };
@@ -76,6 +77,7 @@ Pages.translate = {
   show() {
     const p = App.project;
     if (!p) return;
+    Sheets.refresh();  // the toolbar's sync button and the reservations
     const tgt = p.target_lang || "ar";
     $("#tgtLangLabel").textContent = `(${langName(tgt)})`;
     $("#srcLangLabel").textContent = `(${langName(p.source_lang)})`;
@@ -85,6 +87,8 @@ Pages.translate = {
     this.reload();
   },
   relabel() { this.renderChips(); this.render(); if (this.cur) this.showSide(this.cur); },
+  range() { return [+$("#edFrom").value || 0, +$("#edTo").value || 0]; },
+  setRange(a, b) { $("#edFrom").value = a || ""; $("#edTo").value = b || ""; this.reload(); },
   query() {
     return [$("#edSearch").value, $("#edField").value, this.regex, this.case, this.status ? [this.status] : [], "", this.notes, $("#edSort").value, false];
   },
@@ -104,7 +108,7 @@ Pages.translate = {
     this.offset = 0; this.loading = true;
     if (!keepScroll) $("#gridBody").innerHTML = this.skeleton();
     const seq = (this.seq = (this.seq || 0) + 1);  // a newer reload wins over an older one still running
-    const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200)), quiet("counts")]);
+    const [r, c] = await Promise.all([quiet("rows", ...this.query(), 0, Math.max(200, keepScroll ? this.rows.length : 200), ...this.range()), quiet("counts")]);
     if (seq !== this.seq) return;
     this.loading = false;
     if (c?.ok) this.setCounts(c);
@@ -116,7 +120,7 @@ Pages.translate = {
   async more() {
     if (this.loading || this.offset >= this.matched) return;
     this.loading = true;
-    const r = await quiet("rows", ...this.query(), this.offset, 200);
+    const r = await quiet("rows", ...this.query(), this.offset, 200, ...this.range());
     this.loading = false;
     if (!r?.ok) return;
     this.rows = this.rows.concat(r.rows);
@@ -144,8 +148,9 @@ Pages.translate = {
   rowHtml(r) {
     const cls = [this.sel.has(r.src) ? "sel" : "", this.cur === r.src ? "cur" : "", r.status === "reviewed" ? "locked" : "", r.issues?.length ? "warn" : ""].join(" ");
     const ar = r.ar ? tokens(r.ar) : `<span class="ph">${esc(t("ed.clickToTranslate"))}</span>`;
-    const st = `<span class="badge st st-${r.status}">${r.status === "reviewed" ? icon("lock", "sm") : ""}${esc(t("st." + r.status))}</span>`;
-    return `<tr class="${cls}" data-src="${esc(r.src)}">
+    const st = `<span class="badge st st-${r.status}">${r.status === "reviewed" ? icon("lock", "sm") : ""}${esc(t("st." + r.status))}</span>`
+      + (r.claim ? `<span class="claim-chip${r.claim.mine ? " mine" : ""}" style="--cl:${esc(r.claim.color || "#6366f1")}" title="${esc(t(r.claim.locked ? "cl.chipLocked" : "cl.chip", { n: r.claim.name }))}">${r.claim.locked ? icon("lock", "sm") : ""}${esc(r.claim.name)}</span>` : "");
+    return `<tr class="${cls}${r.claim ? " claimed" : ""}" data-src="${esc(r.src)}"${r.claim ? ` style="--cl:${esc(r.claim.color || "#6366f1")}"` : ""}>
       <td><input type="checkbox" ${this.sel.has(r.src) ? "checked" : ""}></td>
       <td class="num">${r.n}</td>
       <td class="src${this.srcRtl ? " rtl-src" : ""}">${r.speaker ? `<span class="meta">${esc(r.speaker)}</span>` : ""}${tokens(r.src)}</td>
@@ -232,10 +237,11 @@ Pages.translate = {
     this.select(n.src);
     this.trOf(n.src)?.scrollIntoView({ block: "nearest" });
   },
-  edit(src) {
+  async edit(src) {
     const tr = this.trOf(src);
     const r = this.rowOf(src);
     if (!tr || !r || this.editing === src) return;
+    if (!(await Claims.mayEdit(r))) return;
     this.editing = src;
     const td = tr.querySelector("td.ar");
     td.innerHTML = `<textarea data-size>${esc(r.ar)}</textarea>`;
@@ -262,6 +268,7 @@ Pages.translate = {
     if (tr && r) tr.outerHTML = this.rowHtml(r);
   },
   async save(src, ar) {
+    if (!(await Claims.mayEdit(this.rowOf(src)))) return this.repaint(src);
     const r = await call("set_translation", src, ar);
     if (!r?.ok) return;
     const row = this.rowOf(src);
@@ -306,16 +313,21 @@ Pages.translate = {
     if (what === "reviewed") return this.setStatus(srcs, "reviewed");
     if (what === "status") return this.statusMenu(srcs, btn);
     if (what === "copy") return this.copySrc(srcs);
+    if (what === "claim") return Claims.reserveSelection();
     if (what === "clear") return this.clear(srcs);
   },
   async translate(which) {
     if (App.busy) return toast(t("status.busyNow"), "err");
     if (!(await this.namesFirst())) return;
-    await call("translate_lines", which, false);
+    const others = await Claims.othersChoice();
+    if (!others) return;
+    await call("translate_lines", which, false, others);
   },
   async translateAll() {
     const yes = await ask({ title: t("ed.translateAll"), text: t("ed.translateAllText"), yes: t("ed.translateAll") });
-    if (yes && (await this.namesFirst())) call("translate_lines", "all", true);
+    if (!yes || !(await this.namesFirst())) return;
+    const others = await Claims.othersChoice();
+    if (others) call("translate_lines", "all", true, others);
   },
   // Names found and approved first make every line use the same Arabic names. Asked once per project
   // while Muarrib is open; "go on" translates without them.

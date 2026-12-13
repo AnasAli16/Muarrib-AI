@@ -5,6 +5,41 @@
 const TOKEN = "__TOKEN__";
 const SHEET = "Translations";
 const HEADER = ["ID", "Source", "Translation", "Status", "Note", "Updated", "By"];
+const VERSION = 2;
+const CLAIMS = "Claims";
+const CLAIM_HEADER = ["ID", "Name", "From", "To", "Color", "Locked", "Updated"];
+
+// Reserved line ranges: who works on which lines (Muarrib shows their name and color on them)
+function claimsSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(CLAIMS);
+  if (!sh) {
+    sh = ss.insertSheet(CLAIMS);
+    sh.getRange("A:G").setNumberFormat("@");
+    sh.getRange(1, 1, 1, CLAIM_HEADER.length).setValues([CLAIM_HEADER]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function readClaims_() {
+  const sh = claimsSheet_();
+  const n = sh.getLastRow();
+  if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, CLAIM_HEADER.length).getDisplayValues()
+    .filter((r) => r[0])
+    .map((r) => ({ id: r[0], name: r[1], from: +r[2], to: +r[3], color: r[4], locked: r[5] === "yes", updated: r[6] }));
+}
+
+function writeClaims_(list) {
+  const sh = claimsSheet_();
+  const n = sh.getLastRow();
+  if (n > 1) sh.getRange(2, 1, n - 1, CLAIM_HEADER.length).clearContent();
+  if (list.length) {
+    sh.getRange(2, 1, list.length, CLAIM_HEADER.length).setNumberFormat("@").setValues(
+      list.map((c) => [c.id, c.name, String(c.from), String(c.to), c.color || "", c.locked ? "yes" : "", c.updated || ""]));
+  }
+}
 
 function sheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -36,11 +71,11 @@ function doPost(e) {
     const sh = sheet_();
     const last = sh.getLastRow();
     if (req.action === "info") {
-      return out_({ ok: true, name: ss.getName(), url: ss.getUrl(), rows: Math.max(0, last - 1), version: 1 });
+      return out_({ ok: true, name: ss.getName(), url: ss.getUrl(), rows: Math.max(0, last - 1), version: VERSION });
     }
     if (req.action === "read") {
       const rows = last > 1 ? sh.getRange(2, 1, last - 1, HEADER.length).getDisplayValues() : [];
-      return out_({ ok: true, rows: rows });
+      return out_({ ok: true, rows: rows, claims: readClaims_(), version: VERSION });
     }
     if (req.action === "update") { // [[row number, [7 values]], ...]
       const ups = req.rows || [];
@@ -64,6 +99,25 @@ function doPost(e) {
         sh.getRange(start, 1, rows.length, HEADER.length).setNumberFormat("@").setValues(rows);
       }
       return out_({ ok: true });
+    }
+    if (req.action === "claims") {
+      return out_({ ok: true, claims: readClaims_() });
+    }
+    if (req.action === "claim_put") { // add or change one range; refused if it overlaps someone else's
+      const c = req.claim;
+      const list = readClaims_();
+      const clash = list.find((o) => o.id !== c.id && o.name !== c.name && o.from <= c.to && c.from <= o.to);
+      if (clash) return out_({ ok: false, error: "overlap", claim: clash, claims: list });
+      const i = list.findIndex((o) => o.id === c.id);
+      if (i >= 0) list[i] = c; else list.push(c);
+      list.sort((a, b) => a.from - b.from);
+      writeClaims_(list);
+      return out_({ ok: true, claims: list });
+    }
+    if (req.action === "claim_del") {
+      const list = readClaims_().filter((o) => o.id !== req.id);
+      writeClaims_(list);
+      return out_({ ok: true, claims: list });
     }
     return out_({ ok: false, error: "unknown action" });
   } finally {

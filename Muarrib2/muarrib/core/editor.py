@@ -53,6 +53,8 @@ class Query:
     has_note: bool = False
     sort: str = "order"
     desc: bool = False
+    start: int = 0               # line numbers (the # column, the game's order), 0 = no bound
+    end: int = 0
 
 
 def filter_rows(lines, q: Query, speakers: dict[str, str] | None = None) -> list[dict]:
@@ -61,6 +63,8 @@ def filter_rows(lines, q: Query, speakers: dict[str, str] | None = None) -> list
     statuses = set(q.status or [])
     out = []
     for i, (src, ar, st, note, updated, seq) in enumerate(lines):
+        if (q.start and i + 1 < q.start) or (q.end and i + 1 > q.end):
+            continue
         ar = ar or ""
         if statuses and st not in statuses:
             continue

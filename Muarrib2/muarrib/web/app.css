@@ -603,3 +603,17 @@ html[dir="rtl"] .bulkbar { padding: 6px 14px 6px 8px; }
 .sh-steps li::marker { font-weight: 700; color: var(--accent); }
 .sh-steps .btn { margin-inline-start: 6px; vertical-align: middle; }
 .sh-steps b { color: var(--text); }
+
+.ed-range { display: flex; align-items: center; gap: 4px; }
+.ed-range input { width: 72px; }
+
+/* ---------------------------------------------------------------- line reservations */
+.claim-chip { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; padding: 1px 7px; border-radius: 999px;
+  font-size: var(--fs-xs); font-weight: 600; color: var(--cl); background: color-mix(in srgb, var(--cl) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cl) 45%, transparent); white-space: nowrap; }
+.claim-chip.mine { background: color-mix(in srgb, var(--cl) 24%, transparent); }
+table.grid tr.claimed td.num { background: color-mix(in srgb, var(--cl) 18%, transparent); color: var(--text); }
+.cl-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.cl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--cl); flex-shrink: 0; }
+.cf-color { width: 28px; height: 28px; border-radius: 50%; background: var(--cl); border: 2px solid transparent; cursor: pointer; }
+.cf-color.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg-surface) inset; }

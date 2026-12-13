@@ -28,12 +28,14 @@ def now() -> str:
 
 
 # ------------------------------------------------------------------------------------------- merging
-def merge(local: dict, remote: list[list[str]], owner: str, me: str) -> dict:
+def merge(local: dict, remote: list[list[str]], owner: str, me: str, allowed: dict | None = None) -> dict:
     """local: {source: {"ar", "status", "note", "updated"}} (the project's lines, in order).
     remote: the sheet's rows after the header (lists of up to 7 strings).
     owner: who may change reviewed lines (the project's owner); me: this user.
     Returns {"pull": {src: {...}}, "update": {row_number: row}, "append": [row], "conflicts": [src],
-    "stats": {...}}; row numbers count from 1 with the header as row 1."""
+    "stats": {...}}; row numbers count from 1 with the header as row 1.
+    allowed: {source: names} for lines in a locked reservation: only those names change them."""
+    allowed = allowed or {}
     pull, update, append, conflicts = {}, {}, [], []
     seen = set()
     stats = {"pulled": 0, "pushed": 0, "added": 0, "conflicts": 0, "unknown": 0, "same": 0}
@@ -63,7 +65,11 @@ def merge(local: dict, remote: list[list[str]], owner: str, me: str) -> dict:
             local_newer = False  # nothing here yet: the sheet's translation
         if not rv["ar"].strip() and (lv.get("ar") or "").strip():
             local_newer = True
+        who = allowed.get(src)
         if local_newer:
+            if who is not None and me not in who:  # locked by someone else's reservation
+                conflicts.append(src)
+                continue
             # a reviewed row in the sheet changes only by the owner
             if rv["status"] == "reviewed" and not is_owner:
                 conflicts.append(src)
@@ -71,6 +77,9 @@ def merge(local: dict, remote: list[list[str]], owner: str, me: str) -> dict:
             update[i + 2] = row_of(src, lv, r[0] or i + 1)
             stats["pushed"] += 1
         else:
+            if who is not None and rv["by"] not in who:
+                conflicts.append(src)
+                continue
             # a reviewed line here changes only when the owner changed it in the sheet
             if lv.get("status") == "reviewed" and rv["by"] != owner:
                 conflicts.append(src)
@@ -301,6 +310,14 @@ def split_link(link: str) -> tuple[str, str]:
     return url, token
 
 
+class ClaimOverlap(RuntimeError):
+    """A reservation that overlaps someone else's (its claim says whose)."""
+
+    def __init__(self, claim: dict):
+        self.claim = claim
+        super().__init__(f"الأسطر {claim.get('from')}–{claim.get('to')} محجوزة لـ {claim.get('name', '')}")
+
+
 class Script:
     """The sheet through its Apps Script web app."""
 
@@ -323,6 +340,8 @@ class Script:
             raise RuntimeError("الرابط لا يعمل: في Apps Script اختر Deploy ← Manage deployments وتأكد أن "
                                "Who has access = Anyone، ثم انسخ رابط Web app من جديد") from None
         if not data.get("ok"):
+            if data.get("error") == "overlap":
+                raise ClaimOverlap(data.get("claim") or {})
             if data.get("error") == "token":
                 raise RuntimeError("الرمز في الرابط لا يطابق الكود في الجدول: انسخ الكود والرابط من مُعرّب من جديد")
             raise RuntimeError(f"الجدول رفض الطلب: {data.get('error')}")
@@ -332,20 +351,58 @@ class Script:
         return self._call("info")
 
     def read(self) -> list[list[str]]:
-        return self._call("read").get("rows", [])
+        return self.read_all()[0]
 
-    def update(self, rows: dict[int, list[str]]) -> None:
+    def read_all(self) -> tuple[list, list | None, int]:
+        """(rows, reservations or None for a version-1 script, the script's version)."""
+        d = self._call("read")
+        return d.get("rows", []), d.get("claims"), int(d.get("version") or 1)
+
+    def claims(self) -> list[dict]:
+        return self._call("claims").get("claims", [])
+
+    def claim_put(self, claim: dict) -> list[dict]:
+        try:
+            return self._call("claim_put", claim=claim).get("claims", [])
+        except RuntimeError as e:
+            if "overlap" in str(e):
+                raise ClaimOverlap(getattr(e, "claim", None) or {}) from None
+            raise
+
+    def claim_del(self, cid: str) -> list[dict]:
+        return self._call("claim_del", id=cid).get("claims", [])
+
+    def update(self, rows: dict[int, list[str]], progress=None) -> None:
         items = sorted(rows.items())
-        for i in range(0, len(items), 5000):
-            self._call("update", rows=[[n, r] for n, r in items[i:i + 5000]])
+        for i in range(0, len(items), 2000):
+            self._retry("update", rows=[[n, r] for n, r in items[i:i + 2000]])
+            if progress:
+                progress(min(i + 2000, len(items)), len(items))
 
-    def append(self, rows: list[list[str]]) -> None:
-        for i in range(0, len(rows), 5000):
-            self._call("append", rows=rows[i:i + 5000])
+    CHUNK = 2000
+
+    def _retry(self, action, **kw):
+        """A call tried up to 3 times (Google sometimes drops one of many calls)."""
+        import time
+        for i in range(3):
+            try:
+                return self._call(action, **kw)
+            except RuntimeError as e:
+                if i == 2 or "الرمز" in str(e) or "Anyone" in str(e):
+                    raise
+                time.sleep(3 * (i + 1))
+
+    def append(self, rows: list[list[str]], progress=None) -> None:
+        for i in range(0, len(rows), self.CHUNK):
+            self._retry("append", rows=rows[i:i + self.CHUNK])
+            if progress:
+                progress(min(i + self.CHUNK, len(rows)), len(rows))
 
 
 class OAuthSheet:
     """The sheet through the user's own Google Cloud client (the advanced way)."""
+    CLAIMS = "Claims"
+    CLAIM_HEADER = ["ID", "Name", "From", "To", "Color", "Locked", "Updated"]
 
     def __init__(self, sid: str):
         self.sid = sid
@@ -353,8 +410,85 @@ class OAuthSheet:
     def read(self):
         return read_rows(self.sid)
 
-    def update(self, rows):
+    def read_all(self):
+        return read_rows(self.sid), self.claims(), 2
+
+    def claims(self) -> list[dict]:
+        try:
+            vals = _service().values().get(spreadsheetId=self.sid, range=f"{self.CLAIMS}!A2:G").execute().get("values", [])
+        except Exception as e:  # noqa: BLE001 - no Claims tab yet
+            if "Unable to parse range" in str(e):
+                return []
+            raise
+        return [claim_from_row(r) for r in vals if r and r[0]]
+
+    def _write_claims(self, claims: list[dict]) -> list[dict]:
+        sh = _service()
+        try:
+            sh.batchUpdate(spreadsheetId=self.sid, body={"requests": [{"addSheet": {"properties": {"title": self.CLAIMS}}}]}).execute()
+        except Exception:  # noqa: BLE001 - already there
+            pass
+        sh.values().clear(spreadsheetId=self.sid, range=f"{self.CLAIMS}!A1:G").execute()
+        sh.values().update(spreadsheetId=self.sid, range=f"{self.CLAIMS}!A1", valueInputOption="RAW",
+                           body={"values": [self.CLAIM_HEADER] + [claim_to_row(c) for c in claims]}).execute()
+        return claims
+
+    def claim_put(self, claim: dict) -> list[dict]:
+        cur = self.claims()
+        clash = overlap(cur, claim)
+        if clash:
+            raise ClaimOverlap(clash)
+        cur = [c for c in cur if c["id"] != claim["id"]] + [claim]
+        return self._write_claims(sorted(cur, key=lambda c: c["from"]))
+
+    def claim_del(self, cid: str) -> list[dict]:
+        return self._write_claims([c for c in self.claims() if c["id"] != cid])
+
+    def update(self, rows, progress=None):
         update_rows(self.sid, rows)
 
-    def append(self, rows):
+    def append(self, rows, progress=None):
         append_rows(self.sid, rows)
+
+
+# ------------------------------------------------------------------------------------------- reservations
+# Who works on which lines: ranges of line numbers (the editor's # column, the game's order).
+PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#ec4899", "#84cc16", "#a855f7"]
+
+
+def color_for(name: str) -> str:
+    return PALETTE[sum(map(ord, name or "")) % len(PALETTE)]
+
+
+def claim_from_row(r: list) -> dict:
+    r = (list(r) + [""] * 7)[:7]
+    try:
+        a, b = int(r[2] or 0), int(r[3] or 0)
+    except ValueError:
+        a = b = 0
+    return {"id": r[0], "name": r[1], "from": a, "to": b, "color": r[4], "locked": r[5] == "yes", "updated": r[6]}
+
+
+def claim_to_row(c: dict) -> list[str]:
+    return [c["id"], c["name"], str(c["from"]), str(c["to"]), c.get("color") or "", "yes" if c.get("locked") else "",
+            c.get("updated") or ""]
+
+
+def overlap(claims: list[dict], new: dict) -> dict | None:
+    """Someone else's reservation that shares lines with `new` (one's own ranges may touch)."""
+    for c in claims:
+        if c["id"] != new.get("id") and c["name"] != new["name"] and c["from"] <= new["to"] and new["from"] <= c["to"]:
+            return c
+    return None
+
+
+def claim_at(claims: list[dict], n: int) -> dict | None:
+    for c in claims:
+        if c["from"] <= n <= c["to"]:
+            return c
+    return None
+
+
+def new_claim_id() -> str:
+    import os
+    return os.urandom(6).hex()

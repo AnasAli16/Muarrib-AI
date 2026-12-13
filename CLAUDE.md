@@ -14,7 +14,8 @@
   لا في `settings.json`. المحرك لكل مشروع (`project.settings.provider`) أو الافتراضي (`provider`)، والسلسلة الاحتياطية `fallback`.
 - الاستيراد والتصدير `core/exchange.py` (xlsx/csv/json/po/xliff/tmx/srt…)، والمشروع المشترك `core/gsheets.py`: الطريقة السهلة
   كود Apps Script (`gsheets_script.gs`) يلصقه صاحب المشروع في جدوله، والفريق يلصق «رابط الفريق» (رابط Web app + `#` + رمز)؛
-  والمتقدمة ملف OAuth client من المستخدم. الروابط والرموز مشفّرة؛ `merge` دالة نقية: الأحدث يفوز، والمدقق لا يغيّره إلا صاحب المشروع).
+  والمتقدمة ملف OAuth client من المستخدم. الروابط والرموز مشفّرة؛
+  حجز الأسطر بأرقام عمود # في ورقة `Claims` (كود الجدول v2): المقفل لا يغيّره إلا صاحب الحجز وصاحب المشروع؛ `merge` دالة نقية: الأحدث يفوز، والمدقق لا يغيّره إلا صاحب المشروع).
 - الاختبارات: `python -X utf8 -m unittest discover -s tests` من `Muarrib2`.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
   (الخدمة الحقيقية، والمشاريع والإعدادات في مجلد مؤقت؛ `--real` للحقيقية).
