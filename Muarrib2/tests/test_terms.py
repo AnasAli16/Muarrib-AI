@@ -119,3 +119,17 @@ class WarningsNeedReview(unittest.TestCase):
                 o.close()
             finally:
                 C.set_checker(None)
+
+
+class Confirmed(unittest.TestCase):
+    def test_user_confirmed_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            tc = TranslationCache(path=Path(d) / "p.db")
+            tc.set_lines({"Open the menu": "افتح menu", "Quit": "Quit"})
+            self.assertEqual(tc.confirmed(), set())
+            tc.set_status(["Open the menu"], "translated", source="user")
+            tc.set_status(["Quit"], "copied", source="user")
+            self.assertEqual(tc.confirmed(), {"Open the menu", "Quit"})
+            tc.set_lines({"Open the menu": "افتح القائمة"})  # a new text: no longer the user's decision
+            self.assertEqual(tc.confirmed(), {"Quit"})
+            tc.close()

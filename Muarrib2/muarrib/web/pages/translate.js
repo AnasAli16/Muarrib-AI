@@ -317,12 +317,15 @@ Pages.translate = {
   // original in its place, so both ask first
   async setLineStatus(st) {
     const d = this.sideLine;
-    if (!d || !this.cur || st === d.status) return;
+    if (!d || !this.cur) return;
+    // clicking the current «translated» / «copied» confirms it: its warnings go away
+    if (st === d.status) return ["translated", "copied"].includes(st) ? this.setStatus([this.cur], st) : undefined;
     if (st === "untranslated" && d.ar.trim()) {
       if (!(await ask({ title: t("ed.clearTitle"), text: t("ed.clearText"), yes: t("ed.clear"), danger: true }))) return;
       return this.clear([this.cur]);
     }
     if (st === "copied") {
+      if (d.ar.trim() === d.src.trim()) return this.setStatus([this.cur], "copied");
       if (d.ar.trim() && !(await ask({ title: t("ed.copyTitle"), text: t("ed.copyText"), yes: t("ed.copySrc") }))) return;
       return this.copySrc([this.cur]);
     }

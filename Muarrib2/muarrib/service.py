@@ -713,10 +713,15 @@ class Service:
                     r["claim"] = {**c, "mine": c["name"] == me,
                                   "blocked": bool(c.get("locked")) and me not in (c["name"], owner)}
         gloss, topts = self._glossary(), self._term_opts()
+        tc = self._tc()
+        try:
+            confirmed = tc.confirmed()  # set «translated» / «copied» by the user: no warnings
+        finally:
+            tc.close()
         for r in page:
             # codes: the page shows them in its language ("issue.<code>")
             r["issues"] = (review.find_issues(r["src"], r["ar"], gloss, topts)
-                           if r["ar"] and r["status"] != "reviewed" else [])
+                           if r["ar"] and r["status"] != "reviewed" and r["src"] not in confirmed else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
 
     def _mark_terms(self, page: list) -> None:
@@ -760,8 +765,16 @@ class Service:
         def fn(tc):
             if status in ("untranslated",):
                 tc.set_lines({s: "" for s in srcs}, source="user", force=True)
-            elif status in ("translated", "copied"):  # back to what the text says
-                tc.set_status(srcs, None)
+            elif status in ("translated", "copied"):
+                # the user's decision: kept as theirs (it dismisses the line's warnings); «copied» or
+                # «translated» follows the text itself
+                cur = dict((s, a or "") for s, a, *_ in self._lines() if s in set(srcs))
+                same = [s for s in srcs if cur.get(s, "").strip() == s.strip()]
+                other = [s for s in srcs if s not in set(same) and cur.get(s, "").strip()]
+                if same:
+                    tc.set_status(same, "copied", source="user")
+                if other:
+                    tc.set_status(other, "translated", source="user")
             else:
                 tc.set_status(srcs, status, source="user")
         return self._changed(self._editor().change("تعيين الحالة", srcs, fn))
@@ -2819,13 +2832,19 @@ class Service:
         rows = TranslationCache(self._game_name()).all()
         gloss, topts = self._glossary(), self._term_opts()
         kept = self._kept()
+        tc = self._tc() if self.project else None
+        try:
+            confirmed = tc.confirmed() if tc else set()  # the user's «translated» / «copied»: no warnings
+        finally:
+            if tc:
+                tc.close()
         q = (query or "").strip().lower()
         out = []
         for src, ar in rows:
             if q and q not in src.lower() and q not in ar:
                 continue
             is_kept = src in kept and ar == src
-            iss = [] if is_kept else review.find_issues(src, ar, gloss, topts)
+            iss = [] if is_kept or src in confirmed else review.find_issues(src, ar, gloss, topts)
             if (only_issues or code) and not iss:
                 continue
             if code and code not in iss:

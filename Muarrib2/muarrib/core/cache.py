@@ -218,6 +218,12 @@ class TranslationCache:
                 "LEFT JOIN translations t ON t.original_text = a.original_text "
                 "LEFT JOIN line_status s ON s.original_text = a.original_text")
 
+    def confirmed(self) -> set[str]:
+        """Lines the user set to «translated» or «copied» themself: their warnings are dismissed."""
+        with self._lock:
+            return {r[0] for r in self._db.execute(
+                "SELECT original_text FROM line_status WHERE by='user' AND status IN ('translated', 'copied')")}
+
     def status(self, text: str) -> str:
         with self._lock:
             row = self._db.execute(
