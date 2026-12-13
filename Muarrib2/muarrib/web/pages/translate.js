@@ -201,7 +201,8 @@ Pages.translate = {
     if (e.target.closest("textarea")) return;
     if (e.target.closest("[data-act=note]")) return this.askNote(src);
     if (e.target.closest(".st")) return this.statusMenu([src], e.target.closest(".st"));
-    if (e.target.closest("td.ar")) { this.select(src); return this.edit(src); }
+    // a first click selects the line; a click on the translation of the line already selected edits it
+    if (e.target.closest("td.ar") && this.cur === src) return this.edit(src);
     this.select(src);
   },
   onContext(e) {

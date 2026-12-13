@@ -620,3 +620,26 @@ table.grid tr.claimed td.num { background: color-mix(in srgb, var(--cl) 18%, tra
 .cl-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--cl); flex-shrink: 0; }
 .cf-color { width: 28px; height: 28px; border-radius: 50%; background: var(--cl); border: 2px solid transparent; cursor: pointer; }
 .cf-color.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg-surface) inset; }
+/* a long list scrolls inside its dialog instead of stretching it */
+.modal-body { min-height: 0; }
+#clList { max-height: 46vh; overflow-y: auto; padding-inline-end: 4px; }
+
+/* ---------------------------------------------------------------- terms (glossary) */
+.tm-wrap { max-height: calc(100vh - 330px); min-height: 220px; overflow: auto; }
+.tm-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.tm-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); color: var(--text-muted); font-size: var(--fs-xs);
+  font-weight: 600; text-align: start; padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.tm-table td { padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.tm-table tbody tr { cursor: default; }
+.tm-table tbody tr:hover td { background: var(--bg-hover); }
+.tm-table tbody tr.sel td { background: var(--accent-soft); }
+.tm-table tr.off td:not(.tm-c) { color: var(--text-muted); }
+.tm-table .tm-src { width: 34%; font-weight: 600; }
+.tm-table .tm-c { width: 1%; text-align: center; white-space: nowrap; }
+.tm-tick { color: var(--success); display: inline-flex; }
+.tm-on { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; display: inline-flex; padding: 4px; border-radius: var(--r-sm); }
+.tm-on.on { color: var(--success); }
+.tm-on:hover { background: var(--bg-hover); }
+.tm-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.btn.danger-outline { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.btn.danger-outline:hover { background: var(--danger-soft); }

@@ -46,20 +46,32 @@ PLAYER_RULE = {
 }
 
 
-def glossary_for(glossary: dict[str, str], texts: Iterable[str] | None) -> dict[str, str]:
+def term_in(term: str, text: str, opts: dict | None = None) -> bool:
+    """The term appears in the text: as a whole word unless opts["whole_word"] is False, in any
+    letter case unless opts["case"] is True."""
+    opts = opts or {}
+    t = term.strip()
+    if not t:
+        return False
+    flags = 0 if opts.get("case") else re.IGNORECASE
+    pat = re.escape(t) if opts.get("whole_word") is False else rf"(?<![\w]){re.escape(t)}(?![\w])"
+    return re.search(pat, text, flags) is not None
+
+
+def glossary_for(glossary: dict[str, str], texts: Iterable[str] | None, opts: dict | None = None) -> dict[str, str]:
     """The glossary entries a batch needs: those whose English appears in its texts (whole words,
-    any case). A game's glossary can hold hundreds of names; sending all with every batch slows
-    the model down. texts=None: the whole glossary."""
+    any case, unless a term's options say otherwise). A game's glossary can hold hundreds of names;
+    sending all with every batch slows the model down. texts=None: the whole glossary."""
     if texts is None or not glossary:
         return dict(glossary)
-    blob = "\n".join(texts).lower()
-    return {k: v for k, v in glossary.items()
-            if k.strip() and re.search(rf"(?<![\w]){re.escape(k.strip().lower())}(?![\w])", blob)}
+    blob = "\n".join(texts)
+    opts = opts or {}
+    return {k: v for k, v in glossary.items() if term_in(k, blob, opts.get(k))}
 
 
 def system_prompt(ctx, texts: Iterable[str] | None = None) -> str:
     glossary = ""
-    gl = glossary_for(ctx.glossary, texts)
+    gl = glossary_for(ctx.glossary, texts, getattr(ctx, "term_opts", None))
     if gl:
         lines = "\n".join(f"- {k} => {v}" for k, v in gl.items())
         glossary = f"\n\nGlossary (always use these renderings):\n{lines}"

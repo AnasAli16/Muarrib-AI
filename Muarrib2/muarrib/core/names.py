@@ -48,6 +48,11 @@ class Name:
     count: int = 0              # times it appears in the game's texts
     approved: bool = False
     gender: str = ""            # a character's: male / female ("" unknown); the translator is told
+    # how the term is matched (the Terms page): as a whole word only, with its letter case, and a line
+    # that is exactly the term gets its fixed translation without asking the model
+    whole_word: bool = True
+    case: bool = False
+    standalone: bool = True
 
     def as_dict(self) -> dict:
         return asdict(self)

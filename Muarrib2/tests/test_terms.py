@@ -1,0 +1,80 @@
+"""The Terms page's options: whole word, letter case, standalone line; and the table writer."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from muarrib.core import exchange  # noqa: E402
+from muarrib.core.cache import TranslationCache  # noqa: E402
+from muarrib.core.providers.prompting import glossary_for, term_in  # noqa: E402
+from muarrib.core.translator import Settings, Translator  # noqa: E402
+
+
+class Matching(unittest.TestCase):
+    def test_term_in(self):
+        self.assertTrue(term_in("Ana", "Hello ana!"))                       # any case, whole word
+        self.assertFalse(term_in("Ana", "Banana"))                           # not inside a word
+        self.assertTrue(term_in("Ana", "Banana", {"whole_word": False}))
+        self.assertFalse(term_in("Ana", "hello ana", {"case": True}))
+        self.assertTrue(term_in("Ana", "hello Ana", {"case": True}))
+
+    def test_glossary_for(self):
+        g = {"Ana": "آنا", "Core": "النواة"}
+        self.assertEqual(glossary_for(g, ["the CORE of Banana"]), {"Core": "النواة"})
+        self.assertEqual(glossary_for(g, ["the CORE of Banana"], {"Ana": {"whole_word": False}, "Core": {"case": True}}),
+                         {"Ana": "آنا"})
+
+
+class WholeLine(unittest.TestCase):
+    class Model:
+        batch_size, max_chars, parallel, name = 10, 1000, 1, "M"
+
+        def __init__(self):
+            self.asked = []
+
+        def translate_batch(self, texts, ctx, before=None, notes=None):
+            self.asked += texts
+            return ["نموذج" for _ in texts]
+
+    def run_with(self, opts):
+        with tempfile.TemporaryDirectory() as d:
+            tr = Translator(Settings(game_name="T", context=False, glossary={"Start": "ابدأ"}, term_opts=opts),
+                            TranslationCache("T", Path(d)), log=lambda m: None)
+            tr._provider = m = self.Model()
+            out = tr.translate_all(["Start", "start"])
+            tr.cache.close()
+            return out, m.asked
+
+    def test_standalone_line_gets_the_term(self):
+        out, asked = self.run_with({})
+        self.assertEqual(out, {"Start": "ابدأ", "start": "ابدأ"})
+        self.assertEqual(asked, [])
+
+    def test_not_standalone_asks_the_model(self):
+        out, asked = self.run_with({"Start": {"standalone": False}})
+        self.assertEqual(sorted(asked), ["Start", "start"])
+
+    def test_case_sensitive_line(self):
+        out, asked = self.run_with({"Start": {"case": True}})
+        self.assertEqual(out["Start"], "ابدأ")
+        self.assertEqual(asked, ["start"])
+
+
+class Table(unittest.TestCase):
+    def test_write_table_round_trip(self):
+        rows = [{"Source": "Ana", "Target": "آنا", "Whole word": "yes", "Enabled": "yes"},
+                {"Source": "Core", "Target": "النواة", "Whole word": "", "Enabled": ""}]
+        with tempfile.TemporaryDirectory() as d:
+            for ext in ("xlsx", "csv", "json"):
+                f = Path(d) / f"terms.{ext}"
+                exchange.write_table(f, rows)
+                t = exchange.read(f)
+                m = exchange.guess_mapping(t.columns)
+                self.assertEqual((m["src"], m["ar"]), ("Source", "Target"), ext)
+                self.assertEqual([r["Target"] for r in t.records], ["آنا", "النواة"], ext)
+
+
+if __name__ == "__main__":
+    unittest.main()

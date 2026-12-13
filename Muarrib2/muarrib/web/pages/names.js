@@ -1,135 +1,166 @@
-// Names: character and place names found in the game's data, its texts and (if wanted) the internet.
-// The model suggests the Arabic, the user edits and approves, and approved names enter the project's
-// glossary so every line uses the same name. Below: the glossary itself, for other terms.
+// Terms: the project's fixed translations (a glossary). Each term has its options: whole word only,
+// case sensitive, standalone (a line that is just the term gets it without the model), enabled, and
+// how many lines use it. Names found in the game's data, its texts and (if wanted) the internet come
+// in disabled with the model's suggestion; the user checks and enables them.
 "use strict";
-const NM_MAX = 600;
+const TM_MAX = 800;
 
 Pages.names = {
-  rows: [], kinds: {}, genders: {},
+  rows: [], kinds: {}, genders: {}, sel: new Set(), last: null, editing: null,
   init() {
     $("#nmExtract").onclick = () => {
       if (App.busy) return toast(t("status.busyNow"), "err");
       call("names_extract", $("#nmWeb").checked, parseInt($("#nmMin").value, 10) || 3);
     };
     $("#nmSearch").oninput = () => this.render();
-    $("#nmPending").onchange = () => this.render();
-    $("#nmAdd").onclick = () => this.add();
+    $("#nmFilter").onchange = () => this.render();
+    $("#nmAdd").onclick = () => this.openForm(null);
+    $("#nmEdit").onclick = () => { const s = [...this.sel]; if (s.length === 1) this.openForm(this.find(s[0])); else toast(t("tm.pickOne"), "err"); };
+    $("#nmDelete").onclick = () => this.remove();
     $("#nmSuggest").onclick = () => {
-      const s = this.selected().filter((x) => !this.find(x)?.approved);
+      const s = [...this.sel].filter((x) => !this.find(x)?.approved);
       if (!s.length) return toast(t("nm.pickPending"), "err");
       call("names_suggest", s);
     };
-    $("#nmApprove").onclick = async () => {
-      const sel = new Set(this.selected());
-      const ok = this.rows.filter((n) => sel.has(n.src) && n.ar);
-      if (!ok.length) return toast(t("nm.pickWithAr"), "err");
-      ok.forEach((n) => (n.approved = true));
-      await this.save(ok.map((n) => ({ src: n.src, ar: n.ar, approved: true })), true);
-      this.render();
+    $("#nmAllOn").onclick = () => this.setAll(true);
+    $("#nmAllOff").onclick = () => this.setAll(false);
+    $("#nmExport").onclick = async () => {
+      const path = await quiet("pick_save_as", `${App.project?.name || "terms"} - terms.xlsx`, "Excel (*.xlsx);CSV (*.csv);JSON (*.json)");
+      if (!path) return;
+      const r = await call("names_export", path);
+      if (r?.ok) toast(t("tm.exported", { n: fmt(r.count) }), "ok");
     };
-    $("#nmDelete").onclick = async () => {
-      const sel = this.selected();
-      if (!sel.length) return;
-      const yes = await ask({ title: t("nm.deleteTitle", { n: fmt(sel.length) }), text: t("nm.deleteText"), yes: t("nm.delete"), danger: true });
-      if (!yes) return;
-      await this.save(sel.map((src) => ({ src, deleted: true })));
-      this.rows = this.rows.filter((n) => !sel.includes(n.src));
-      this.render();
+    $("#nmImport").onclick = async () => {
+      const f = await quiet("pick_file", `${t("tm.files")} (*.xlsx;*.csv;*.tsv;*.json)`);
+      if (!f) return;
+      const r = await call("names_import", f);
+      if (r?.ok) { toast(t("tm.imported", { n: fmt(r.count) }), "ok"); this.load(); }
     };
-    $("#nmGlossSave").onclick = async () => {
-      const r = await call("save_game_glossary", $("#nmGloss").value);
-      if (r?.ok) toast(t("nm.glossSaved", { n: fmt(r.count) }), "ok");
-    };
-    // one listener for the whole table: rows are redrawn often
+    $("#tfSave").onclick = () => this.saveForm();
+    $$("#dlgTerm [data-opt]").forEach((c) => c.addEventListener("change", () => {}));
+    // the table: a first click selects (ctrl adds, shift a range), a click on the line already selected
+    // opens its editing; the check toggles «enabled»
     const tb = $("#nmTable");
-    tb.addEventListener("change", (e) => this.onChange(e));
     tb.addEventListener("click", (e) => this.onClick(e));
     on("done:names", (e) => { if (e.ok) { toast(t("nm.ready"), "ok"); this.load(); } });
   },
-  async show() { await this.load(); this.loadGlossary(); },
+  async show() { await this.load(); },
   relabel() { this.render(); },
   async load() {
     const r = await quiet("names_list");
     if (!r?.ok) return;
     this.rows = r.names; this.kinds = r.kinds; this.genders = r.genders || {};
+    this.sel = new Set([...this.sel].filter((s) => this.find(s)));
     this.render();
-  },
-  async loadGlossary() {
-    const r = await quiet("game_glossary");
-    $("#nmGloss").value = r?.text || "";
   },
   find(src) { return this.rows.find((n) => n.src === src); },
-  selected() { return $$("#nmTable input[data-src]:checked").map((c) => c.dataset.src); },
-  async save(entries, loud) {
+  async save(entries) {
     const r = await call("names_save", entries);
-    if (r?.ok) {
-      if (loud) toast(t("nm.saved", { ok: fmt(r.approved), wait: fmt(r.pending) }), "ok");
-      this.loadGlossary();  // approved names are the glossary's names
-    }
     return r;
   },
-  render() {
+  shown() {
     const q = $("#nmSearch").value.trim().toLowerCase();
-    const pending = $("#nmPending").checked;
-    const rows = this.rows.filter((n) => (!pending || !n.approved) && (!q || n.src.toLowerCase().includes(q) || (n.ar || "").includes(q)));
-    const done = this.rows.filter((n) => n.approved).length;
-    $("#nmCount").textContent = this.rows.length
-      ? t("nm.count", { n: fmt(this.rows.length), ok: fmt(done), wait: fmt(this.rows.length - done), shown: fmt(rows.length) })
-      : "";
+    const f = $("#nmFilter").value;
+    return this.rows.filter((n) => (f === "all" || (f === "on" ? n.approved : !n.approved))
+      && (!q || n.src.toLowerCase().includes(q) || (n.ar || "").toLowerCase().includes(q)));
+  },
+  render() {
+    const rows = this.shown();
+    const on = this.rows.filter((n) => n.approved).length;
+    $("#nmBadge").textContent = t("tm.count", { n: fmt(this.rows.length) });
+    $("#nmCount").textContent = this.rows.length ? t("tm.counts", { on: fmt(on), off: fmt(this.rows.length - on), shown: fmt(rows.length) }) : "";
+    $("#nmEdit").disabled = this.sel.size !== 1;
+    $("#nmDelete").disabled = !this.sel.size;
     if (!this.rows.length) {
-      $("#nmTable").innerHTML = `<div class="empty"><div class="art">${icon("users")}</div><h2>${esc(t("nm.emptyTitle"))}</h2><p>${esc(t("nm.emptyText"))}</p></div>`;
+      $("#nmTable").innerHTML = `<div class="empty"><div class="art">${icon("book-a")}</div><h2>${esc(t("tm.emptyTitle"))}</h2><p>${esc(t("tm.emptyText"))}</p></div>`;
       return;
     }
-    const kindName = (k) => t("nm.kind." + k);
-    const genderName = (g) => t("nm.gender." + (g || "none"));
-    const opts = (keys, cur, name) => keys.map((k) => `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(name(k))}</option>`).join("");
-    const src = (s) => esc(t("nm.src." + s) || s);
-    let html = `<div class="nm-row head"><input type="checkbox" id="nmAll"><span>${esc(t("nm.colSrc"))}</span><span>${esc(t("nm.colAr"))}</span>
-      <span>${esc(t("nm.colKind"))}</span><span title="${esc(t("nm.genderTip"))}">${esc(t("nm.colGender"))}</span><span></span></div>`;
-    html += rows.slice(0, NM_MAX).map((n) => `<div class="nm-row${n.approved ? " approved" : ""}" data-src="${esc(n.src)}">
-      <input type="checkbox" data-src="${esc(n.src)}">
-      <div class="src"><bdi dir="ltr">${esc(n.src)}</bdi><div class="meta">${n.count ? esc(t("nm.times", { n: fmt(n.count) })) + " · " : ""}${(n.sources || []).map(src).join(lang() === "ar" ? "، " : ", ")}</div></div>
-      <input class="input sm nm-ar" dir="rtl" value="${esc(n.ar || "")}" placeholder="${esc(t("nm.noSuggestion"))}">
-      <select class="input sm nm-kind">${opts(Object.keys(this.kinds), n.kind, kindName)}</select>
-      <select class="input sm nm-gender">${opts(Object.keys(this.genders), n.gender || "", genderName)}</select>
-      <button class="btn sm ${n.approved ? "success" : ""} nm-ok">${icon(n.approved ? "circle-check" : "check", "sm")}<span>${esc(t(n.approved ? "nm.approved" : "nm.approveOne"))}</span></button>
-    </div>`).join("");
-    if (rows.length > NM_MAX) html += `<div class="nm-more xs muted">${esc(t("nm.more", { n: fmt(rows.length - NM_MAX) }))}</div>`;
+    const tick = (v) => (v ? `<span class="tm-tick">${icon("check", "sm")}</span>` : "");
+    let html = `<table class="tm-table"><thead><tr>
+      <th class="tm-src">${esc(t("tm.colSrc"))}</th><th>${esc(t("tm.colAr"))}</th>
+      <th class="tm-c">${esc(t("tm.colWhole"))}</th><th class="tm-c">${esc(t("tm.colCase"))}</th><th class="tm-c">${esc(t("tm.colAlone"))}</th>
+      <th class="tm-c">${esc(t("tm.colOn"))}</th><th class="tm-c">${esc(t("tm.colUse"))}</th></tr></thead><tbody>`;
+    html += rows.slice(0, TM_MAX).map((n) => `<tr data-src="${esc(n.src)}" class="${this.sel.has(n.src) ? "sel" : ""}${n.approved ? "" : " off"}">
+      <td class="tm-src"><bdi dir="ltr">${esc(n.src)}</bdi>${n.kind !== "name" || n.gender ? `<span class="xs muted"> · ${esc(t("nm.kind." + n.kind))}${n.gender ? " · " + esc(t("nm.gender." + n.gender)) : ""}</span>` : ""}</td>
+      <td dir="auto">${n.ar ? esc(n.ar) : `<span class="muted">${esc(t("nm.noSuggestion"))}</span>`}</td>
+      <td class="tm-c">${tick(n.whole_word)}</td><td class="tm-c">${tick(n.case)}</td><td class="tm-c">${tick(n.standalone)}</td>
+      <td class="tm-c"><button class="tm-on${n.approved ? " on" : ""}" data-act="toggle" title="${esc(t(n.approved ? "tm.disable" : "tm.enable"))}">${icon(n.approved ? "circle-check" : "circle", "sm")}</button></td>
+      <td class="tm-c muted">${n.usage ? fmt(n.usage) : "—"}</td></tr>`).join("");
+    html += `</tbody></table>`;
+    if (rows.length > TM_MAX) html += `<div class="nm-more xs muted">${esc(t("nm.more", { n: fmt(rows.length - TM_MAX) }))}</div>`;
     $("#nmTable").innerHTML = html;
-    $("#nmAll").onchange = (e) => $$("#nmTable input[data-src]").forEach((c) => (c.checked = e.target.checked));
-  },
-  async onChange(e) {
-    const row = e.target.closest(".nm-row[data-src]");
-    if (!row) return;
-    const n = this.find(row.dataset.src);
-    if (e.target.classList.contains("nm-ar")) {
-      n.ar = e.target.value.trim();
-      if (!n.ar) n.approved = false;
-      await this.save([{ src: n.src, ar: n.ar, approved: n.approved && !!n.ar }]);
-      row.classList.toggle("approved", !!n.approved);
-    } else if (e.target.classList.contains("nm-kind")) {
-      n.kind = e.target.value; this.save([{ src: n.src, kind: n.kind }]);
-    } else if (e.target.classList.contains("nm-gender")) {
-      n.gender = e.target.value; this.save([{ src: n.src, gender: n.gender }]);
-    }
   },
   async onClick(e) {
-    const btn = e.target.closest(".nm-ok");
-    if (!btn) return;
-    const row = btn.closest(".nm-row");
-    const n = this.find(row.dataset.src);
-    n.ar = row.querySelector(".nm-ar").value.trim();
-    if (!n.approved && !n.ar) return toast(t("nm.writeFirst"), "err");
-    n.approved = !n.approved;
-    await this.save([{ src: n.src, ar: n.ar, approved: n.approved }]);
+    const tr = e.target.closest("tr[data-src]");
+    if (!tr) return;
+    const src = tr.dataset.src;
+    if (e.target.closest("[data-act=toggle]")) return this.toggle(this.find(src));
+    if (e.shiftKey && this.last) {
+      const list = this.shown().map((n) => n.src);
+      const [a, b] = [list.indexOf(this.last), list.indexOf(src)].sort((x, y) => x - y);
+      list.slice(a, b + 1).forEach((s) => this.sel.add(s));
+    } else if (e.ctrlKey || e.metaKey) {
+      this.sel.has(src) ? this.sel.delete(src) : this.sel.add(src);
+    } else {
+      if (this.sel.size === 1 && this.sel.has(src)) return this.openForm(this.find(src));  // second click: edit
+      this.sel = new Set([src]);
+    }
+    this.last = src;
     this.render();
   },
-  async add() {
-    const src = (await ask({ title: t("nm.add"), text: t("nm.addSrc"), input: "", yes: t("common.next"), icon: "plus" }) || "").trim();
-    if (!src) return;
-    const ar = await ask({ title: src, text: t("nm.addAr"), input: "", yes: t("common.save"), icon: "languages" });
-    if (ar === null) return;
-    await this.save([{ src, ar: ar.trim(), approved: !!ar.trim() }]);
-    this.load();
+  async toggle(n) {
+    if (!n.approved && !n.ar) { toast(t("nm.writeFirst"), "err"); return this.openForm(n); }
+    n.approved = !n.approved;
+    if ((await this.save([{ src: n.src, ar: n.ar, approved: n.approved }]))?.ok) this.render();
+  },
+  async setAll(on) {
+    const list = this.shown().filter((n) => (on ? !n.approved && n.ar : n.approved));
+    if (!list.length) return;
+    const r = await this.save(list.map((n) => ({ src: n.src, ar: n.ar, approved: on })));
+    if (r?.ok) { list.forEach((n) => (n.approved = on)); this.render(); toast(t(on ? "tm.allOn" : "tm.allOff", { n: fmt(list.length) }), "ok"); }
+  },
+  async remove() {
+    const sel = [...this.sel];
+    if (!sel.length) return;
+    const yes = await ask({ title: t("nm.deleteTitle", { n: fmt(sel.length) }), text: t("nm.deleteText"), yes: t("nm.delete"), danger: true });
+    if (!yes) return;
+    await this.save(sel.map((src) => ({ src, deleted: true })));
+    this.rows = this.rows.filter((n) => !sel.includes(n.src));
+    this.sel.clear();
+    this.render();
+  },
+  // ---- add / edit
+  openForm(n) {
+    this.editing = n;
+    $("#tfTitle").textContent = t(n ? "tm.editTitle" : "tm.newTitle");
+    $("#tfSrc").value = n?.src || "";
+    $("#tfAr").value = n?.ar || "";
+    $("#tfWhole").checked = n ? !!n.whole_word : true;
+    $("#tfCase").checked = n ? !!n.case : false;
+    $("#tfAlone").checked = n ? !!n.standalone : true;
+    $("#tfOn").checked = n ? !!n.approved : true;
+    $("#tfKind").innerHTML = Object.keys(this.kinds).map((k) => `<option value="${k}">${esc(t("nm.kind." + k))}</option>`).join("");
+    $("#tfKind").value = n?.kind || "name";
+    $("#tfGender").innerHTML = Object.keys(this.genders).map((g) => `<option value="${g}">${esc(t("nm.gender." + (g || "none")))}</option>`).join("");
+    $("#tfGender").value = n?.gender || "";
+    $("#tfErr").classList.add("hidden");
+    $("#dlgTerm").showModal();
+    $("#tfSrc").focus();
+  },
+  async saveForm() {
+    const src = $("#tfSrc").value.trim(), ar = $("#tfAr").value.trim();
+    const err = (k) => { $("#tfErrText").textContent = t(k); $("#tfErr").classList.remove("hidden"); };
+    if (!src) return err("tm.needSrc");
+    if ($("#tfOn").checked && !ar) return err("tm.needAr");
+    const old = this.editing;
+    if ((!old || old.src !== src) && this.find(src)) return err("tm.exists");
+    const e = { src: old ? old.src : src, ar, approved: $("#tfOn").checked && !!ar, whole_word: $("#tfWhole").checked,
+      case: $("#tfCase").checked, standalone: $("#tfAlone").checked, kind: $("#tfKind").value, gender: $("#tfGender").value };
+    if (old && old.src !== src) e.src_new = src;
+    const r = await this.save([e]);
+    if (!r?.ok) return;
+    $("#dlgTerm").close();
+    this.sel = new Set([src]);
+    await this.load();
   },
 };

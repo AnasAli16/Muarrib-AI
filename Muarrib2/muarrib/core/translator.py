@@ -120,6 +120,7 @@ class Settings:
     providers: dict = field(default_factory=dict)  # the app's settings (providers.<id>) for registry.create
     fallback: list = field(default_factory=list)   # providers tried in turn when one fails
     keep_going: bool = False  # a batch no provider could do: mark it «needs review» and go on
+    term_opts: dict = field(default_factory=dict)  # {term: {whole_word, case, standalone}} (the Terms page)
 
 
 TASHKEEL = {"keep": "كما يكتبه النموذج", "none": "بدون تشكيل", "full": "تشكيل كامل"}
@@ -186,11 +187,16 @@ class Translator:
         if self.retranslate:  # lines a person reviewed stay as they are
             locked = self.cache.with_status(unique, "reviewed")
             result = {t: a for t, a in self.cache.get_many(list(locked)).items()}
-        # Glossary entries that match a whole line win over the cache and the provider
-        gloss = {k.strip().lower(): v for k, v in self.s.glossary.items()}
+        # Glossary entries that match a whole line win over the cache and the provider (unless the
+        # term isn't «standalone»; a case-sensitive term must match its letter case too)
+        opts = self.s.term_opts or {}
+        exact = {k.strip(): v for k, v in self.s.glossary.items() if (opts.get(k) or {}).get("case")}
+        loose = {k.strip().lower(): v for k, v in self.s.glossary.items() if not (opts.get(k) or {}).get("case")}
+        off = {k.strip().lower() for k, o in opts.items() if o.get("standalone") is False}
         for t in unique:
-            g = gloss.get(t.strip().lower())
-            if g:
+            s = t.strip()
+            g = exact.get(s) or loose.get(s.lower())
+            if g and s.lower() not in off:
                 result[t] = g
         todo = [] if cache_only else [t for t in unique if t not in result]
         self.log(f"نصوص فريدة: {len(unique)} | من الذاكرة: {len(result)} | للترجمة: {len(todo)}")

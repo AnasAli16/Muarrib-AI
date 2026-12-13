@@ -36,7 +36,7 @@
       <button class="nav-item" data-page="projects"><i data-icon="folder-kanban"></i><span class="nav-label" data-i18n="page.projects.nav"></span></button>
       <button class="nav-item" data-page="translate" data-needs="project"><i data-icon="languages"></i><span class="nav-label" data-i18n="page.translate.nav"></span><span class="count hidden" id="navUntranslated"></span></button>
       <button class="nav-item" data-page="qa" data-needs="project"><i data-icon="shield-check"></i><span class="nav-label" data-i18n="page.qa.nav"></span></button>
-      <button class="nav-item" data-page="names" data-needs="project"><i data-icon="users"></i><span class="nav-label" data-i18n="page.names.nav"></span></button>
+      <button class="nav-item" data-page="names" data-needs="project"><i data-icon="book-a"></i><span class="nav-label" data-i18n="page.names.nav"></span></button>
       <button class="nav-item" data-page="images" data-needs="project"><i data-icon="image"></i><span class="nav-label" data-i18n="page.images.nav"></span></button>
       <button class="nav-item" data-page="assistant" data-needs="project"><i data-icon="bot"></i><span class="nav-label" data-i18n="page.assistant.nav"></span></button>
       <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
@@ -85,7 +85,8 @@
         </div>
       </div>
       <div class="page-actions" data-for="names">
-        <button class="btn primary" id="nmExtract"><i data-icon="scan-search"></i><span data-i18n="nm.extract"></span></button>
+        <span class="badge accent" id="nmBadge"></span>
+        <button class="btn" id="nmExtract"><i data-icon="scan-search"></i><span data-i18n="nm.extract"></span></button>
       </div>
       <div class="page-actions" data-for="assistant">
         <button class="btn" data-model="assistant"></button>
@@ -276,31 +277,35 @@
     <!-- ===================================== names -->
     <section class="page" id="page-names">
       <div class="page-body col gap-4">
-        <div class="card">
-          <div class="row wrap gap-4">
+        <div class="card flush tm-card">
+          <div class="toolbar">
+            <div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="nmSearch" data-i18n-ph="tm.search"></div>
+            <select class="input sm" id="nmFilter" style="width:auto">
+              <option value="all" data-i18n="tm.fAll"></option><option value="on" data-i18n="tm.fOn"></option><option value="off" data-i18n="tm.fOff"></option>
+            </select>
+            <button class="btn sm ghost" id="nmAllOn"><i data-icon="circle-check" class="sm"></i><span data-i18n="tm.enableAll"></span></button>
+            <button class="btn sm ghost" id="nmAllOff"><i data-icon="circle-x" class="sm"></i><span data-i18n="tm.disableAll"></span></button>
+          </div>
+          <div class="toolbar">
+            <button class="btn sm primary" id="nmAdd"><i data-icon="plus" class="sm"></i><span data-i18n="tm.add"></span></button>
+            <button class="btn sm" id="nmEdit"><i data-icon="pencil" class="sm"></i><span data-i18n="tm.edit"></span></button>
+            <button class="btn sm danger-outline" id="nmDelete"><i data-icon="trash-2" class="sm"></i><span data-i18n="nm.delete"></span></button>
+            <button class="btn sm" id="nmSuggest"><i data-icon="sparkles" class="sm"></i><span data-i18n="nm.suggest"></span></button>
+            <span class="grow"></span>
+            <button class="btn sm ghost" id="nmImport"><i data-icon="download" class="sm"></i><span data-i18n="ed.import"></span></button>
+            <button class="btn sm ghost" id="nmExport"><i data-icon="upload" class="sm"></i><span data-i18n="ed.export"></span></button>
+          </div>
+          <div class="tm-wrap" id="nmTable"></div>
+          <div class="toolbar xs muted"><span id="nmCount" class="grow"></span><span data-i18n="tm.hint"></span></div>
+        </div>
+        <details class="card">
+          <summary class="bold small" data-i18n="tm.extractTitle"></summary>
+          <div class="row wrap gap-4" style="margin-top:10px">
             <label class="check"><input type="checkbox" id="nmWeb"><span data-i18n="nm.web"></span></label>
             <label class="check"><span data-i18n="nm.min"></span><input type="number" class="input sm" id="nmMin" min="1" max="50" value="3" style="width:72px"></label>
           </div>
           <p class="hint" style="margin-top:8px" data-i18n="nm.sources"></p>
-        </div>
-        <div class="card flush">
-          <div class="toolbar">
-            <div class="search grow"><i data-icon="search" class="sm"></i><input class="input sm" id="nmSearch" data-i18n-ph="nm.search"></div>
-            <label class="check"><input type="checkbox" id="nmPending"><span data-i18n="nm.pendingOnly"></span></label>
-            <button class="btn sm" id="nmAdd"><i data-icon="plus" class="sm"></i><span data-i18n="nm.add"></span></button>
-            <button class="btn sm" id="nmSuggest"><i data-icon="sparkles" class="sm"></i><span data-i18n="nm.suggest"></span></button>
-            <button class="btn sm ghost danger" id="nmDelete"><i data-icon="trash-2" class="sm"></i><span data-i18n="nm.delete"></span></button>
-            <button class="btn sm success" id="nmApprove"><i data-icon="check" class="sm"></i><span data-i18n="nm.approve"></span></button>
-          </div>
-          <div class="nm-table" id="nmTable"></div>
-          <div class="toolbar xs muted" id="nmCount"></div>
-        </div>
-        <div class="card">
-          <div class="card-title"><i data-icon="book-a" class="sm"></i><span data-i18n="nm.glossary"></span><span class="grow"></span>
-            <button class="btn sm" id="nmGlossSave"><i data-icon="check" class="sm"></i><span data-i18n="common.save"></span></button></div>
-          <p class="hint" style="margin-bottom:8px" data-i18n="nm.glossaryHint"></p>
-          <textarea class="input" dir="ltr" id="nmGloss" rows="8" spellcheck="false"></textarea>
-        </div>
+        </details>
       </div>
     </section>
 
@@ -861,6 +866,25 @@
   </div>
   <div class="modal-foot"><button class="btn ghost danger-text hidden" id="cfFree"><i data-icon="unlock" class="sm"></i><span data-i18n="cl.free"></span></button><span class="grow"></span>
     <button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="cfSave"><i data-icon="check" class="sm"></i><span data-i18n="cl.reserve"></span></button></div>
+</dialog>
+
+<dialog class="modal" id="dlgTerm">
+  <div class="modal-head"><i data-icon="book-a"></i><h2 id="tfTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <div class="alert err hidden" id="tfErr"><i data-icon="circle-x"></i><div id="tfErrText"></div></div>
+    <div class="field"><label data-i18n="tm.fSrc"></label><input class="input" dir="auto" id="tfSrc"></div>
+    <div class="field"><label data-i18n="tm.fAr"></label><input class="input" dir="auto" id="tfAr" data-i18n-ph="tm.arPh"></div>
+    <div class="tm-opts">
+      <label class="check"><input type="checkbox" id="tfWhole"><span data-i18n="tm.oWhole"></span></label>
+      <label class="check"><input type="checkbox" id="tfCase"><span data-i18n="tm.oCase"></span></label>
+      <label class="check"><input type="checkbox" id="tfAlone"><span data-i18n="tm.oAlone"></span></label>
+      <label class="check"><input type="checkbox" id="tfOn"><span data-i18n="tm.oOn"></span></label>
+    </div>
+    <p class="hint" data-i18n="tm.optsHint"></p>
+    <div class="row gap-3"><div class="field grow"><label data-i18n="nm.colKind"></label><select class="input sm" id="tfKind"></select></div>
+      <div class="field grow"><label data-i18n="nm.colGender"></label><select class="input sm" id="tfGender"></select></div></div>
+  </div>
+  <div class="modal-foot"><button class="btn" data-close data-i18n="common.cancel"></button><button class="btn primary" id="tfSave" data-i18n="common.save"></button></div>
 </dialog>
 
 <dialog class="modal" id="dlgClear">

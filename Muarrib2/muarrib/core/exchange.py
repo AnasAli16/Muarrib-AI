@@ -499,3 +499,33 @@ def plan_import(data: list[dict], current: dict, mode: str = "keep_reviewed", ad
             statuses[src] = st_in
         stats["write"] += 1
     return writes, statuses, notes, new, stats
+
+
+def write_table(path: str | Path, rows: list[dict], fmt: str | None = None) -> None:
+    """Any table (column names from the first row) as xlsx, csv/tsv or json: for lists that aren't
+    translations, like the project's terms."""
+    path = Path(path)
+    fmt = fmt or EXT.get(path.suffix.lower()) or "xlsx"
+    cols = list(rows[0].keys()) if rows else []
+    if fmt == "xlsx":
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+        wb = Workbook()
+        ws = wb.active
+        ws.append(cols)
+        for r in rows:
+            ws.append([r.get(c, "") for c in cols])
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+        ws.freeze_panes = "A2"
+        wb.save(path)
+    elif fmt in ("csv", "tsv"):
+        buf = io.StringIO(newline="")
+        w = csv.writer(buf, delimiter="," if fmt == "csv" else "\t", lineterminator="\r\n")
+        w.writerow(cols)
+        w.writerows([[r.get(c, "") for c in cols] for r in rows])
+        path.write_text(buf.getvalue(), encoding="utf-8-sig", newline="")
+    elif fmt == "json":
+        path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    else:
+        raise ValueError(f"صيغة غير مدعومة للجدول: {fmt}")

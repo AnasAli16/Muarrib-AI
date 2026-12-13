@@ -824,6 +824,17 @@ class Service:
             os.environ["ANTHROPIC_API_KEY"] = c["api_key"]
         return Translator(self._settings(), log=self.log)
 
+    def _term_opts(self) -> dict:
+        """How each enabled term of the project is matched (whole word, letter case, standalone)."""
+        if not (self.project or self.detection):
+            return {}
+        try:
+            found, _ = names.load(self._work())
+        except Exception:  # noqa: BLE001
+            return {}
+        return {n.src: {"whole_word": n.whole_word, "case": n.case, "standalone": n.standalone}
+                for n in found if n.approved and (not n.whole_word or n.case or not n.standalone)}
+
     def _glossary(self) -> dict:
         gloss = {}
         gfile = self._work() / "glossary.json"
@@ -853,7 +864,8 @@ class Service:
                         dialect=c.get("dialect", "msa"), source_lang=src if src != "auto" else "en",
                         glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
                         context=bool(c.get("translate_context", False)),
-                        player_gender=self._player_gender() if self.detection else "")
+                        player_gender=self._player_gender() if self.detection else "",
+                        term_opts=self._term_opts())
 
     def _pset(self, key: str):
         """A per-game setting of the open project (None = not set there)."""
@@ -994,7 +1006,9 @@ class Service:
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
         lst = self._names()
-        return {"ok": True, "names": [n.as_dict() for n in lst], "kinds": names.KINDS, "genders": names.GENDERS,
+        usage = self._term_usage(lst)
+        return {"ok": True, "names": [{**n.as_dict(), "usage": usage.get(n.src, 0)} for n in lst],
+                "kinds": names.KINDS, "genders": names.GENDERS,
                 "title": self._game_title(), "extracted": (self._work() / names.NAMES_FILE).exists(),
                 "pending": sum(1 for n in lst if not n.approved)}
 
@@ -1081,6 +1095,72 @@ class Service:
 
         return self._bg("names", job)
 
+    def _term_usage(self, lst) -> dict:
+        """{term: number of the project's lines it appears in} (with its matching options)."""
+        if not self.project or not lst:
+            return {}
+        from .core.providers.prompting import term_in
+        lines = [l[0] for l in self._lines()]
+        key = (self.project["id"], len(lines), tuple((n.src, n.whole_word, n.case) for n in lst))
+        cache = getattr(self, "_usage_cache", None)
+        if cache and cache[0] == key:
+            return cache[1]
+        blob = "\n".join(lines)
+        out = {}
+        for n in lst:
+            o = {"whole_word": n.whole_word, "case": n.case}
+            if not term_in(n.src, blob, o):
+                out[n.src] = 0
+                continue
+            out[n.src] = sum(1 for t in lines if term_in(n.src, t, o))
+        self._usage_cache = (key, out)
+        return out
+
+    def names_export(self, path: str) -> dict:
+        """The project's terms to a file (xlsx, csv, json): source, translation and their options."""
+        from .core import exchange
+        if not self.detection and not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        rows = [{"Source": n.src, "Target": n.ar, "Whole word": "yes" if n.whole_word else "",
+                 "Case sensitive": "yes" if n.case else "", "Standalone": "yes" if n.standalone else "",
+                 "Enabled": "yes" if n.approved else "", "Kind": n.kind, "Gender": n.gender} for n in self._names()]
+        try:
+            exchange.write_table(path, rows)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"تعذّر التصدير: {e}"}
+        return {"ok": True, "count": len(rows)}
+
+    def names_import(self, path: str) -> dict:
+        """Terms from a file: a «Source» and a «Target» column (any names other tools use), and
+        optionally the options columns this page exports. Existing terms are updated."""
+        from .core import exchange
+        try:
+            t = exchange.read(path)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"تعذّر قراءة الملف: {e}"}
+        m = exchange.guess_mapping(t.columns)
+        low = {c.strip().lower(): c for c in t.columns}
+        yes = lambda v: str(v).strip().lower() in ("yes", "true", "1", "✓", "نعم")  # noqa: E731
+        entries = []
+        for r in t.records:
+            src = (r.get(m.get("src", ""), "") or "").strip()
+            if not src:
+                continue
+            e = {"src": src, "ar": (r.get(m.get("ar", ""), "") or "").strip()}
+            for col, k in (("whole word", "whole_word"), ("case sensitive", "case"), ("standalone", "standalone")):
+                if col in low:
+                    e[k] = yes(r.get(low[col], ""))
+            e["approved"] = yes(r.get(low["enabled"], "")) if "enabled" in low else bool(e["ar"])
+            if "kind" in low:
+                e["kind"] = r.get(low["kind"], "")
+            if "gender" in low:
+                e["gender"] = r.get(low["gender"], "")
+            entries.append(e)
+        if not entries:
+            return {"ok": False, "error": "لم أجد مصطلحات في الملف (عمود للأصل وعمود للترجمة)"}
+        r = self.names_save(entries)
+        return {**r, "count": len(entries)}
+
     def names_save(self, entries: list[dict]) -> dict:
         """The user's decisions: [{src, ar, kind, approved, deleted}]. Approved names (with Arabic)
         go to the game's glossary; unapproved or deleted ones leave it."""
@@ -1117,6 +1197,14 @@ class Service:
                 n.kind = e["kind"]
             if e.get("gender") in names.GENDERS:
                 n.gender = e["gender"]
+            for k in ("whole_word", "case", "standalone"):
+                if k in e:
+                    setattr(n, k, bool(e[k]))
+            if "src_new" in e and str(e["src_new"]).strip() and e["src_new"].strip() != src:
+                gloss.pop(src, None)  # the term itself was edited
+                by.pop(src, None)
+                n.src = src = e["src_new"].strip()
+                by[src] = n
             if "approved" in e:
                 n.approved = bool(e["approved"]) and bool(n.ar)
             if n.approved:
