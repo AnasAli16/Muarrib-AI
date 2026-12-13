@@ -645,6 +645,7 @@ class Service:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         page = out[offset:offset + limit]
+        self._mark_terms(page)
         claims = self._claims()
         if claims:
             me, owner = self._sheets_me(), self._shared().get("owner", "")
@@ -660,6 +661,21 @@ class Service:
             r["issues"] = (review.find_issues(r["src"], r["ar"], gloss)
                            if r["ar"] and r["status"] != "reviewed" else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
+
+    def _mark_terms(self, page: list) -> None:
+        """Each row's terms (the project's glossary, with their options), for the table to underline."""
+        gloss = self._glossary()
+        if not gloss:
+            return
+        from .core.providers.prompting import term_in
+        opts = self._term_opts()
+        low = [(k, v, (opts.get(k) or {}), k.strip().lower()) for k, v in gloss.items() if k.strip()]
+        for r in page:
+            s = r["src"].lower()
+            hits = [{"src": k.strip(), "ar": v, "whole": o.get("whole_word", True), "case": bool(o.get("case"))}
+                    for k, v, o, kl in low if kl in s and term_in(k, r["src"], o)]
+            if hits:
+                r["terms"] = hits
 
     def _changed(self, n: int) -> dict:
         return {"ok": True, "changed": n, "counts": projects.stats(self.project["id"]), **self._editor().state()}
@@ -755,21 +771,16 @@ class Service:
         idx = next((i for i, l in enumerate(lines) if l[0] == src), None)
         if idx is None:
             return {"ok": False, "error": "السطر غير موجود"}
-        ctx = lambda a, b: [{"src": l[0], "ar": l[1] or ""} for l in lines[max(0, a):max(0, b)]]  # noqa: E731
         try:
             speaker = self._speaker_of().get(src, "")
         except Exception:  # noqa: BLE001
             speaker = ""
-        import difflib
-        words = set(re.findall(r"\w{4,}", src.lower()))
-        cands = [l for l in lines if l[0] != src and l[1] and words & set(re.findall(r"\w{4,}", l[0].lower()))]
-        sims = sorted(((difflib.SequenceMatcher(None, src, l[0]).ratio(), l) for l in cands[:3000]),
-                      key=lambda x: -x[0])[:3]
         line = lines[idx]
-        return {"ok": True, "src": src, "ar": line[1] or "", "status": line[2], "note": line[3], "n": idx + 1,
-                "before": ctx(idx - 3, idx), "after": ctx(idx + 1, idx + 4), "speaker": speaker,
-                "glossary": glossary_for(self._glossary(), [src]),
-                "similar": [{"src": l[0], "ar": l[1], "score": round(r * 100)} for r, l in sims if r >= 0.5]}
+        ar = line[1] or ""
+        terms = [{"src": k, "ar": v, "used": v.strip() in ar}
+                 for k, v in glossary_for(self._glossary(), [src], self._term_opts()).items()]
+        return {"ok": True, "src": src, "ar": ar, "status": line[2], "note": line[3], "n": idx + 1,
+                "speaker": speaker, "terms": terms}
 
     def translate_lines(self, which="untranslated", retranslate: bool = False, others: str = "skip") -> dict:
         """Translate lines of the open project: a list of lines, "untranslated" or "all"

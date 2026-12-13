@@ -643,3 +643,11 @@ table.grid tr.claimed td.num { background: color-mix(in srgb, var(--cl) 18%, tra
 .tm-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
 .btn.danger-outline { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .btn.danger-outline:hover { background: var(--danger-soft); }
+
+/* ---------------------------------------------------------------- terms in the editor */
+.term-mark { text-decoration: underline dotted var(--accent); text-underline-offset: 4px; text-decoration-thickness: 2px; cursor: help; }
+.sd-term { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--r-md);
+  background: var(--bg-input); font-size: var(--fs-sm); }
+.sd-term-src { font-weight: 600; }
+.sd-term.miss { outline: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+.sd-link { align-self: flex-start; margin-top: 6px; }

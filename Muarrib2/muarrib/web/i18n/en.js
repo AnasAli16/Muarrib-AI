@@ -852,5 +852,10 @@ window.I18N.en = {
   "tm.exists": "This term exists: edit it from the table",
   "tm.exported": "{n} terms exported",
   "tm.imported": "{n} terms imported",
-  "tm.files": "Term files"
+  "tm.files": "Term files",
+  "ed.termsBase": "Terms base",
+  "ed.openTerms": "Open the terms base",
+  "ed.noTerms": "No terms from the base in this line",
+  "ed.termMiss": "Not used",
+  "ed.termMissTip": "The translation doesn't use this term's fixed translation"
 };

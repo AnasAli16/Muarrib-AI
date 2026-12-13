@@ -12,6 +12,20 @@ function tokens(text) {
   }
   return out + esc(s.slice(last));
 }
+// Underline the project's terms in a line's (already escaped and tokenised) HTML: only in text, not in tags.
+function markTerms(html, terms) {
+  if (!terms?.length) return html;
+  const rx = terms.map((x) => {
+    const e = x.src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return { re: new RegExp(x.whole ? `(?<![\\p{L}\\p{N}_])${e}(?![\\p{L}\\p{N}_])` : e, x.case ? "gu" : "giu"), ar: x.ar };
+  });
+  return html.split(/(<[^>]*>)/).map((part) => {
+    if (part.startsWith("<")) return part;
+    for (const { re, ar } of rx) part = part.replace(re, (m) => `\u0001${m}\u0002${ar}\u0003`);
+    return part.replace(/\u0001([^\u0002]*)\u0002([^\u0003]*)\u0003/g, (_, m, ar) => `<span class="term-mark" title="${esc(ar)}">${m}</span>`);
+  }).join("");
+}
+
 const RTL_LANGS = new Set(["ar", "he", "fa", "ur", "ps", "ku"]);
 
 Pages.translate = {
@@ -53,15 +67,10 @@ Pages.translate = {
     ]);
     $("#btnFindReplace").onclick = () => FindReplace.open();
     // side panel
-    $("#sdSave").onclick = () => this.cur && this.save(this.cur, $("#sdAr").value);
-    $("#sdReview").onclick = async () => {
-      if (!this.cur) return;
-      if ($("#sdAr").value !== this.rowOf(this.cur)?.ar) await this.save(this.cur, $("#sdAr").value);
-      this.setStatus([this.cur], "reviewed");
-    };
+    $("#sdReview").onclick = () => { if (this.cur) this.setStatus([this.cur], "reviewed"); };
+    $("#sdGlossGo").onclick = () => go("names");
     $("#sdRetr").onclick = () => this.cur && this.translate([this.cur]);
     $("#sdNote").onchange = () => this.cur && this.note(this.cur, $("#sdNote").value);
-    $("#sdAr").onkeydown = (e) => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); $("#sdSave").click(); } };
     document.addEventListener("keydown", (e) => {
       if (App.page !== "translate" || e.target.closest("textarea, input, dialog")) return;
       if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); this.undo(false); }
@@ -153,7 +162,7 @@ Pages.translate = {
     return `<tr class="${cls}${r.claim ? " claimed" : ""}" data-src="${esc(r.src)}"${r.claim ? ` style="--cl:${esc(r.claim.color || "#6366f1")}"` : ""}>
       <td><input type="checkbox" ${this.sel.has(r.src) ? "checked" : ""}></td>
       <td class="num">${r.n}</td>
-      <td class="src${this.srcRtl ? " rtl-src" : ""}">${r.speaker ? `<span class="meta">${esc(r.speaker)}</span>` : ""}${tokens(r.src)}</td>
+      <td class="src${this.srcRtl ? " rtl-src" : ""}">${r.speaker ? `<span class="meta">${esc(r.speaker)}</span>` : ""}${markTerms(tokens(r.src), r.terms)}</td>
       <td class="ar${this.tgtRtl ? "" : " ltr-target"}">${ar}${(r.issues || []).map((i) => `<span class="issue">${icon("triangle-alert", "sm")} ${esc(t("issue." + i))}</span>`).join("")}</td>
       <td>${st}</td>
       <td class="note"><button class="btn ghost icon sm${r.note ? " has" : ""}" data-act="note" title="${esc(r.note || t("ed.addNote"))}">${icon("message-square", "sm")}</button></td></tr>`;
@@ -354,21 +363,16 @@ Pages.translate = {
     $("#sdSt").innerHTML = `<span class="badge st st-${d.status}">${esc(t("st." + d.status))}</span>`;
     $("#sdSrc").innerHTML = tokens(d.src);
     $("#sdSrc").className = "box " + (this.srcRtl ? "rtl" : "mono ltr");
-    const ar = $("#sdAr");
-    ar.value = d.ar;
-    ar.dir = this.tgtRtl ? "rtl" : "ltr";
     $("#sdNote").value = d.note || "";
-    const ctx = (l, me) => `<div class="ctx-line${me ? " me" : ""}"><div class="ltr">${esc(l.src)}</div>${l.ar ? `<div class="rtl">${esc(l.ar)}</div>` : ""}</div>`;
-    $("#sdCtx").innerHTML = d.before.map((l) => ctx(l)).join("") + ctx({ src: d.src, ar: d.ar }, true) + d.after.map((l) => ctx(l)).join("");
     $("#sdSpeakerCard").classList.toggle("hidden", !d.speaker);
     $("#sdSpeaker").textContent = d.speaker || "";
-    const g = Object.entries(d.glossary || {});
-    $("#sdGlossCard").classList.toggle("hidden", !g.length);
-    $("#sdGloss").innerHTML = g.map(([k, v]) => `<div class="term"><span class="ltr mono">${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
-    $("#sdSimCard").classList.toggle("hidden", !d.similar?.length);
-    $("#sdSim").innerHTML = (d.similar || []).map((s) => `<div class="elevated" style="padding:8px;margin-bottom:6px;cursor:pointer" data-use="${esc(s.ar)}">
-        <div class="row between xs muted"><span class="ltr truncate">${esc(s.src)}</span><span class="badge ok">${s.score}%</span></div><div class="small">${esc(s.ar)}</div></div>`).join("");
-    $("#sdSim").onclick = (e) => { const el = e.target.closest("[data-use]"); if (el) { ar.value = el.dataset.use; ar.focus(); } };
+    const g = d.terms || [];
+    $("#sdGlossN").textContent = fmt(g.length);
+    // each term in the line, and whether the translation uses its fixed Arabic
+    $("#sdGloss").innerHTML = g.length ? g.map((x) => `<div class="sd-term${d.ar && !x.used ? " miss" : ""}">
+        <bdi dir="ltr" class="sd-term-src">${esc(x.src)}</bdi><span class="muted">${arrow()}</span><b dir="auto">${esc(x.ar)}</b>
+        ${d.ar && !x.used ? `<span class="badge warn" title="${esc(t("ed.termMissTip"))}">${icon("triangle-alert", "sm")}${esc(t("ed.termMiss"))}</span>` : ""}</div>`).join("")
+      : `<div class="xs muted">${esc(t("ed.noTerms"))}</div>`;
   },
 };
 
