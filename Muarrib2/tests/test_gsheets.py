@@ -78,6 +78,61 @@ class Merge(unittest.TestCase):
             sheet_id("https://example.com/x")
 
 
+class FakeSheets:
+    """A stand-in for spreadsheets(): a 1000-row grid that refuses writes past its last row, as Google does."""
+
+    def __init__(self, rows=1000):
+        self.grid, self.cells = rows, {}
+
+    def _x(self, value):
+        return type("Req", (), {"execute": lambda _s: value})()
+
+    def get(self, **kw):
+        return self._x({"sheets": [{"properties": {"sheetId": 7, "title": "Translations",
+                                                   "gridProperties": {"rowCount": self.grid}}}]})
+
+    def batchUpdate(self, spreadsheetId, body):
+        for r in body["requests"]:
+            if "appendDimension" in r:
+                self.grid += r["appendDimension"]["length"]
+        return self._x({})
+
+    def values(self):
+        outer = self
+
+        class V:
+            update = outer.update
+
+            def get(self, **kw):  # column B, as append_rows reads it
+                return outer._x({"values": [[r[1]] for _, r in sorted(outer.cells.items())]})
+        return V()
+
+    def update(self, spreadsheetId, range, valueInputOption, body):  # noqa: A002 - the API's names
+        import re
+        a, b = map(int, re.findall(r"[A-Z](\d+)", range))
+        if b > self.grid:
+            raise RuntimeError(f"Range ({range}) exceeds grid limits. Max rows: {self.grid}")
+        for k, row in enumerate(body["values"]):
+            self.cells[a + k] = row
+        return self._x({})
+
+
+class Writing(unittest.TestCase):
+    def test_writes_past_the_first_rows(self):
+        """19 thousand lines: a new sheet has 1000 rows, so it grows before writing (only 2000 arrived)."""
+        from unittest import mock
+
+        from muarrib.core import gsheets
+        fake = FakeSheets()
+        rows = [[str(i), f"line {i}", "", "untranslated", "", "", "me"] for i in range(1, 19001)]
+        with mock.patch.object(gsheets, "_service", return_value=fake):
+            gsheets.write_rows("sid", [gsheets.HEADER] + rows, start=1)
+            self.assertEqual(len(fake.cells), 19001)
+            self.assertEqual(fake.cells[19001][1], "line 19000")
+            gsheets.append_rows("sid", [["19001", "extra", "", "", "", "", "me"]])
+            self.assertEqual(fake.cells[19002][1], "extra")
+
+
 class Connect(unittest.TestCase):
     """The wait for Google can be cancelled, and a refusal sent back gives its reason."""
 

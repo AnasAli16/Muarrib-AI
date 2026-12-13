@@ -197,8 +197,9 @@ def create_sheet(title: str, rows: list[list[str]]) -> str:
     """A new spreadsheet with the header frozen and the rows; returns its id."""
     sh = _service()
     meta = sh.create(body={"properties": {"title": title},
-                           "sheets": [{"properties": {"title": SHEET, "gridProperties": {"frozenRowCount": 1},
-                                                      "rightToLeft": False}}]},
+                           "sheets": [{"properties": {"title": SHEET, "rightToLeft": False, "gridProperties": {
+                               "frozenRowCount": 1, "columnCount": len(HEADER),
+                               "rowCount": len(rows) + 501}}}]},  # a new sheet has 1000 rows; writing past them fails
                      fields="spreadsheetId,sheets.properties.sheetId").execute()
     sid = meta["spreadsheetId"]
     gid = meta["sheets"][0]["properties"]["sheetId"]
@@ -220,10 +221,36 @@ def read_rows(sid: str) -> list[list[str]]:
     return vals
 
 
+def _grid(sid: str) -> tuple[int, int]:
+    """(the sheet's id inside the spreadsheet, its number of rows)."""
+    meta = _service().get(spreadsheetId=sid, fields="sheets.properties(sheetId,title,gridProperties.rowCount)").execute()
+    for sh in meta.get("sheets", []):
+        pr = sh["properties"]
+        if pr.get("title") == SHEET:
+            return pr["sheetId"], pr.get("gridProperties", {}).get("rowCount", 0)
+    raise RuntimeError(f"لا توجد ورقة باسم {SHEET} في الجدول")
+
+
+def ensure_rows(sid: str, last_row: int) -> None:
+    """Grow the sheet so row `last_row` exists (writing past the grid is refused)."""
+    gid, have = _grid(sid)
+    if have < last_row:
+        _service().batchUpdate(spreadsheetId=sid, body={"requests": [{"appendDimension": {
+            "sheetId": gid, "dimension": "ROWS", "length": last_row - have + 500}}]}).execute()
+
+
+CHUNK = 1000
+
+
 def write_rows(sid: str, rows: list[list[str]], start: int) -> None:
-    for i in range(0, len(rows), 2000):
-        part = rows[i:i + 2000]
-        _service().values().update(spreadsheetId=sid, range=f"{SHEET}!A{start + i}",
+    """rows into the sheet from row `start` (1 = the header row), in chunks with explicit ranges."""
+    if not rows:
+        return
+    ensure_rows(sid, start + len(rows) - 1)
+    for i in range(0, len(rows), CHUNK):
+        part = rows[i:i + CHUNK]
+        a = start + i
+        _service().values().update(spreadsheetId=sid, range=f"{SHEET}!A{a}:G{a + len(part) - 1}",
                                    valueInputOption="RAW", body={"values": part}).execute()
 
 
@@ -235,6 +262,8 @@ def update_rows(sid: str, rows: dict[int, list[str]]) -> None:
 
 
 def append_rows(sid: str, rows: list[list[str]]) -> None:
-    for i in range(0, len(rows), 2000):
-        _service().values().append(spreadsheetId=sid, range=f"{SHEET}!A1", valueInputOption="RAW",
-                                   insertDataOption="INSERT_ROWS", body={"values": rows[i:i + 2000]}).execute()
+    """New rows after the last one (written at explicit rows, after growing the sheet)."""
+    if not rows:
+        return
+    have = len(_service().values().get(spreadsheetId=sid, range=f"{SHEET}!B1:B").execute().get("values", []))
+    write_rows(sid, rows, have + 1)
