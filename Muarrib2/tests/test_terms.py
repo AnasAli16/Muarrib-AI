@@ -91,3 +91,31 @@ class Table(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarningsNeedReview(unittest.TestCase):
+    """A translation the quality check warns about is written as «needs review» (only in the open
+    project's database); the user's own copy of the original isn't one."""
+
+    def test_checker(self):
+        from muarrib.core import cache as C
+        from muarrib.core.review import find_issues
+        with tempfile.TemporaryDirectory() as d:
+            db, other = Path(d) / "p.db", Path(d) / "o.db"
+            C.set_checker(lambda s, a, by: not (a.strip() == s.strip() and by == "user") and bool(find_issues(s, a)), db)
+            try:
+                tc = TranslationCache(path=db)
+                tc.set_lines({"Open the main menu now": "افتح main menu الآن", "Close the door": "أغلق الباب"})
+                self.assertEqual(tc.status("Open the main menu now"), "needs_review")   # English left
+                self.assertEqual(tc.status("Close the door"), "translated")
+                tc.set_lines({"Keep this as it is please": "Keep this as it is please"}, source="user")
+                self.assertEqual(tc.status("Keep this as it is please"), "copied")      # the user's choice
+                tc.set_lines({"Open the main menu now": "افتح القائمة الرئيسية الآن"})
+                self.assertEqual(tc.status("Open the main menu now"), "translated")   # fixed: no warning
+                tc.close()
+                o = TranslationCache(path=other)
+                o.set_lines({"Open the main menu now": "افتح main menu الآن"})
+                self.assertEqual(o.status("Open the main menu now"), "translated")      # another database
+                o.close()
+            finally:
+                C.set_checker(None)

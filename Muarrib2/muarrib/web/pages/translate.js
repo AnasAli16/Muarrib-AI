@@ -43,6 +43,7 @@ Pages.translate = {
     $("#sdGloss").onmousedown = (e) => { if (e.target.closest("[data-ins]")) e.preventDefault(); };  // keep the open edit box
     $("#sdGloss").onclick = (e) => { const x = e.target.closest("[data-ins]"); if (x) this.insertTerm(x.dataset.ins); };
     TermAdd.init();
+    on("lines_changed", () => { if (App.page === "translate") this.reload(true); refreshProject(); });
     $("#edFrom").oninput = $("#edTo").oninput = () => { clearTimeout(this.timer); this.timer = setTimeout(() => this.reload(), 300); };
     const tog = (id, key) => { $(id).onclick = () => { this[key] = !this[key]; $(id).classList.toggle("primary", this[key]); this.reload(); }; };
     tog("#edRegex", "regex"); tog("#edCase", "case"); tog("#edNotes", "notes");

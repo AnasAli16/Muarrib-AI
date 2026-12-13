@@ -337,8 +337,62 @@ class Service:
             d = projects.pdir(p["id"])
             cache_mod.set_resolver(lambda name, d=d: d / ("translations_tashkeel.db" if str(name).endswith(
                 "__tashkeel") else projects.DB_FILE))
+            cache_mod.set_checker(self._has_warning, projects.db_path(p["id"]))
+            self._flag_existing()
         else:
             cache_mod.set_resolver(None)
+            cache_mod.set_checker(None)
+
+    # ------------------------------------------------------------------ quality warnings -> «needs review»
+    def _check_ctx(self):
+        """The glossary, term options and kept lines for the check, read again only when their files change."""
+        work = self._work()
+        files = [work / "glossary.json", work / names.NAMES_FILE, work / KEPT_FILE]
+        key = (self.project["id"] if self.project else "", tuple(f.stat().st_mtime if f.exists() else 0 for f in files),
+               id(self.cfg.get("glossary")))
+        c = getattr(self, "_chk", None)
+        if not c or c[0] != key:
+            c = self._chk = (key, self._glossary(), self._term_opts(), self._kept())
+        return c[1], c[2], c[3]
+
+    def _has_warning(self, src: str, ar: str, source: str = "") -> bool:
+        """A translation the quality check warns about (English left, not translated, codes, too
+        short or long, terms...). The user's own «keep the original» isn't one."""
+        if ar.strip() == src.strip() and source == "user":
+            return False
+        gloss, opts, kept = self._check_ctx()
+        if src in kept and ar == src:
+            return False
+        return bool(review.find_issues(src, ar, gloss, opts))
+
+    def _flag_existing(self) -> None:
+        """Once per project: lines translated before this check that have a warning become «needs review»."""
+        import threading
+        p = self.project
+        if not p or (p.get("settings") or {}).get("warnings_flagged"):
+            return
+
+        def run():
+            try:
+                tc = TranslationCache(path=projects.db_path(p["id"]))
+                try:
+                    by = dict(tc._db.execute("SELECT original_text, COALESCE(by, '') FROM line_status"))
+                    todo = [src for src, ar, st, *_ in tc.lines()
+                            if st in ("translated", "copied") and ar and self._has_warning(src, ar, by.get(src, ""))]
+                    if todo:
+                        tc.set_status(todo, "needs_review", source="check")
+                finally:
+                    tc.close()
+                if self.project and self.project["id"] == p["id"]:
+                    self.project = projects.update(p["id"], settings={"warnings_flagged": True})
+                else:
+                    projects.update(p["id"], settings={"warnings_flagged": True})
+                if todo:
+                    self.log(f"{len(todo)} سطراً فيها تنبيهات جودة صارت «يحتاج مراجعة».")
+                    self.emit("lines_changed")
+            except Exception as e:  # noqa: BLE001 - tried again next time the project opens
+                self.log(f"فحص التنبيهات: {e}")
+        threading.Thread(target=run, daemon=True).start()
 
     def _art_for(self, game_path: str) -> str:
         root = str(game_path).lower().rstrip("\\/")
@@ -2792,7 +2846,11 @@ class Service:
         srcs = [s for s in srcs if isinstance(s, str) and s]
         if not srcs:
             return {"ok": False, "error": "حدد أسطراً أولاً"}
-        TranslationCache(self._game_name()).put_many({s: s for s in srcs})
+        tc = TranslationCache(self._game_name())
+        try:
+            tc.set_lines({s: s for s in srcs}, source="user", force=True)
+        finally:
+            tc.close()
         self._set_kept(self._kept() | set(srcs))
         return {"ok": True, "count": len(srcs)}
 

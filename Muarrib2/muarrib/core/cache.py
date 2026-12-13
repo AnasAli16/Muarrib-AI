@@ -23,6 +23,17 @@ def set_resolver(fn) -> None:
     _RESOLVER = fn
 
 
+# A quality check for every translation written (service sets it with the open project's glossary):
+# checker(src, ar, source) -> True when the line has a warning; such a line is written as
+# «needs_review» instead of «translated» / «copied».
+_CHECKER = None  # (database path, fn): only that project's database is checked
+
+
+def set_checker(fn, path=None) -> None:
+    global _CHECKER
+    _CHECKER = (Path(path).resolve(), fn) if fn and path else None
+
+
 class TranslationCache:
     def __init__(self, game_name: str = "", cache_dir: Path = CACHE_DIR, path: Path | str | None = None):
         if path is None and _RESOLVER is not None:
@@ -93,6 +104,7 @@ class TranslationCache:
                         f"WHERE s.original_text IN ({q})", chunk):
                     old[o] = (t, st)
             rows, stat = [], []
+            check = _CHECKER[1] if _CHECKER is not None and _CHECKER[0] == self.path.resolve() else None
             for src, ar in items:
                 ar = "" if ar is None else str(ar)
                 prev_text, prev_status = old.get(src, (None, None))
@@ -108,6 +120,12 @@ class TranslationCache:
                     st = "copied"
                 else:
                     st = "translated"
+                if st in ("translated", "copied") and not status and check is not None:
+                    try:
+                        if check(src, ar, source):
+                            st = "needs_review"
+                    except Exception:  # noqa: BLE001 - a check that fails never blocks writing
+                        pass
                 rows.append((src, ar))
                 stat.append((src, st, now, source))
                 written[src] = ar
