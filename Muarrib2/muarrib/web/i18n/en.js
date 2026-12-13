@@ -602,7 +602,6 @@ window.I18N.en = {
   "job.installer": "Building the installer…",
   "job.review_lookup": "Searching the internet…",
   "job.textfile": "Translating the file…",
-  "size.tip": "{p}% of the normal size",
   "size.normal": "Normal size",
   "eng.search": "Search engines…",
   "eng.group.local": "On this computer",
@@ -871,5 +870,9 @@ window.I18N.en = {
   "ed.noteSaved": "Note saved",
   "ed.clearTitle": "Make the line untranslated?",
   "ed.clearText": "Its current translation is cleared (you can undo).",
-  "ed.copyTitle": "Copy the original over the translation?"
+  "ed.copyTitle": "Copy the original over the translation?",
+  "size.smaller": "20% smaller than now (each click another 20%)",
+  "size.bigger": "20% bigger than now (each click another 20%)",
+  "size.typeTip": "Type the size in percent, then Enter (100 = normal)",
+  "size.apply": "Apply the typed size"
 };

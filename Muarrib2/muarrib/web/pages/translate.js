@@ -290,7 +290,15 @@ Pages.translate = {
       else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true).then(() => { this.step(1); }); }
       else if (e.key === "Tab") { e.preventDefault(); finish(true).then(() => { this.step(e.shiftKey ? -1 : 1); this.edit(this.cur); }); }
     };
-    ta.onblur = () => finish(true);
+    // the size bar's number box takes the focus for a moment: the edit stays open, and ends when the
+    // focus leaves both
+    const leave = (e) => {
+      const to = e.relatedTarget;
+      if (to === ta) return;
+      if (SizeBar.inBar(to)) { to.addEventListener("blur", leave, { once: true }); return; }
+      finish(true);
+    };
+    ta.onblur = leave;
   },
   repaint(src) {
     const tr = this.trOf(src);

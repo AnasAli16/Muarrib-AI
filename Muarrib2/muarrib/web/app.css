@@ -671,3 +671,6 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .sd-state:hover:not(:disabled) { border-color: var(--c); color: var(--text); }
 .sd-state.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--text); font-weight: 700; }
 .sd-state:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.size-bar .sb-val { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; }
+.size-bar .sb-val input { width: 64px; text-align: center; }
