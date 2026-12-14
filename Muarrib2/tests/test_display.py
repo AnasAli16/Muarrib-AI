@@ -194,3 +194,63 @@ class Service(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Engines(unittest.TestCase):
+    def tearDown(self):
+        display.set_current({})
+
+    def test_studio_and_rules(self):
+        from muarrib.core import flip
+        rx = arabic._PROTECT_RE
+        line = "اضغط Press Start الآن {0}"
+        studio = flip.reverse(line, "studio", rx)
+        self.assertIn("Start Press", studio)  # each Latin word a token, their order reversed
+        self.assertIn("Press Start", flip.reverse(line, "v4", rx))  # v4: consecutive words stay together
+        self.assertTrue(studio.startswith("{0}"))
+        self.assertTrue(flip.studio_check(line, studio, "studio", rx))
+        self.assertEqual(flip.restore(studio, "studio", rx), line)
+        self.assertIn("call(x)", flip.reverse("استدعِ call(x) الآن", "studio", rx))
+        self.assertIn("(x)call", flip.reverse("استدعِ call(x) الآن", "v22", rx))
+        self.assertIn("<b>", flip.reverse("مرحبا <b>بك</b>", "studio", rx).split("</b>")[0])
+
+    def test_options_in_prepare(self):
+        display.set_current({"engine": "studio", "protect_literals": ["%NAME%"], "protect_auto": False})
+        self.assertIn("%NAME%", arabic.prepare("مرحبا يا %NAME% الآن", "full"))
+        display.set_current({"order_only": True})
+        self.assertEqual(arabic.prepare("ﺎﺒﺣﺮﻣ ﻚﺑ", "full"), "ﻚﺑ ﺎﺒﺣﺮﻣ")
+        display.set_current({"freeze": True, "freeze_auto": False, "freeze_literals": ["~n~"], "engine": "studio"})
+        out = arabic.prepare("مرحبا بك~n~في المدينة", "full")
+        a, b = out.split("~n~")
+        self.assertTrue(a.endswith("ﺎﺒﺣﺮﻣ") and b.endswith("ﻲﻓ"))  # each piece reversed alone, the code in place
+
+    def test_code_counts_and_nbsp_char(self):
+        display.set_current({"wrap_chars": 8, "code_fixed": True, "code_chars": 0, "nbsp": True, "nbsp_char": "\u202f"})
+        out = arabic.prepare("ابدأ <color=red>الآن</color> هنا", "none")
+        self.assertEqual(out.count("\n"), 1)  # tags count as nothing: "ابدأ الآن" (8) then "هنا"
+        self.assertIn("\u202f", out)
+        display.set_current({"wrap_chars": 8})  # tags counted: every word on its own line
+        self.assertEqual(arabic.prepare("ابدأ <color=red>الآن</color> هنا", "none").count("\n"), 2)
+
+    def test_line_settings(self):
+        display.set_current({"engine": "muarrib", "_by_text": {"خاص جدا": {"text_mode": "none"}}})
+        self.assertEqual(arabic.prepare("خاص جدا", "full"), "خاص جدا")  # its own settings: no processing
+        self.assertNotEqual(arabic.prepare("عام جدا", "full"), "عام جدا")
+
+
+class ArabicTools(unittest.TestCase):
+    def test_tools(self):
+        from muarrib.core import arabtools as at
+        self.assertEqual(at.apply("punct_ar", "أهلاً, كيف حالك? 1,000"), "أهلاً، كيف حالك؟ 1,000")
+        self.assertEqual(at.apply("punct_space", "أهلاً ،كيف حالك ؟"), "أهلاً، كيف حالك؟")
+        self.assertEqual(at.apply("digits_ar", "المستوى 12 {0}"), "المستوى ١٢ {0}")  # codes stay
+        self.assertEqual(at.apply("digits_en", "١٢"), "12")
+        self.assertEqual(at.apply("strip_tashkeel", "مَرْحَبًا"), "مرحبا")
+        self.assertEqual(at.apply("hamza", "أإآ"), "ااا")
+        self.assertEqual(at.apply("quotes", 'قال "مرحبا"'), "قال «مرحبا»")
+        self.assertEqual(at.apply("spaces", " مرحبا   بك "), "مرحبا بك")
+        self.assertEqual(at.apply("end_dot", "مرحبا\nبك"), "مرحبا.\nبك.")
+        self.assertEqual(at.apply("affix", "نص", {"prefix": "[", "suffix": "]"}), "[نص]")
+        k = at.apply("kashida", "المدينة <b>ر</b>")
+        self.assertIn("ـ", k)
+        self.assertEqual(at.apply("strip_kashida", k), "المدينة <b>ر</b>")

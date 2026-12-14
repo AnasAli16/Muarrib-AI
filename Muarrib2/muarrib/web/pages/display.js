@@ -5,8 +5,9 @@
 "use strict";
 
 const DP_SECTIONS = {
-  text: ["text_mode", "protect_auto", "protect_patterns"],
-  lines: ["wrap_chars", "wrap_px", "font_px", "wrap_sep", "nbsp"],
+  text: ["preset", "engine", "v4_rules", "text_mode", "protect_auto", "protect_literals", "protect_patterns", "freeze",
+    "freeze_auto", "freeze_literals", "freeze_patterns", "order_only"],
+  lines: ["wrap_chars", "wrap_px", "font_px", "wrap_sep", "nbsp", "nbsp_char", "code_fixed", "code_chars", "measure_font"],
   font: ["font", "font_size", "raise", "line_height", "needed_only"],
   gfonts: ["font_actions"],
   tag: ["size_tag", "size_open", "size_close"],
@@ -14,13 +15,53 @@ const DP_SECTIONS = {
   glyphs: ["glyph_tweaks"],
 };
 
+// Options a set of chosen lines can have of its own (named settings); the font options are the project's
+const DP_LINE_KEYS = [...DP_SECTIONS.text, ...DP_SECTIONS.lines].filter((k) => k !== "preset");
+
 Pages.display = {
   info: null, o: null, faces: {}, timer: null,
+  src: "free", lines: [], idx: 0, draft: {}, view: "game", baView: "game", rows: [],
   init() {
     const save = (v) => this.save(v);
+    $("#dpSrc").onclick = (e) => { const b = e.target.closest("button"); if (b) this.setSrc(b.dataset.v); };
+    $("#dpPickLines").onclick = () => go("translate");
+    $("#dpPrev").onclick = () => this.nav(-1);
+    $("#dpNext").onclick = () => this.nav(1);
+    $("#dpView").onclick = (e) => { const b = e.target.closest("button"); if (b) { this.view = b.dataset.v; this.preview(); } };
+    $("#dpBAView").onclick = (e) => { const b = e.target.closest("button"); if (b) { this.baView = b.dataset.v; this.renderBA(); } };
+    $("#dpApplyBtn").onclick = () => this.applyLines();
+    $("#dpRestore").onclick = () => this.restoreLines();
+    $("#dpRestoreText").onclick = () => this.restoreText();
+    $("#dpUseOut").onclick = () => { $("#dpIn").value = $("#dpOut").textContent; this.preview(); };
+    $("#dpProfList2").onclick = async (e) => {
+      const b = e.target.closest("[data-del]");
+      if (!b) return;
+      const yes = await ask({ title: t("dp.profDel"), text: t("dp.profDelText", { name: b.dataset.del }), yes: t("dp.profDel"), danger: true });
+      if (!yes) return;
+      const r = await call("display_profile_delete", b.dataset.del);
+      if (r?.ok) { this.set(r); this.loadLines(); }
+    };
+    $("#dpPreset").onchange = (e) => {
+      const v = e.target.value;
+      save(v ? { ...this.info.presets[v], preset: v } : { preset: "" });
+    };
+    $("#dpEngine").onchange = (e) => save({ engine: e.target.value, preset: "" });
+    $$("#page-display [data-list]").forEach((ta) => {
+      ta.onchange = () => save({ [ta.dataset.list]: ta.value.split("\n").map((x) => x.trim()).filter(Boolean), preset: "" });
+    });
+    $$("#page-display [data-check]").forEach((c) => { c.onchange = () => save({ [c.dataset.check]: c.checked }); });
+    $("#dpNbspChar").onchange = (e) => save({ nbsp_char: e.target.value });
+    $("#dpCodeChars").onchange = (e) => save({ code_chars: +e.target.value || 0 });
+    $("#dpMeasureFont").onchange = (e) => save({ measure_font: e.target.value.trim() });
+    $("#dpCalSave").onclick = () => {
+      const name = $("#dpCalName").value.trim();
+      if (!name) return $("#dpCalName").focus();
+      const v = { ...this.lineOpts(), wrap_chars: +$("#dpCalChars").value || 0 };
+      if ($("#dpCalSep").value) v.wrap_sep = $("#dpCalSep").value;
+      call("display_apply_lines", [], name, v).then((r) => { if (r?.ok) { this.set(r); toast(t("dp.profSaved", { name: r.name }), "ok"); } });
+    };
     $("#dpMode").onchange = (e) => save({ text_mode: e.target.value });
     $("#dpProtectAuto").onclick = (e) => save({ protect_auto: !e.currentTarget.classList.contains("on") });
-    $("#dpPatterns").onchange = (e) => save({ protect_patterns: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) });
     $("#dpWrapChars").onchange = (e) => save({ wrap_chars: +e.target.value || 0 });
     $("#dpWrapPx").onchange = (e) => save({ wrap_px: +e.target.value || 0 });
     $("#dpFontPx").onchange = (e) => save({ font_px: +e.target.value || 0 });
@@ -78,7 +119,10 @@ Pages.display = {
       const yes = await ask({ title: t("dp.resetAll"), text: t("dp.resetAllText"), yes: t("dp.resetAll"), icon: "rotate-ccw" });
       if (yes) this.reset(null);
     };
-    $("#dpIn").oninput = () => { clearTimeout(this.ptimer); this.ptimer = setTimeout(() => this.preview(), 250); };
+    $("#dpIn").oninput = () => {
+      if (this.src === "lines" && this.lines[this.idx]) this.lines[this.idx].edited = $("#dpIn").value;  // a try only, not saved
+      clearTimeout(this.ptimer); this.ptimer = setTimeout(() => this.preview(), 250);
+    };
     $("#dpSample").onclick = () => this.sample();
     $("#dpCopy").onclick = () => { navigator.clipboard.writeText($("#dpOut").textContent); toast(t("dp.copied"), "ok"); };
     $("#dpCoverage").onclick = () => this.coverage();
@@ -95,11 +139,123 @@ Pages.display = {
     if (!r?.ok) return;
     this.set(r);
     this.calibration();
-    if (!$("#dpIn").value) await this.sample(); else this.preview();
+    // the lines chosen in the translation table: they open here if there are any
+    const n = Pages.translate?.sel?.size || 0;
+    if (n && this.src === "free" && !this.shownOnce) this.src = "lines";
+    this.shownOnce = true;
+    await this.setSrc(this.src, true);
+  },
+  // ------------------------------------------------------------------ the text the options are tried on
+  async setSrc(v, quietly) {
+    this.src = v;
+    $$("#dpSrc button").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+    const n = Pages.translate?.sel?.size || 0;
+    $("#dpSrcLines").textContent = t("dp.srcLines", { n: fmt(n) });
+    $("#dpSrcProject").textContent = t("dp.srcProject", { n: fmt(this.info?.lines_total || 0) });
+    $("#dpNav").classList.toggle("hidden", v === "free");
+    $("#dpSample").classList.toggle("hidden", v !== "free");
+    $("#dpBA").classList.toggle("hidden", v === "free");
+    $("#dpApply").classList.toggle("hidden", v !== "lines");
+    $("#dpRestoreFree").classList.toggle("hidden", v !== "free");
+    $("#dpInTitle").textContent = t(v === "free" ? "dp.inFree" : "dp.inLine");
+    if (v === "free") {
+      $("#dpOrig").textContent = "";
+      $("#dpSrcBadge").textContent = t("dp.badgeFree");
+      if (!$("#dpIn").value) $("#dpIn").value = t("dp.sampleText");
+      this.draft = {};
+      this.render();
+      return this.preview();
+    }
+    await this.loadLines();
+  },
+  async loadLines() {
+    let srcs = [];
+    if (this.src === "lines") srcs = [...(Pages.translate?.sel || [])];
+    else {
+      const r = await quiet("rows", "", "both", false, false, ["translated", "reviewed", "needs_review", "copied"], "", false, "order", false, 0, 200);
+      srcs = (r?.rows || []).filter((x) => x.ar).map((x) => x.src);
+    }
+    const r = await quiet("display_lines", srcs, this.src === "lines" ? this.draft : {});
+    this.lines = (r?.lines || []).filter((x) => x.ar);
+    this.idx = Math.min(this.idx, Math.max(0, this.lines.length - 1));
+    // the chosen lines start from the named settings the first of them has
+    if (this.src === "lines" && !Object.keys(this.draft).length) {
+      const prof = this.lines.find((x) => x.profile)?.profile;
+      if (prof) { this.draft = { ...(this.info.options.profiles?.[prof] || {}) }; $("#dpProfName").value = prof; }
+    }
+    $("#dpProfList").innerHTML = (r?.profiles || []).map((n) => `<option value="${esc(n)}">`).join("");
+    $("#dpSrcBadge").textContent = this.src === "lines" ? t("dp.badgeLines", { n: fmt(this.lines.length) }) : t("dp.badgeProject", { n: fmt(this.lines.length) });
+    $("#dpApplyTitle").textContent = t("dp.applyOn", { n: fmt(this.lines.length) });
+    $("#dpApplyHint").textContent = t("dp.applyHint");
+    $("#dpApplyBtn").disabled = $("#dpRestore").disabled = !this.lines.length;
+    this.render();
+    this.showLine();
+    this.renderBA();
+  },
+  showLine() {
+    const l = this.lines[this.idx];
+    $("#dpNavPos").textContent = this.lines.length ? t("dp.navPos", { i: fmt(this.idx + 1), n: fmt(this.lines.length) }) : t("dp.noLines");
+    $("#dpIn").value = l ? (l.edited ?? l.ar) : "";
+    $("#dpOrig").textContent = l ? t("dp.orig", { src: l.src.slice(0, 200) }) + (l.profile ? ` · ${t("dp.hasProfile", { name: l.profile })}` : "") : "";
+    $$("#dpBAList .dp-ba-row").forEach((r, k) => r.classList.toggle("cur", k === this.idx));
+    this.preview();
+  },
+  nav(d) {
+    if (!this.lines.length) return;
+    this.idx = (this.idx + d + this.lines.length) % this.lines.length;
+    this.showLine();
+  },
+  async renderBA() {
+    if (this.src === "free") return;
+    const r = await quiet("display_lines", this.lines.map((x) => x.src), this.src === "lines" ? this.draft : {});
+    const rows = r?.lines || [];
+    const raw = this.baView === "raw";
+    const visual = r?.mode && r.mode !== "none" && r.mode !== "rtl";  // drawn left to right as given
+    $$("#dpBAView button").forEach((b) => b.classList.toggle("active", b.dataset.v === this.baView));
+    $("#dpBAList").innerHTML = rows.map((x, k) => `<div class="dp-ba-row${k === this.idx ? " cur" : ""}" data-k="${k}">
+      <span class="muted small">${k + 1}</span><span dir="rtl">${esc(x.ar)}</span>
+      <span class="${raw ? "mono" : visual ? "after" : ""}" dir="${raw ? "auto" : visual ? "ltr" : "rtl"}">${esc(x.after)}</span></div>`).join("") || `<p class="muted small" style="padding:10px">${esc(t("dp.noLines"))}</p>`;
+    $("#dpBAList").onclick = (e) => { const row = e.target.closest("[data-k]"); if (row) { this.idx = +row.dataset.k; this.showLine(); } };
+  },
+  lineOpts() {
+    const o = { ...this.info.options, ...this.draft };
+    return Object.fromEntries(DP_LINE_KEYS.map((k) => [k, o[k]]));
+  },
+  async applyLines() {
+    if (!this.lines.length) return;
+    const name = $("#dpProfName").value.trim() || t("dp.profDefault");
+    const r = await call("display_apply_lines", this.lines.map((x) => x.src), name, this.lineOpts());
+    if (!r?.ok) return;
+    this.set(r);
+    toast(t("dp.applied", { n: fmt(r.count), name: r.name }), "ok");
+    this.loadLines();
+  },
+  async restoreLines() {
+    if (!this.lines.length) return;
+    const r = await call("display_restore_lines", this.lines.map((x) => x.src));
+    if (!r?.ok) return;
+    this.draft = {};
+    this.set(r);
+    toast(t("dp.restored", { n: fmt(this.lines.length) }), "ok");
+    this.loadLines();
+  },
+  async restoreText() {
+    const r = await call("display_restore_text", $("#dpIn").value, this.draft);
+    if (r?.ok) { $("#dpIn").value = r.text; this.preview(); }
   },
   relabel() { if (this.info) this.render(); },
-  set(r) { this.info = r; this.o = r.options; this.render(); },
+  set(r) { this.info = r; this.o = this.src === "lines" ? { ...r.options, ...this.draft } : r.options; this.render(); },
   async save(values) {
+    // chosen lines: the text options are a draft for them, saved by «تطبيق»; the rest is the project's
+    if (this.src === "lines" && Object.keys(values).every((k) => DP_LINE_KEYS.includes(k) || k === "preset")) {
+      const { preset, ...rest } = values;
+      this.draft = { ...this.draft, ...rest };
+      this.o = { ...this.info.options, ...this.draft };
+      this.render();
+      this.preview();
+      this.renderBA();
+      return;
+    }
     const r = await call("display_save", values);
     if (!r?.ok) return this.render();
     this.set(r);
@@ -138,7 +294,26 @@ Pages.display = {
     $("#dpTextNote div").textContent = textNote;
     $("#dpMode").disabled = !i.rtl;
     $("#dpProtectAuto").classList.toggle("on", !!o.protect_auto);
-    if (document.activeElement !== $("#dpPatterns")) $("#dpPatterns").value = (o.protect_patterns || []).join("\n");
+    $$("#page-display [data-list]").forEach((ta) => { if (document.activeElement !== ta) ta.value = (o[ta.dataset.list] || []).join("\n"); });
+    $$("#page-display [data-check]").forEach((c) => { c.checked = !!o[c.dataset.check]; });
+    $("#dpFreezeBox").classList.toggle("hidden", !o.freeze);
+    $("#dpPreset").innerHTML = `<option value="">${esc(t("dp.preset.custom"))}</option>`
+      + Object.keys(i.presets || {}).map((k) => `<option value="${k}">${esc(t("dp.preset." + k))}</option>`).join("");
+    $("#dpPreset").value = this.src === "lines" ? "" : (o.preset || "");
+    $("#dpEngine").innerHTML = (i.engines || []).map((k) => `<option value="${k}">${esc(t("dp.eng." + k))}</option>`).join("");
+    $("#dpEngine").value = o.engine || "muarrib";
+    $("#dpEngineDesc").textContent = t("dp.engDesc." + (o.engine || "muarrib"));
+    $("#dpV4Row").classList.toggle("hidden", o.engine !== "studio");
+    $("#dpNbspChar").innerHTML = Object.entries(i.nbsp_chars || {}).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
+    $("#dpNbspChar").value = o.nbsp_char || "\u00a0";
+    $("#dpCodeChars").value = o.code_chars || 0;
+    $("#dpMeasureFont").value = o.measure_font || "";
+    // named settings of chosen lines
+    const profs = Object.keys(o.profiles || {});
+    $("#dpProfiles").classList.toggle("hidden", !profs.length);
+    $("#dpProfList2").innerHTML = profs.map((n) => `<div class="dp-prof">${icon("tag", "sm")}<b>${esc(n)}</b>
+      <span class="small muted grow">${esc(t("dp.profLines", { n: fmt(i.profile_lines?.[n] || 0) }))}</span>
+      <button class="btn ghost sm" data-del="${esc(n)}">${icon("trash-2", "sm")}</button></div>`).join("");
     // lines
     $("#dpWrapChars").value = o.wrap_chars || 0;
     $("#dpWrapPx").value = o.wrap_px || 0;
@@ -249,13 +424,17 @@ Pages.display = {
     this.preview();
   },
   async preview() {
-    const r = await quiet("display_preview", $("#dpIn").value, {});
+    const r = await quiet("display_preview", $("#dpIn").value, this.src === "lines" ? this.draft : {});
     if (!r?.ok) return;
-    const visual = r.mode !== "none" && r.mode !== "rtl";  // the game draws the characters left to right as given
+    // «as in the game»: the characters drawn left to right as given; «reversed text»: the string itself
+    const visual = r.mode !== "none" && r.mode !== "rtl";
+    const raw = this.view === "raw";
+    $$("#dpView button").forEach((b) => b.classList.toggle("active", b.dataset.v === this.view));
     const out = $("#dpOut");
     out.textContent = r.text;
-    out.dir = visual ? "ltr" : "rtl";
-    out.classList.toggle("visual", visual);
+    out.dir = raw ? "auto" : visual ? "ltr" : "rtl";
+    out.classList.toggle("visual", visual && !raw);
+    out.classList.toggle("raw", raw);
     $("#dpModeBadge").textContent = t("dp.mode." + r.mode);
     const w = r.widths || [];
     let html = w.length ? w.map((px, k) => `<span class="badge ${r.max_px && px > r.max_px ? "err" : "neutral"}">${esc(t("dp.lineW", { n: k + 1, px }))}</span>`).join(" ") : "";
@@ -273,6 +452,7 @@ Pages.display = {
     const r = await quiet("display_calibration", +$("#dpRulerN").value || 60);
     if (!r?.ok) return;
     $("#dpRuler").textContent = r.ruler;
+    $("#dpRuler2").textContent = r.ruler2;
     $("#dpProbe").textContent = r.probe;
     $("#dpSeps").textContent = r.separators.map((s, k) => `${k + 1}=${s}`).join("  ");
     $("#dpCalSep").innerHTML = `<option value="">${esc(t("dp.calSepKeep"))}</option>` + r.separators.map((s, k) => `<option value="${esc(s)}">${k + 1}: ${esc(s)}</option>`).join("");

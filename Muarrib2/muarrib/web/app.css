@@ -706,3 +706,18 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
   background: linear-gradient(to bottom, transparent 92px, var(--border) 92px, var(--border) 93px, transparent 93px); }
 .dp-glyph-ctx { font-size: 34px; padding: 8px; text-align: center; unicode-bidi: bidi-override; border: 1px dashed var(--border); border-radius: 8px; }
 @media (max-width: 900px) { .dp-glyph-wrap { grid-template-columns: 1fr; } }
+.dp-two .card-title, #dpBA .card-title { flex-wrap: wrap; row-gap: 6px; }
+.at-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.at-tools .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.at-tools .sep { width: 1px; background: var(--border); margin: 0 4px; }
+.dp-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.dp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
+.dp-two .card { min-height: 220px; }
+.dp-out.raw { unicode-bidi: bidi-override; direction: ltr; text-align: left; font-family: var(--font-mono, monospace) !important; font-size: 15px; }
+.dp-ba { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }
+.dp-ba-row { display: grid; grid-template-columns: 32px 1fr 1fr; gap: var(--sp-3); padding: 6px 4px; border-bottom: 1px solid var(--border-subtle); font-size: 14px; }
+.dp-ba-row .after { unicode-bidi: bidi-override; direction: ltr; text-align: left; }
+.dp-ba-row.cur { background: var(--accent-soft); }
+.dp-apply { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.dp-codes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-top: 6px; }
+.dp-prof { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
