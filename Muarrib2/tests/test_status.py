@@ -115,3 +115,21 @@ class EditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class History(unittest.TestCase):
+    def test_changes_are_kept(self):
+        import tempfile
+        from muarrib.core.cache import TranslationCache
+        with tempfile.TemporaryDirectory() as d:
+            tc = TranslationCache(path=Path(d) / "t.db")
+            tc.set_lines({"Hi": "مرحبا"}, source="translator")
+            tc.set_lines({"Hi": "مرحبا"}, source="user")  # same text: no entry
+            tc.set_lines({"Hi": "أهلاً"}, source="user")
+            snap = tc.snapshot(["Hi"])
+            tc.set_lines({"Hi": "سلام"}, source="tool")
+            tc.restore(snap)
+            h = tc.history("Hi")
+            self.assertEqual([(x["old"], x["new"], x["by"]) for x in h],
+                             [("سلام", "أهلاً", "undo"), ("أهلاً", "سلام", "tool"), ("مرحبا", "أهلاً", "user"), ("", "مرحبا", "translator")])
+            tc.close()

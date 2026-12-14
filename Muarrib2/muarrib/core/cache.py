@@ -55,6 +55,11 @@ class TranslationCache:
             "note TEXT DEFAULT '', updated TEXT DEFAULT '', by TEXT DEFAULT '') WITHOUT ROWID")
         self._db.execute("CREATE TABLE IF NOT EXISTS line_order (original_text TEXT PRIMARY KEY, seq INTEGER)"
                          " WITHOUT ROWID")
+        # every change of a translation: what it was, what it became, who made it (user, a provider,
+        # a tool, the shared sheet...) and when; the line panel shows it and can put a version back
+        self._db.execute("CREATE TABLE IF NOT EXISTS line_history (original_text TEXT, old_text TEXT, new_text TEXT, "
+                         "by TEXT DEFAULT '', at TEXT DEFAULT '')")
+        self._db.execute("CREATE INDEX IF NOT EXISTS line_history_src ON line_history (original_text)")
         self._db.commit()
 
     def get(self, text: str) -> str | None:
@@ -103,7 +108,7 @@ class TranslationCache:
                         f"LEFT JOIN translations t ON t.original_text = s.original_text "
                         f"WHERE s.original_text IN ({q})", chunk):
                     old[o] = (t, st)
-            rows, stat = [], []
+            rows, stat, hist = [], [], []
             check = _CHECKER[1] if _CHECKER is not None and _CHECKER[0] == self.path.resolve() else None
             for src, ar in items:
                 ar = "" if ar is None else str(ar)
@@ -129,7 +134,10 @@ class TranslationCache:
                 rows.append((src, ar))
                 stat.append((src, st, now, source))
                 written[src] = ar
+                if (prev_text or "") != ar:
+                    hist.append((src, prev_text or "", ar, source or "", now))
             self._db.executemany("INSERT OR REPLACE INTO translations VALUES (?, ?)", rows)
+            self._db.executemany("INSERT INTO line_history VALUES (?, ?, ?, ?, ?)", hist)
             self._db.executemany(
                 "INSERT INTO line_status (original_text, status, updated, by) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(original_text) DO UPDATE SET status=excluded.status, updated=excluded.updated, "
@@ -168,8 +176,23 @@ class TranslationCache:
                     out[o] = (out[o][0], st)
         return out
 
-    def restore(self, snap: dict[str, tuple[str | None, str | None]]) -> None:
+    def history(self, text: str, limit: int = 30) -> list[dict]:
+        """The line's changes, newest first: {old, new, by, at}."""
         with self._lock:
+            return [{"old": o, "new": n, "by": b, "at": a} for o, n, b, a in self._db.execute(
+                "SELECT old_text, new_text, by, at FROM line_history WHERE original_text=? ORDER BY rowid DESC LIMIT ?",
+                (text, limit))]
+
+    def restore(self, snap: dict[str, tuple[str | None, str | None]]) -> None:
+        import datetime
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            cur = {}
+            for t in snap:
+                r = self._db.execute("SELECT translated_text FROM translations WHERE original_text=?", (t,)).fetchone()
+                cur[t] = r[0] if r else ""
+            self._db.executemany("INSERT INTO line_history VALUES (?, ?, ?, ?, ?)",
+                                 [(t, cur[t] or "", a or "", "undo", now) for t, (a, _st) in snap.items() if (cur[t] or "") != (a or "")])
             for t, (a, st) in snap.items():
                 if a is None:
                     self._db.execute("DELETE FROM translations WHERE original_text=?", (t,))

@@ -1151,5 +1151,18 @@ window.I18N.en = {
   "lg.problemPh": "Describe the problem: what you did before it, and when it shows (at start, opening a menu, in a dialogue)…",
   "lg.askHint": "Sends the errors, font lines and the log's end; the assistant answers with evidence from the log.",
   "lg.copy": "Copy for asking",
-  "lg.askBtn": "Ask the assistant"
+  "lg.askBtn": "Ask the assistant",
+  "ed.history": "Change history",
+  "ed.histBack": "Bring this version back",
+  "ed.histNow": "Current",
+  "ed.histNone": "No changes yet.",
+  "ed.histRestored": "Version restored",
+  "ed.histEmpty": "(empty)",
+  "ed.by.user": "You",
+  "ed.by.translator": "Translation engine",
+  "ed.by.tool": "Arabic tools",
+  "ed.by.import": "Import",
+  "ed.by.sheets": "Shared sheet",
+  "ed.by.undo": "Undo",
+  "ed.by.other": "Muarrib"
 };

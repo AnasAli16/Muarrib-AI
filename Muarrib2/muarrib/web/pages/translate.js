@@ -80,6 +80,14 @@ Pages.translate = {
       toast(t("ed.noteSaved"), "ok");
     };
     $("#sdNoteCancel").onclick = () => { $("#sdNote").value = this.noteSaved || ""; };
+    $("#sdHist").onclick = async (e) => {
+      const b = e.target.closest("[data-back]");
+      if (!b || !this.cur) return;
+      const h = this.sideLine?.history?.[+b.dataset.back];
+      if (!h) return;
+      const r = await call("set_translation", this.cur, h.new);
+      if (r?.ok !== false) { toast(t("ed.histRestored"), "ok"); this.reload?.(); this.showSide(this.cur); }
+    };
     $("#sdGlossGo").onclick = () => go("names");
     $("#sdRetr").onclick = () => this.cur && this.translate([this.cur]);
     document.addEventListener("keydown", (e) => {
@@ -433,8 +441,40 @@ Pages.translate = {
         <bdi dir="ltr" class="sd-term-src">${esc(x.src)}</bdi><span class="muted">${arrow()}</span><b dir="auto">${esc(x.ar)}</b>
         ${d.ar && !x.used ? `<span class="badge warn" title="${esc(t("ed.termMissTip"))}">${icon("triangle-alert", "sm")}${esc(t("ed.termMiss"))}</span>` : ""}</div>`).join("")
       : `<div class="xs muted">${esc(t("ed.noTerms"))}</div>`;
+    // every change of the translation, newest first: what changed (word diff), who and when
+    const h = d.history || [];
+    $("#sdHistN").textContent = fmt(h.length);
+    $("#sdHist").innerHTML = h.length ? h.map((x, k) => `<div class="sd-hist">
+        <div class="row gap-2 xs muted"><span>${esc(histBy(x.by))}</span><span class="grow"></span><span>${esc(histWhen(x.at))}</span></div>
+        <div class="sd-diff" dir="auto">${wordDiff(x.old, x.new)}</div>
+        ${x.new !== d.ar ? `<button class="btn ghost sm" data-back="${k}">${icon("undo-2", "sm")}${esc(t("ed.histBack"))}</button>` : `<span class="badge ok">${esc(t("ed.histNow"))}</span>`}
+      </div>`).join("") : `<div class="xs muted">${esc(t("ed.histNone"))}</div>`;
   },
 };
+
+// A word-by-word difference between two versions of a translation: removed words struck, added marked
+function wordDiff(a, b) {
+  const x = (a || "").split(/(\s+)/), y = (b || "").split(/(\s+)/);
+  const n = x.length, m = y.length;
+  if (n * m > 40000) return `<del>${esc(a)}</del> <ins>${esc(b)}</ins>`;
+  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  let i = 0, j = 0, out = "";
+  while (i < n && j < m) {
+    if (x[i] === y[j]) { out += esc(x[i]); i++; j++; }
+    else if (L[i + 1][j] >= L[i][j + 1]) { out += `<del>${esc(x[i])}</del>`; i++; }
+    else { out += `<ins>${esc(y[j])}</ins>`; j++; }
+  }
+  while (i < n) out += `<del>${esc(x[i++])}</del>`;
+  while (j < m) out += `<ins>${esc(y[j++])}</ins>`;
+  return out || `<span class="muted">${esc(t("ed.histEmpty"))}</span>`;
+}
+function histBy(by) {
+  const k = "ed.by." + (by || "other");
+  const s = t(k);
+  return s === k ? by : s;
+}
+function histWhen(at) { return at ? new Date(at).toLocaleString(LOCALE(), { dateStyle: "short", timeStyle: "short" }) : ""; }
 
 // ------------------------------------------------------------------ find and replace
 const FindReplace = {

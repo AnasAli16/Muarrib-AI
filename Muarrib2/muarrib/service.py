@@ -870,8 +870,13 @@ class Service:
         ar = line[1] or ""
         terms = [{"src": k, "ar": v, "used": review.term_used(v, ar)}
                  for k, v in glossary_for(self._glossary(), [src], self._term_opts()).items()]
+        tc = self._tc()
+        try:
+            history = tc.history(src)
+        finally:
+            tc.close()
         return {"ok": True, "src": src, "ar": ar, "status": line[2], "note": line[3], "n": idx + 1,
-                "speaker": speaker, "terms": terms}
+                "speaker": speaker, "terms": terms, "history": history}
 
     def translate_lines(self, which="untranslated", retranslate: bool = False, others: str = "skip") -> dict:
         """Translate lines of the open project: a list of lines, "untranslated" or "all"

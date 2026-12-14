@@ -734,6 +734,10 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .lg-line.warn { color: var(--st-copied); }
 .lg-line.new .n::before { content: "●"; color: var(--accent); margin-inline-end: 4px; }
 .lg-line.hit { outline: 1px solid var(--accent); }
+.sd-hist { border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px; }
+.sd-diff { font-size: 13px; line-height: 1.7; margin: 2px 0 4px; }
+.sd-diff del { color: var(--st-needs_review); text-decoration: line-through; background: color-mix(in srgb, var(--st-needs_review) 12%, transparent); }
+.sd-diff ins { color: var(--st-reviewed); text-decoration: none; background: color-mix(in srgb, var(--st-reviewed) 14%, transparent); }
 .dp-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .dp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .dp-two .card { min-height: 220px; }
