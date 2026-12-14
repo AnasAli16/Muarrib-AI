@@ -254,3 +254,17 @@ class ArabicTools(unittest.TestCase):
         k = at.apply("kashida", "المدينة <b>ر</b>")
         self.assertIn("ـ", k)
         self.assertEqual(at.apply("strip_kashida", k), "المدينة <b>ر</b>")
+
+
+class MatchesTheOriginalTool(unittest.TestCase):
+    """The user's samples copied from the original reversal tool (2026-12-14): every engine must
+    give exactly the same characters."""
+
+    def test_link_line(self):
+        from muarrib.core import flip
+        line = '<link="BEACHCHAIR">كرسي الشاطئ</link>'
+        want = {"studio": '<link="BEACHCHAIR">ﺊﻃﺎﺸﻟﺍ ﻲﺳﺮﻛ</link>',
+                "v4": '</link>ﺊﻃﺎﺸﻟﺍ ﻲﺳﺮﻛ<link="BEACHCHAIR">',
+                "v22": '<link="BEACHCHAIR">ﺊﻃﺎﺸﻟﺍ ﻲﺳﺮﻛ</link>'}
+        for engine, out in want.items():
+            self.assertEqual(flip.reverse(line, engine, arabic._PROTECT_RE), out, engine)
