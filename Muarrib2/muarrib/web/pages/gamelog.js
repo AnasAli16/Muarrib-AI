@@ -36,6 +36,13 @@ Pages.gamelog = {
       const r = await call("log_ask_text", this.cur, $("#lgProblem").value.trim());
       if (r?.ok) { navigator.clipboard.writeText(r.text); toast(t("dp.copied"), "ok"); }
     };
+    $("#lgSeenScan").onclick = () => this.seen();
+    $("#lgSeenAdd").onclick = async () => {
+      const texts = $$("#lgSeen input:checked").map((c) => c.value);
+      if (!texts.length) return;
+      const r = await call("hardcoded_add", texts);
+      if (r?.ok) { toast(t("hc.added", { n: fmt(r.count) }), "ok"); this.seen(); }
+    };
     $("#lgAskBtn").onclick = async () => {
       const r = await call("log_ask_text", this.cur, $("#lgProblem").value.trim());
       if (!r?.ok) return;
@@ -50,6 +57,18 @@ Pages.gamelog = {
     this.render(r);
     const first = this.cur || this.logs.find((x) => x.exists)?.path;
     if (first) this.open(first);
+    this.seen();
+  },
+  // texts the game showed that the project lacks (Unity: Muarrib's plugin and XUnity)
+  async seen() {
+    const r = await quiet("hardcoded_scan");
+    $("#lgSeenCard").classList.toggle("hidden", !r?.supported);
+    if (!r?.supported) return;
+    $("#lgSeenN").textContent = fmt(r.total);
+    $("#lgSeen").innerHTML = r.texts.map((x) => `<label><input type="checkbox" value="${esc(x.text)}" checked>
+      <span class="grow truncate">${esc(x.text)}</span><span class="badge neutral">${esc(x.from)}</span></label>`).join("")
+      || `<p class="muted small" dir="rtl">${esc(t("hc.none"))}</p>`;
+    $("#lgSeenAdd").disabled = !r.texts.length;
   },
   relabel() { if (this.data) this.paint(); },
   render(r) {

@@ -1220,5 +1220,10 @@ window.I18N.en = {
   "ps.tip": "Before translating: made-up longer Arabic written into the game to see where text overflows",
   "ps.title": "Test the room with placeholder text",
   "ps.text": "Every text in the game is replaced by made-up Arabic about 30% longer, inside « », codes in place. Run the game and look: where text overflows, which font has no Arabic letters, which text stayed in its language (text in the code). It isn't a translation and doesn't go into the memory; afterwards apply the real translation or «put the game back». Close the game before going on.",
-  "ps.yes": "Write the placeholder text"
+  "ps.yes": "Write the placeholder text",
+  "hc.title": "Texts the game showed that the project lacks",
+  "hc.hint": "Texts in the game's code, not its text files: logged by Muarrib's plugin or XUnity while playing. Add them to the project to translate them.",
+  "hc.add": "Add the selected to the project",
+  "hc.added": "{n} lines added to the project",
+  "hc.none": "No new texts. Run the game with Muarrib's plugin, then scan again."
 };

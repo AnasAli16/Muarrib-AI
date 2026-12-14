@@ -2700,6 +2700,32 @@ class Service:
             self._pset_save(log_baseline_from=f"{p.name} · {datetime.datetime.now():%Y-%m-%d %H:%M}")
         return {"ok": True, **self.log_sources()}
 
+    def hardcoded_scan(self) -> dict:
+        """Texts the game showed while it ran that the project doesn't have (drawn from the game's
+        code, not its text files): Unity games, from Muarrib's plugin and XUnity."""
+        from .core import gamelog
+        from .core.translator import should_translate
+        d = self.detection
+        if not d or not d.engine.startswith("unity"):
+            return {"ok": True, "texts": [], "supported": False}
+        have = {l[0] for l in self._lines()}
+        seen = gamelog.seen_texts(Path(d.root))
+        new = [{"text": t, "from": w} for t, w in seen.items() if t not in have and should_translate(t)]
+        return {"ok": True, "texts": new[:2000], "total": len(new), "supported": True}
+
+    def hardcoded_add(self, texts: list) -> dict:
+        """Add those texts to the project as new lines (at the end of the game's order)."""
+        if err := self._need_project():
+            return err
+        tc = self._tc()
+        try:
+            n = tc.append_order([t for t in (texts or []) if isinstance(t, str) and t.strip()])
+        finally:
+            tc.close()
+        self.emit("lines_changed", {"count": n})
+        self.log(f"أُضيف {n} نصاً ظهر في اللعبة إلى المشروع")
+        return {"ok": True, "count": n}
+
     def log_ask_text(self, path: str, problem: str = "") -> dict:
         """The message the page sends the assistant: rules, problem, the log's important lines."""
         from .core import gamelog

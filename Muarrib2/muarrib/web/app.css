@@ -723,6 +723,8 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .lg-src .path { font-size: 11px; color: var(--text-2); direction: ltr; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-emu summary { cursor: pointer; padding: 4px 0; font-weight: 600; font-size: 13px; }
 .lg-emu p { font-size: 12px; color: var(--text-2); margin: 2px 0 6px; }
+.lg-seen { display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+.lg-seen label { display: flex; gap: 8px; align-items: center; font-size: 13px; direction: ltr; }
 .lg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .lg-view { max-height: 60vh; overflow: auto; font-size: 12px; line-height: 1.55; border: 1px solid var(--border); border-radius: var(--r-md);
   background: var(--bg-input); padding: 6px 0; }

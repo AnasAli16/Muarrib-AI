@@ -271,6 +271,17 @@ class TranslationCache:
                                  [(t, i) for i, t in enumerate(texts)])
             self._db.commit()
 
+    def append_order(self, texts: list[str]) -> int:
+        """Add lines at the end of the game's order (texts found in the game but not extracted);
+        lines already there stay where they are. Returns how many were added."""
+        with self._lock:
+            have = {r[0] for r in self._db.execute("SELECT original_text FROM line_order")}
+            top = self._db.execute("SELECT COALESCE(MAX(seq), -1) FROM line_order").fetchone()[0]
+            new = [t for t in dict.fromkeys(texts) if t not in have]
+            self._db.executemany("INSERT INTO line_order VALUES (?, ?)", [(t, top + 1 + i) for i, t in enumerate(new)])
+            self._db.commit()
+            return len(new)
+
     def ordered(self) -> list[tuple[str, str]]:
         """Every translation in the game's order where it is known (the rest after, by text)."""
         with self._lock:
