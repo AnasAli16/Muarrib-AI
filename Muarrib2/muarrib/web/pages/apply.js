@@ -36,6 +36,20 @@ Pages.apply = {
       call("project_scan");
     };
     $("#apFiles").onchange = () => this.sumFiles();
+    $("#apFont").onchange = () => this.setFont($("#apFont").value);
+    $("#apFontAdd").onclick = async () => {
+      const f = await quiet("pick_file", "Fonts (*.ttf;*.otf)");
+      if (!f) return;
+      const r = await call("add_font", f);
+      if (r?.ok) { await this.setFont(r.file); this.loadFonts(r.file); }
+    };
+    let timer = null;
+    $("#apSize").oninput = (e) => {
+      $("#apSizeVal").textContent = `${e.target.value}%`;
+      clearTimeout(timer);
+      timer = setTimeout(() => this.setSize(+e.target.value), 350);
+    };
+    $("#apSizeReset").onclick = () => this.setSize(100);
     $("#apServer").onclick = async () => {
       const r = await call("toggle_server");
       if (r?.ok) { this.server = r.server; this.renderServer(); }
@@ -69,6 +83,7 @@ Pages.apply = {
     $("#apFilesCard").classList.toggle("hidden", r.known);
     this.renderMethods();
     this.renderGame();
+    this.renderFont();
     this.renderServer();
     if (!r.known && !this.files.length) this.scanFiles();
   },
@@ -91,6 +106,52 @@ Pages.apply = {
       html += `<div class="alert warn" style="margin-top:8px">${icon("triangle-alert")}<div>${esc(t("apply.restored"))}</div></div>`;
     }
     $("#apGameInfo").innerHTML = html;
+  },
+  // the game's Arabic font and text size: saved in the project, written by the next «apply to game»
+  renderFont() {
+    const g = App.game || {};
+    $("#apFontCard").classList.toggle("hidden", !(g.font_engines || g.font_size_supported));
+    $("#apFontRow").classList.toggle("hidden", !g.font_engines);
+    $("#apFontSample").classList.toggle("hidden", !g.font_engines);
+    $("#apSizeRow").classList.toggle("hidden", !g.font_size_supported);
+    $("#apSize").value = g.font_size || 100;
+    $("#apSizeVal").textContent = `${g.font_size || 100}%`;
+    if (g.font_engines) this.loadFonts();
+  },
+  async loadFonts(selected) {
+    const r = await quiet("font_list");
+    if (!r) return;
+    this.defFont = r.default;
+    $("#apFont").innerHTML = `<option value="">${esc(t("apply.fontDefault"))}</option>`
+      + r.fonts.filter((f) => f.file !== r.default).map((f) => `<option value="${esc(f.file)}">${esc(f.name)}</option>`).join("");
+    $("#apFont").value = selected !== undefined ? selected : r.current;
+    this.sample($("#apFont").value || r.default);
+  },
+  faces: {},
+  async sample(file) {
+    if (!this.faces[file]) {
+      const r = await quiet("font_preview", file);
+      if (!r?.ok) return;
+      const face = new FontFace("mu-sample-" + Object.keys(this.faces).length, `url(${r.url})`);
+      try { await face.load(); } catch (e) { return toast(t("apply.fontBad"), "err"); }
+      document.fonts.add(face);
+      this.faces[file] = face.family;
+    }
+    $("#apFontSample").style.fontFamily = `"${this.faces[file]}"`;
+  },
+  async setFont(file) {
+    const r = await call("set_game_font", file);
+    if (!r?.ok) return;
+    this.sample(file || this.defFont || "Changa_Bold.ttf");
+    toast(App.game?.installed ? t("apply.savedReapply") : t("apply.saved"), "ok");
+  },
+  async setSize(pct) {
+    const r = await call("set_font_size", pct);
+    if (!r || r.ok === false) return;
+    if (App.game) App.game.font_size = r.font_size;
+    $("#apSize").value = r.font_size;
+    $("#apSizeVal").textContent = `${r.font_size}%`;
+    toast(App.game?.installed ? t("apply.savedReapply") : t("apply.saved"), "ok");
   },
   // Unity games translated while they run (no text table): the game asks Muarrib's server for each text
   server: false,

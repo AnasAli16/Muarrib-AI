@@ -4,6 +4,8 @@ const LANGS = ["ar", "en", "ja", "zh", "ko", "ru", "fr", "de", "es", "pt", "it",
   "cs", "sk", "hu", "ro", "bg", "el", "he", "fa", "ur", "hi", "bn", "ta", "te", "th", "vi", "id", "ms", "tl", "sw", "am",
   "az", "kk", "uz", "ka", "hy", "sr", "hr", "sl", "lt", "lv", "et", "ca", "eu", "gl", "ga", "cy", "is", "mk", "sq", "be",
   "mn", "ne", "si", "km", "lo", "my", "ps", "ku", "so", "ha", "yo", "ig", "zu", "af", "mt", "eo", "la"];
+const ARAB_SCRIPT = ["ar", "fa", "ur", "ps", "ku"];  // written in Arabic letters (core/langs.py)
+const HEBREW_LIKE = ["he"];  // right to left without Arabic letters
 const ST_ORDER = ["reviewed", "translated", "copied", "needs_review", "untranslated"];
 
 Pages.projects = {
@@ -165,7 +167,13 @@ const NewProject = {
     this.checkTarget();
     $("#dlgNew").showModal();
   },
-  checkTarget() { $("#newNotAr").classList.toggle("hidden", $("#newTgt").value === "ar"); },
+  checkTarget() {
+    // what changes with the target language (core/langs.py): Arabic letters, right to left, or neither
+    const tl = $("#newTgt").value;
+    const key = tl === "ar" ? "" : ARAB_SCRIPT.includes(tl) ? "new.arabScript" : HEBREW_LIKE.includes(tl) ? "new.rtlLang" : "new.notArabic";
+    $("#newNotAr").classList.toggle("hidden", !key);
+    if (key) $("#newNotAr div").textContent = t(key);
+  },
   async detect() {
     const path = $("#newPath").value.trim();
     const box = $("#newDetect");

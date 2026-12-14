@@ -100,7 +100,8 @@ def configure_xunity(game_dir: Path, port: int = DEFAULT_PORT, font: str = "", s
             cfg.add_section(sec)
     cfg["Service"]["Endpoint"] = "CustomTranslate"
     cfg["Service"]["FallbackEndpoint"] = ""
-    cfg["General"]["Language"] = "ar"
+    from ..core import langs
+    cfg["General"]["Language"] = langs.current()
     cfg["General"]["FromLanguage"] = source_lang
     cfg["Custom"]["Url"] = f"http://127.0.0.1:{port}/translate"
     # Shaping happens in Muarrib, so XUnity must not reverse text a second time
@@ -127,7 +128,8 @@ def _xunity_escape(s: str) -> str:
 def write_translations(game_dir: Path, translations: dict[str, str], mode: str = "rtl", log=print) -> int:
     """Write {English: Arabic} as an XUnity text translation file, so the game shows Arabic
     straight away without asking the translation server."""
-    out = game_dir / "BepInEx" / "Translation" / "ar" / "Text" / TRANSLATION_FILE
+    from ..core import langs
+    out = game_dir / "BepInEx" / "Translation" / langs.current() / "Text" / TRANSLATION_FILE
     out.parent.mkdir(parents=True, exist_ok=True)
     lines = []
     for src, ar in translations.items():

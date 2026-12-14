@@ -1,42 +1,32 @@
 // Resize part of a translation: select words in a translation field (textarea[data-size]) and a small
 // bar changes their size: −20% / +20% from their current size (each click another 20), or a number
-// typed in, or back to normal. The markup is the project's (game.size_open/close): TMP/UI.Text
-// "<size=120%>", Ren'Py "{size=*1.2}" or one the user wrote. Projects without size tags show no bar.
+// typed in, or back to normal. The markup depends on the engine (game.size_tag): TMP/UI.Text
+// "<size=120%>" or Ren'Py "{size=*1.2}". Engines without size tags show no bar.
 "use strict";
 const SizeBar = {
   STEP: 20, MIN: 10, MAX: 500,
+  ANY: /<size=[^<>\n]{1,20}>|<\/size>|\{size=[^{}\n]{1,20}\}|\{\/size\}/g,
   ta: null, range: null,
-  NUM: "(\\d+(?:\\.\\d+)?)",
-  // The project's markup (game.size_open/size_close, from «font and display»): {pct} = 120, {scale} = 1.2
-  fmt() {
-    const g = App.game || {};
-    const open = g.size_open || "<size={pct}%>", close = g.size_close ?? "</size>";
-    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const rx = open.split(/(\{pct\}|\{scale\})/).map((p) => (p === "{pct}" || p === "{scale}" ? this.NUM : esc(p))).join("");
-    return { open, close, rx, closeRx: close ? esc(close) : "(?!)", scale: open.includes("{scale}") };
-  },
   tags(pct) {
-    const f = this.fmt();
-    return [f.open.replace("{pct}", pct).replace("{scale}", +(pct / 100).toFixed(2)), f.close];
+    if (App.game?.size_tag === "renpy") return [`{size=*${+(pct / 100).toFixed(2)}}`, "{/size}"];
+    return [`<size=${pct}%>`, "</size>"];
   },
   // The size of the selected words now: the tag wrapping them exactly, or 100.
   current(text, start, end) {
-    const f = this.fmt();
-    const open = text.slice(0, start).match(new RegExp(`${f.rx}$`));
-    const close = text.slice(end).match(new RegExp(`^${f.closeRx}`));
+    const open = text.slice(0, start).match(/(?:<size=(\d+(?:\.\d+)?)%>|\{size=\*(\d+(?:\.\d+)?)\})$/);
+    const close = text.slice(end).match(/^(<\/size>|\{\/size\})/);
     if (!open || !close) return 100;
-    return Math.round(f.scale ? +open[1] * 100 : +open[1]);
+    return open[1] ? Math.round(+open[1]) : Math.round(+open[2] * 100);
   },
   // Wrap text[start:end] in a size tag. Size tags inside the selection, or wrapping exactly that
   // selection, are replaced instead of nested; pct = 0 only removes them. Returns [text, start, end].
   apply(text, start, end, pct) {
-    const f = this.fmt();
     let before = text.slice(0, start), mid = text.slice(start, end), after = text.slice(end);
-    const open = before.match(new RegExp(`${f.rx}$`));
-    const close = after.match(new RegExp(`^${f.closeRx}`));
+    const open = before.match(/(<size=[^<>\n]{1,20}>|\{size=[^{}\n]{1,20}\})$/);
+    const close = after.match(/^(<\/size>|\{\/size\})/);
     if (open && close) { before = before.slice(0, -open[0].length); after = after.slice(close[0].length); }
     const lead = mid.match(/^\s*/)[0], trail = mid.slice(lead.length).match(/\s*$/)[0];
-    mid = mid.slice(lead.length, mid.length - trail.length).replace(new RegExp(`${f.rx}|${f.closeRx}`, "g"), "");
+    mid = mid.slice(lead.length, mid.length - trail.length).replace(this.ANY, "");
     if (!mid) return [text, start, end];
     const [o, c] = pct && pct !== 100 ? this.tags(pct) : ["", ""];
     const s = before.length + lead.length + o.length;

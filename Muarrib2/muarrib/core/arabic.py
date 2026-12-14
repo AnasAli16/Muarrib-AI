@@ -37,6 +37,14 @@ def has_arabic(text: str) -> bool:
     return bool(ARABIC_RE.search(text))
 
 
+# Right-to-left text: Arabic script and Hebrew (Hebrew letters don't join; reshaping leaves them)
+RTL_RE = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+
+
+def has_rtl(text: str) -> bool:
+    return bool(RTL_RE.search(text))
+
+
 # Stand-ins for markup during the bidi pass: box-drawing characters are bidi-neutral, so a tag
 # takes the direction of the text around it (private-use characters count as strong left-to-right
 # and would drag Arabic words around)
@@ -84,7 +92,7 @@ def _fix_tag_pairs(tokens_in_visual_order: list[str]) -> list[str]:
 
 
 def _process_line(line: str, mode: str, force: bool = False) -> str:
-    if not force and not has_arabic(line):
+    if not force and not has_rtl(line):
         return line
     tokens: list[str] = []
 
@@ -142,5 +150,5 @@ def prepare(text: str, mode: str = "none") -> str:
     parts = re.split(r"(\r\n|\n|\\n)", text)
     # In rtl mode the game flips the whole text once any of it is Arabic, so English-only
     # lines of that text must be pre-reversed too
-    force = mode == "rtl" and has_arabic(text)
+    force = mode == "rtl" and has_rtl(text)
     return "".join(p if p in ("\r\n", "\n", "\\n") else _process_line(p, mode, force) for p in parts)

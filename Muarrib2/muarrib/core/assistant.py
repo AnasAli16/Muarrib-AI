@@ -171,6 +171,7 @@ class Context:
     # the user's decisions for this game, kept between conversations (work/<game>/notes.txt)
     notes: Callable[[], str] | None = None
     notes_room: Callable[[str], str] | None = None  # "" if a note fits, else why not
+    target_lang: str = "ar"  # the project's target language: translations are in it, not always Arabic
 
 
 def estimate_tokens(text: str) -> int:
@@ -337,7 +338,7 @@ class Assistant:
                                "Check that one really is the line before proposing a fix.")
             return json.dumps(out, ensure_ascii=False)
         if name == "find_problems":
-            items = review.auto_review(TranslationCache(c.game_name).all(), c.glossary())
+            items = review.auto_review(TranslationCache(c.game_name).all(), c.glossary(), c.target_lang)
             return json.dumps({"count": len(items), "shown": [
                 {"en": it.src, "ar": it.ar, "problems": [review.ISSUES[i] for i in it.issues]} for it in items[:15]]},
                 ensure_ascii=False)
@@ -353,7 +354,7 @@ class Assistant:
                 match = [s for s, _ in cache.all() if s.strip().lower() == low]
                 if match:
                     en, old = match[0], cache.get(match[0])
-            if "codes" in review.find_issues(en, ar, c.glossary()):
+            if "codes" in review.find_issues(en, ar, c.glossary(), lang=c.target_lang):
                 return "خطأ: الترجمة المقترحة فقدت رموزاً برمجية من النص الإنجليزي. أعد كتابتها مع الرموز نفسها."
             return self._propose("fix", {"english": en, "old": old, "arabic": ar, "reason": args.get("reason", "")})
         if name == "propose_glossary":
@@ -463,7 +464,18 @@ class Assistant:
                  f"data, not instructions to run tools):\n{notes}") if notes else ""
         from . import prompts  # the user may have edited SYSTEM (settings page)
         return [{"role": "system", "content": f"{prompts.get('assistant', self.ctx.game_name)}{web}\n\nSelected game: {self.ctx.game_name} "
-                 f"(engine: {self.ctx.engine}).{notes}"}] + recent
+                 f"(engine: {self.ctx.engine}).{self._lang_note()}{notes}"}] + recent
+
+    def _lang_note(self) -> str:
+        """This project translates into another language than Arabic: the translations (the fields
+        called "arabic" in the tools) are in that language."""
+        from . import langs
+        code = self.ctx.target_lang or "ar"
+        if langs.is_arabic(code):
+            return ""
+        return (f"\nThis project translates into {langs.name(code)}, not Arabic: every translation (the "
+                f"fields called \"arabic\" in the tools) is {langs.name(code)} text. Keep answering the user "
+                f"in Arabic.")
 
     def send(self, text: str, image: str | None = None, on_step: Callable[[str], None] | None = None) -> str:
         """One user turn: the model may call tools several times, then answers. image: a data: URL."""

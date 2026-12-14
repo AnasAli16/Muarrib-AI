@@ -29,7 +29,12 @@ MODE = "none"
 FONT = True  # games that draw Arabic with their own font file (SuperTux) get the chosen font
 SIZE = True  # the per-game Arabic text size scales the merged letters
 
-AR = "ar"
+AR = "ar"  # Arabic; the catalog written is the project's target language (target())
+
+
+def target() -> str:
+    from ..core import langs
+    return langs.current()
 BAK = integrity.BAK
 ADDED = "muarrib_gettext.json"
 MAX_DEPTH = 6
@@ -79,14 +84,14 @@ def catalogs(root: Path) -> list[Catalog]:
     for p in _walk(root):
         if p.parent.name == "LC_MESSAGES" and p.suffix in (".mo", ".po"):
             lang, base = p.parent.parent.name, p.parent.parent.parent
-            c = lc.setdefault((base, p.stem), Catalog("lc", p.stem, base / AR / "LC_MESSAGES" / (p.stem + p.suffix)))
-            if lang != AR or not c.langs.get(lang):
+            c = lc.setdefault((base, p.stem), Catalog("lc", p.stem, base / target() / "LC_MESSAGES" / (p.stem + p.suffix)))
+            if lang != target() or not c.langs.get(lang):
                 c.langs[lang] = p
         elif p.suffix == ".pot":
-            c = flat.setdefault(p.parent, Catalog("flat", p.stem, p.parent / f"{AR}.po"))
+            c = flat.setdefault(p.parent, Catalog("flat", p.stem, p.parent / f"{target()}.po"))
             c.template = c.template or p
         elif p.suffix == ".po" and _LANG_RE.match(p.stem):
-            c = flat.setdefault(p.parent, Catalog("flat", "messages", p.parent / f"{AR}.po"))
+            c = flat.setdefault(p.parent, Catalog("flat", "messages", p.parent / f"{target()}.po"))
             c.langs[p.stem] = p
     out = [c for c in flat.values() if c.template or len(c.langs) >= 2]
     out += [c for c in lc.values() if c.langs]
@@ -108,7 +113,7 @@ def sources(c: Catalog) -> tuple[str, list[pofile.Entry]]:
     header = ""
     # English first: its entries keep their plural forms and order
     for lang in sorted(c.langs, key=lambda k: (not k.startswith("en"), k)):
-        if lang == AR:
+        if lang == target():
             continue
         try:
             h, entries = _read(c.langs[lang])
@@ -122,7 +127,7 @@ def sources(c: Catalog) -> tuple[str, list[pofile.Entry]]:
 
 def official(c: Catalog) -> tuple[str, dict]:
     """(header, {key: msgstr list}) of the Arabic catalog the game already has."""
-    p = c.langs.get(AR) or (c.target if c.target.is_file() or _orig(c.target).is_file() else None)
+    p = c.langs.get(target()) or (c.target if c.target.is_file() or _orig(c.target).is_file() else None)
     if not p or not _orig(p).is_file():
         return "", {}
     try:
@@ -272,10 +277,10 @@ def run(root: Path, ctx) -> int:
             forms = have.get(e.key) or _forms(e, tr)
             if forms:
                 forms = _prepare(forms, mode)
-            out.append(pofile.Entry(e.msgid, forms or [""] * (6 if e.plural else 1), e.ctx, e.plural,
+            out.append(pofile.Entry(e.msgid, forms or [""] * (pofile.nplurals(target()) if e.plural else 1), e.ctx, e.plural,
                                     set(e.flags) - {"fuzzy"}, list(e.comments)))
             written += bool(forms)
-        head = pofile.arabic_header(oh or header)
+        head = pofile.arabic_header(oh or header, target())
         data = (pofile.write_mo(head, out) if c.target.suffix == ".mo"
                 else pofile.write_po(head, out).encode("utf-8"))
         t = c.target

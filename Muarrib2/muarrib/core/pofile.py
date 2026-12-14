@@ -196,9 +196,31 @@ ARABIC_PLURALS = ("nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 
                   "n%100>=11 && n%100<=99 ? 4 : 5;")
 
 
-def arabic_header(old: str = "") -> str:
-    """A header for an Arabic catalog: the template's or old one, with language, charset and plurals set."""
+_ONE = "nplurals=1; plural=0;"
+_GT1 = "nplurals=2; plural=(n > 1);"
+_SLAVIC = ("nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) "
+           "? 1 : 2);")
+PLURALS = {"ar": ARABIC_PLURALS, **{k: _ONE for k in ("ja", "zh", "ko", "th", "vi", "id", "ms", "lo", "km", "my")},
+           **{k: _GT1 for k in ("fr", "pt", "tr", "fa", "am", "tl")},
+           **{k: _SLAVIC for k in ("ru", "uk", "be", "sr", "hr")},
+           "pl": "nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);",
+           "cs": "nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;",
+           "sk": "nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;"}
+OTHER_PLURALS = "nplurals=2; plural=(n != 1);"
+
+
+def plural_forms(code: str = "ar") -> str:
+    return PLURALS.get((code or "ar").split("-")[0], OTHER_PLURALS)
+
+
+def nplurals(code: str = "ar") -> int:
+    return int(re.search(r"nplurals\s*=\s*(\d+)", plural_forms(code)).group(1))
+
+
+def arabic_header(old: str = "", code: str = "ar") -> str:
+    """A header for the target language's catalog (Arabic by default): the template's or old one,
+    with language, charset and plurals set."""
     lines = [ln for ln in (old or "").split("\n") if ln and not ln.startswith(("Language:", "Plural-Forms:",
                                                                                "Content-Type:"))]
-    lines += ["Content-Type: text/plain; charset=UTF-8", "Language: ar", "Plural-Forms: " + ARABIC_PLURALS]
+    lines += ["Content-Type: text/plain; charset=UTF-8", f"Language: {code}", "Plural-Forms: " + plural_forms(code)]
     return "\n".join(lines) + "\n"

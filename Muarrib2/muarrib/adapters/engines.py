@@ -49,7 +49,6 @@ class Ctx:
     font: Path | None = None       # the font chosen for this game, or the fonts folder
     size: float = 1.0              # Arabic text size (1.0 = as designed)
     work: Path | None = None       # Muarrib's work folder for this game
-    fixed_mode: str = ""            # the project chose the text processing: no per-game guess
 
     @property
     def font_file(self) -> Path | None:

@@ -16,7 +16,12 @@ from pathlib import Path
 from ..core import arabic
 from ..core.translator import Translator
 
-LANG = "ar"
+LANG = "ar"  # Arabic; the folder written is the project's target language (lang())
+
+
+def lang() -> str:
+    from ..core import langs
+    return langs.current()
 SELFNAME = "العربية"
 _PAIR_RE = re.compile(r'("(?P<key>[^"\\]+)"\s*:\s*)"(?P<val>(?:[^"\\]|\\.)*)"')
 # Keys whose values are asset paths or settings, not text
@@ -98,19 +103,19 @@ def run(game_dir: Path, translator: Translator, mode: str = "rtl", log=print, pr
     translations = translator.translate_all(texts, progress, should_stop, cache_only)
     if should_stop and should_stop():
         log("أُوقف التعريب. ما تُرجم محفوظ، وسيُكمل من حيث توقف في المرة القادمة.")
-    dst = (Path(export_dir) / LANG) if export_dir else root / LANG
+    dst = (Path(export_dir) / lang()) if export_dir else root / lang()
     n = write_language(src, dst, translations, mode)
     install_font_mod(game_dir, font_dir, log, export_dir, text_scale)
     log(f"تُرجم {n} نص")
     log(f"تم! مجلد اللغة: {dst}")
     if export_dir:
         (Path(export_dir) / "اقرأني.txt").write_text(
-            f"لتثبيت التعريب: انسخ المجلد {LANG} إلى:\n{root}\n\n"
-            f"ثم في ملف config.cfg للعبة غيّر السطر language platform; إلى language {LANG};\n"
-            f"(أو افتح الكونسول في اللعبة بـ Ctrl+Alt+` واكتب: language {LANG})\n",
+            f"لتثبيت التعريب: انسخ المجلد {lang()} إلى:\n{root}\n\n"
+            f"ثم في ملف config.cfg للعبة غيّر السطر language platform; إلى language {lang()};\n"
+            f"(أو افتح الكونسول في اللعبة بـ Ctrl+Alt+` واكتب: language {lang()})\n",
             encoding="utf-8")
     else:
-        set_game_language(game_dir, LANG, log)
+        set_game_language(game_dir, lang(), log)
         log("شغّل اللعبة الآن، ستظهر بالعربية مباشرة (أغلقها قبل التعريب إن كانت مفتوحة).")
     return dst
 
@@ -259,8 +264,8 @@ def install_font_mod(game_dir: Path, font_dir: Path | None, log, export_dir: Pat
 def remove(game_dir: Path) -> bool:
     removed = False
     root = find_language_root(game_dir)
-    if root and (root / LANG).exists():
-        shutil.rmtree(root / LANG)
+    if root and (root / lang()).exists():
+        shutil.rmtree(root / lang())
         removed = True
     set_game_language(game_dir, "platform", lambda m: None)
     folder = Path(game_dir) / "Mods" / FONT_MOD_ID

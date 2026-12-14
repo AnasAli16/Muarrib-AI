@@ -418,7 +418,7 @@ def write_setup(gdir: Path, gf_names: list[str], font: Path, base: str | None, l
     fonts = sorted({n for n in gf_names if n.lower().endswith(_FONT_EXT)} | {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf"})
     maps = "\n".join(f"                ({quote(f)}, b, i): (_muarrib_font, False, False),"
                      for f in fonts if f not in (FONT_FILE, OLD_FONT_FILE))
-    (gdir / SETUP_FILE).write_text(f'''# Muarrib: the Arabic translation in game/tl/{LANG} shows when the game's language is "{base}".
+    text = f'''# Muarrib: the Arabic translation in game/tl/{LANG} shows when the game's language is "{base}".
 # Delete this file, {FONT_FILE} and game/tl/{LANG} to go back to the original.
 
 init -1 python:
@@ -525,10 +525,33 @@ init 1500 python:
             config.font_replacement_map.update({{
 {maps}
             }})
-''', encoding="utf-8")
+'''
+    (gdir / SETUP_FILE).write_text(setup_for_language(text), encoding="utf-8")
     log((f"العربية تحل محل «{base}»: اختر {base} من قائمة لغات اللعبة. " if base else
          "العربية تحل محل نص اللعبة الأصلي: تظهر مباشرة بلا اختيار لغة. ") + f"الخط {font.name} لكل خطوط اللعبة "
         f"({len(fonts)}) بحجم {round(text_scale * 100)}%، واتجاه النص من اليمين لليسار")
+
+
+def setup_for_language(text: str, code: str | None = None) -> str:
+    """The setup file for the project's target language: right-to-left layout (config.rtl, right
+    alignment, the RTL segment fix) only for a right-to-left language, our font for every game font
+    only for one in Arabic letters (other languages keep the game's own fonts)."""
+    from ..core import langs
+    code = code or langs.current()
+    if not langs.rtl(code):
+        text = text.replace("init -1 python:\n    config.rtl = True\n\n", "")
+        a, b = text.find("    # Right-to-left only reverses"), text.find("    # an earlier Muarrib version")
+        if 0 <= a < b:
+            text = text[:a] + text[b:]
+    if not langs.arabic_script(code):
+        a, b = text.find("'s lines are "), text.find("    # an earlier Muarrib version")
+        if 0 <= a < b:
+            a = text.rfind("\n", 0, a) + 1
+            text = text[:a] + text[b:]
+        a = text.find("    for b in (False, True):\n        for i in (False, True):\n            config.font_replacement_map")
+        if a >= 0:
+            text = text[:a].rstrip() + "\n"
+    return text
 
 
 # ---------------------------------------------------------------------------------------- run

@@ -119,7 +119,13 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     against the base font's em (1.2: 20% bigger, 0.85: 15% smaller). replace: the base font has
     Arabic letters of its own (SuperTux-Medium), which give way to these.
     (Before 2026-12-04 this divided by scale, so 0.85 drew them bigger; games tuned then were
-    re-tuned with the text size setting.)"""
+    re-tuned with the text size setting.)
+    A project whose target language isn't written in Arabic letters gets the base font unchanged."""
+    from . import langs
+    if not langs.arabic_script(langs.current()):
+        if Path(base_path).resolve() != Path(out_path).resolve():
+            Path(out_path).write_bytes(Path(base_path).read_bytes())
+        return
     base = TTFont(base_path, fontNumber=0)
     if "CFF " in base:
         _cff_to_glyf(base)

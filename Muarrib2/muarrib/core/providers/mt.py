@@ -19,10 +19,23 @@ class MTProvider(Provider):
     def _one(self, text: str, src: str, tgt: str, key: str) -> str | None:
         raise NotImplementedError
 
+    # The project's language codes as this service writes them ({"zh": "zh-CN"}), and the target
+    # languages it has (None: all of the project's list)
+    TGT: dict[str, str] = {}
+    SRC: dict[str, str] = {}
+    TARGETS: set[str] | None = None
+
+    @classmethod
+    def supports(cls, code: str) -> bool:
+        return cls.TARGETS is None or (code or "ar").split("-")[0] in cls.TARGETS
+
     def translate_batch(self, texts, ctx, before=None, notes=None):
         src = lang(getattr(ctx, "source_lang", "en"), "auto")
         tgt = getattr(ctx, "target_lang", "ar") or "ar"
-        return self._many(list(texts), src, tgt)
+        if not self.supports(tgt):
+            from .. import langs
+            raise ProviderError(f"{self.name} لا يترجم إلى {langs.name(tgt)} ({tgt}). اختر محركاً آخر لهذا المشروع.")
+        return self._many(list(texts), self.SRC.get(src, src), self.TGT.get(tgt, tgt))
 
 
 class GoogleFree(MTProvider):
@@ -33,6 +46,7 @@ class GoogleFree(MTProvider):
     unofficial = True
     docs = "https://translate.google.com"
     URL = "https://translate.googleapis.com/translate_a/single"
+    TGT = SRC = {"zh": "zh-CN", "ku": "ckb"}
     SEP = "⟦###⟧"
     NL = "⟦¶⟧"
 
@@ -116,6 +130,10 @@ class DeepL(MTProvider):
     docs = "https://developers.deepl.com/docs/api-reference/translate"
     defaults = {"batch_size": 50, "max_chars": 25000, "parallel": 1, "timeout": 60, "delay": 0.0}
     FREE, PRO = "https://api-free.deepl.com", "https://api.deepl.com"  # free keys end in ":fx"
+    TGT = {"en": "EN-US", "pt": "PT-BR", "zh": "ZH-HANS", "no": "NB"}
+    SRC = {"no": "NB"}
+    TARGETS = {"ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "he", "hu", "id", "it", "ja", "ko",
+               "lt", "lv", "no", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "th", "tr", "uk", "vi", "zh"}
 
     def _many(self, texts, src, tgt):
         def send(key):
@@ -137,6 +155,7 @@ class Microsoft(MTProvider):
     docs = "https://learn.microsoft.com/azure/ai-services/translator/text-translation/reference/v3/translate"
     fields = ("region",)
     URL = "https://api.cognitive.microsofttranslator.com/translate"
+    TGT = SRC = {"zh": "zh-Hans", "no": "nb", "sr": "sr-Cyrl", "ku": "ckb", "mn": "mn-Cyrl"}
     defaults = {"batch_size": 100, "max_chars": 45000, "parallel": 1, "timeout": 60, "delay": 0.0}
 
     def _many(self, texts, src, tgt):
@@ -162,10 +181,11 @@ class Reverso(MTProvider):
     URL = "https://api.reverso.net/translate/v1/translation"
     CODES = {"en": "eng", "ar": "ara", "fr": "fra", "de": "ger", "es": "spa", "it": "ita", "pt": "por", "ru": "rus",
              "ja": "jpn", "zh": "chi", "ko": "kor", "tr": "tur", "pl": "pol", "nl": "dut", "he": "heb", "uk": "ukr"}
+    TARGETS = set(CODES)
     defaults = {"batch_size": 10, "max_chars": 2000, "parallel": 1, "timeout": 30, "delay": 0.5}
 
     def _one(self, text, src, tgt, key):
-        body = {"format": "text", "from": self.CODES.get(lang(src), "eng"), "to": self.CODES.get(tgt, "ara"),
+        body = {"format": "text", "from": self.CODES.get(lang(src), "eng"), "to": self.CODES[tgt],
                 "input": text, "options": {"sentenceSplitter": False, "origin": "translation.web",
                                            "contextResults": False, "languageDetection": src == "auto"}}
         r = self.http("POST", self.URL, json=body, headers={"User-Agent": "Mozilla/5.0"})

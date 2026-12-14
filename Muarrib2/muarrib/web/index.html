@@ -39,7 +39,6 @@
       <button class="nav-item" data-page="names" data-needs="project"><i data-icon="book-a"></i><span class="nav-label" data-i18n="page.names.nav"></span></button>
       <button class="nav-item" data-page="images" data-needs="project"><i data-icon="image"></i><span class="nav-label" data-i18n="page.images.nav"></span></button>
       <button class="nav-item" data-page="assistant" data-needs="project"><i data-icon="bot"></i><span class="nav-label" data-i18n="page.assistant.nav"></span></button>
-      <button class="nav-item" data-page="display" data-needs="project"><i data-icon="type"></i><span class="nav-label" data-i18n="page.display.nav"></span></button>
       <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
       <button class="nav-item" data-page="installer" data-needs="project"><i data-icon="package"></i><span class="nav-label" data-i18n="page.installer.nav"></span></button>
       <div class="nav-group" data-i18n="nav.tools"></div>
@@ -249,6 +248,26 @@
           <div class="row" style="margin-top:10px"><span class="small muted" id="apFilesSum"></span><span class="grow"></span>
             <button class="btn primary sm" id="apFilesSave" data-i18n="apply.filesSave"></button></div>
         </div>
+        <div class="card hidden" id="apFontCard">
+          <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="apply.font"></span></div>
+          <div class="row gap-2 hidden" id="apFontRow">
+            <select class="input sm grow" id="apFont"></select>
+            <button class="btn sm" id="apFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button>
+          </div>
+          <div class="font-sample hidden" id="apFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. 0123456789</div>
+          <div class="hidden" id="apSizeRow">
+            <div class="row gap-3" style="margin-top:12px">
+              <span class="bold small" data-i18n="apply.size"></span>
+              <span class="xs muted" data-i18n="apply.smaller"></span>
+              <input type="range" class="range grow" id="apSize" min="50" max="200" step="5" value="100">
+              <span class="xs muted" data-i18n="apply.bigger"></span>
+              <b class="mono" id="apSizeVal" style="min-width:48px;text-align:center">100%</b>
+              <button class="btn ghost sm" id="apSizeReset" data-i18n="apply.sizeReset"></button>
+            </div>
+            <p class="hint" data-i18n="apply.sizeHint"></p>
+          </div>
+          <p class="hint" data-i18n="apply.fontHint"></p>
+        </div>
         <div class="card" id="apGameCard">
           <div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="apply.game"></span></div>
           <div class="col small" id="apGameInfo"></div>
@@ -352,54 +371,6 @@
           <button class="btn sm" id="inReveal"><i data-icon="folder-open" class="sm"></i><span data-i18n="in.reveal"></span></button></div>
         <div class="card"><div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="in.howTitle"></span></div>
           <p class="small text-2" style="line-height:1.8" data-i18n="in.how"></p></div>
-      </div>
-    </section>
-
-    <!-- ===================================== font and display (per project) -->
-    <section class="page" id="page-display">
-      <div class="page-body col gap-4" style="max-width:860px">
-        <div class="card">
-          <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="ds.font"></span></div>
-          <div class="row gap-2">
-            <select class="input sm grow" id="dsFont"></select>
-            <button class="btn sm" id="dsFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button>
-          </div>
-          <div class="font-sample" id="dsSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. 0123456789</div>
-          <p class="hint warn-text hidden" id="dsFontNote" data-i18n="ds.notApplied"></p>
-        </div>
-        <div class="card">
-          <div class="card-title"><i data-icon="a-arrow-up" class="sm"></i><span data-i18n="ds.size"></span></div>
-          <div class="row gap-3">
-            <span class="xs muted" data-i18n="apply.smaller"></span>
-            <input type="range" class="range grow" id="dsSize" min="50" max="200" step="5" value="100">
-            <span class="xs muted" data-i18n="apply.bigger"></span>
-            <b class="mono" id="dsSizeVal" style="min-width:48px;text-align:center">100%</b>
-            <button class="btn ghost sm" id="dsSizeReset" data-i18n="apply.sizeReset"></button>
-          </div>
-          <p class="hint" data-i18n="apply.sizeHint"></p>
-          <p class="hint warn-text hidden" id="dsSizeNote" data-i18n="ds.notApplied"></p>
-        </div>
-        <div class="card">
-          <div class="card-title"><i data-icon="pilcrow" class="sm"></i><span data-i18n="ds.mode"></span></div>
-          <select class="input sm" id="dsMode"></select>
-          <p class="hint" id="dsModeHint"></p>
-          <div class="field" style="margin-top:10px"><label data-i18n="ds.previewIn"></label>
-            <input class="input" id="dsPrevIn" dir="rtl"></div>
-          <div class="field"><label data-i18n="ds.previewOut"></label>
-            <div class="font-sample ds-out" id="dsPrevOut" dir="ltr"></div></div>
-          <p class="hint" data-i18n="ds.previewHint"></p>
-        </div>
-        <div class="card">
-          <div class="card-title"><i data-icon="code" class="sm"></i><span data-i18n="ds.tag"></span></div>
-          <select class="input sm" id="dsTag"></select>
-          <div class="row gap-2 hidden" id="dsCustom" style="margin-top:10px">
-            <div class="field grow"><label data-i18n="ds.tagOpen"></label><input class="input ltr mono" id="dsOpen" placeholder="&lt;size={pct}%&gt;"></div>
-            <div class="field grow"><label data-i18n="ds.tagClose"></label><input class="input ltr mono" id="dsClose" placeholder="&lt;/size&gt;"></div>
-            <button class="btn primary sm" id="dsTagSave" style="align-self:flex-end" data-i18n="ds.save"></button>
-          </div>
-          <p class="hint" id="dsTagHint"></p>
-        </div>
-        <p class="hint" data-i18n="apply.fontHint"></p>
       </div>
     </section>
 
@@ -589,8 +560,8 @@
         </div>
         <div data-tabpage="translation" class="settings-grid hidden">
           <div class="card">
-            <div class="setting"><div class="bold" data-i18n="settings.dialect"></div><select class="input" id="setDialect" style="width:180px"></select></div>
-            <div class="setting"><div class="bold" data-i18n="settings.tashkeel"></div><select class="input" id="setTashkeel" style="width:180px"></select></div>
+            <div class="setting"><div><div class="bold" data-i18n="settings.dialect"></div><div class="hint" data-i18n="settings.arabicOnly"></div></div><select class="input" id="setDialect" style="width:180px"></select></div>
+            <div class="setting"><div><div class="bold" data-i18n="settings.tashkeel"></div><div class="hint" data-i18n="settings.arabicOnly"></div></div><select class="input" id="setTashkeel" style="width:180px"></select></div>
             <div class="setting"><div><div class="bold" data-i18n="settings.context"></div><div class="hint" data-i18n="settings.contextHint"></div></div><button class="toggle" id="setContext"></button></div>
           </div>
           <div class="card">
@@ -735,7 +706,7 @@
       <button class="btn icon" id="newSwap" data-i18n-title="new.swap"><i data-icon="arrow-left-right" class="sm"></i></button>
       <div class="field grow"><label data-i18n="new.target"></label><select class="input" id="newTgt"></select></div>
     </div>
-    <div class="alert info hidden" id="newNotAr"><i data-icon="info"></i><div data-i18n="new.notArabic"></div></div>
+    <div class="alert info hidden" id="newNotAr"><i data-icon="info"></i><div></div></div>
     <div class="setting" style="border:0;padding:0"><div><div class="bold" data-i18n="new.shared"></div><div class="hint" data-i18n="new.sharedHint"></div></div>
       <button class="toggle" id="newShared"></button></div>
   </div>
@@ -963,7 +934,6 @@
 <script src="pages/projects.js"></script>
 <script src="pages/translate.js"></script>
 <script src="pages/apply.js"></script>
-<script src="pages/display.js"></script>
 <script src="pages/names.js"></script>
 <script src="pages/model.js"></script>
 <script src="pages/assistant.js"></script>

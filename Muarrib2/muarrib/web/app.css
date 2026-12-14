@@ -674,5 +674,3 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 
 .size-bar .sb-val { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; }
 .size-bar .sb-val input { width: 64px; text-align: center; }
-/* font and display: the characters drawn one by one from the left, as an engine without Arabic support does */
-.ds-out { unicode-bidi: bidi-override; direction: ltr; text-align: left; }

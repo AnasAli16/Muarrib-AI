@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 
+from . import langs
 from .cache import TranslationCache
 from .providers import registry
 from .providers.base import Provider, split_batches
@@ -76,7 +77,6 @@ _REFUSAL_RE = re.compile(
 _APOLOGY_SRC_RE = re.compile(r"\b(sorry|apolog|can'?t|cannot|can not|unable|help)", re.IGNORECASE)
 
 
-_FOREIGN_RE = re.compile(r"[Ѐ-ӿऀ-෿぀-ヿ㐀-鿿가-힯]")
 
 
 def should_translate(text: str) -> bool:
@@ -84,18 +84,19 @@ def should_translate(text: str) -> bool:
         return False
     if _SKIP_RE.match(text):
         return False
-    return bool(re.search(r"[A-Za-zÀ-ɏЀ-ӿ぀-ヿ一-鿿가-힯]", text))
+    return bool(re.search(r"[^\W\d_]", text))  # any letters, in any script
 
 
-def looks_bad(src: str, dst: str) -> bool:
+def looks_bad(src: str, dst: str, lang: str = "ar") -> bool:
     if not dst or not dst.strip():
         return True
     # Game lines like "Sorry, can't help." or "How can I help you?" legitimately translate to
     # refusal-looking Arabic, so only flag it when the source has no such wording
     if _REFUSAL_RE.search(dst) and not _REFUSAL_RE.search(src) and not _APOLOGY_SRC_RE.search(src):
         return True
-    # Letters from an unrelated script (Korean, Hindi, Cyrillic...) mean the model drifted
-    if _FOREIGN_RE.search(dst) and not _FOREIGN_RE.search(src):
+    # Letters from an unrelated script (Korean in an Arabic line, Hindi in a Russian one) mean the
+    # model drifted: not the target's script, not Latin (names, codes), not in the source
+    if langs.stray_scripts(src, dst, lang):
         return True
     # A one-word source turning into a sentence is a sign of a chatty reply, not a translation
     if len(src) <= 6 and len(dst) > 40:
@@ -243,7 +244,7 @@ class Translator:
             failed = 0
             for src, (_, toks), ans in zip(batch, protected, answers):
                 restored = restore(ans, toks) if ans is not None else None
-                if restored is None or looks_bad(src, restored):
+                if restored is None or looks_bad(src, restored, self.s.target_lang):
                     failed += 1
                     continue
                 fresh[src] = restored

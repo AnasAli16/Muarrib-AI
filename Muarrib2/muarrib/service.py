@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, engines, i2loc, klei, langfolder, renpy, rpgmaker, textfiles, unity,
                        unity_fonts, unity_setup, unreal)
-from .core import arabic, integrity, lmstudio, names, packager, projects, prompts, review, steam
+from .core import arabic, integrity, langs, lmstudio, names, packager, projects, prompts, review, steam
 from .core import cache as cache_mod
 from .core.cache import TranslationCache
 from .core.detector import detect
@@ -72,10 +72,6 @@ KEPT_FILE = "kept_original.json"
 # for UI.Text) or Ren'Py text tags. Engines missing here have no size markup Muarrib can rely on.
 SIZE_TAG = {"unity_mono": "tmp", "unity_il2cpp": "tmp", "klei": "tmp", "langfolder": "tmp",
             "renpy": "renpy"}
-# Size markup formats ({pct} = 120, {scale} = 1.2); a project may set its own ("custom")
-SIZE_FORMATS = {"tmp": ("<size={pct}%>", "</size>"), "renpy": ("{size=*{scale}}", "{/size}")}
-# Arabic text processing a project can choose instead of its engine's (the expert «font and display» page)
-TEXT_MODES = ("none", "full", "rtl", "full_rtl", "shape", "full_base")
 
 
 def load_settings() -> dict:
@@ -295,8 +291,7 @@ class Service:
                 "font": self._game_font().name if self._game_font() else "",
                 "font_engines": d.engine in FONT_ENGINES,
                 "player_gender": self._player_gender(),
-                "text_mode": self._text_mode(),
-                **self._size_format()}
+                "size_tag": SIZE_TAG.get(d.engine)}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
@@ -338,6 +333,7 @@ class Service:
             self._lc = None
         self.project = p
         self._assistant = None
+        langs.set_current((p or {}).get("target_lang") or "ar")
         if p:
             d = projects.pdir(p["id"])
             cache_mod.set_resolver(lambda name, d=d: d / ("translations_tashkeel.db" if str(name).endswith(
@@ -368,7 +364,7 @@ class Service:
         gloss, opts, kept = self._check_ctx()
         if src in kept and ar == src:
             return False
-        return bool(review.find_issues(src, ar, gloss, opts))
+        return bool(review.find_issues(src, ar, gloss, opts, self._tlang()))
 
     def _flag_existing(self) -> None:
         """Once per project: lines translated before this check that have a warning become «needs review»."""
@@ -717,7 +713,7 @@ class Service:
                 if c:
                     r["claim"] = {**c, "mine": c["name"] == me,
                                   "blocked": bool(c.get("locked")) and me not in (c["name"], owner)}
-        gloss, topts = self._glossary(), self._term_opts()
+        gloss, topts, tl = self._glossary(), self._term_opts(), self._tlang()
         tc = self._tc()
         try:
             confirmed = tc.confirmed()  # set «translated» / «copied» by the user: no warnings
@@ -725,7 +721,7 @@ class Service:
             tc.close()
         for r in page:
             # codes: the page shows them in its language ("issue.<code>")
-            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss, topts)
+            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss, topts, tl)
                            if r["ar"] and r["status"] != "reviewed" and r["src"] not in confirmed else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
 
@@ -938,6 +934,12 @@ class Service:
         pid = self._pset("provider") or self.cfg.get("provider") or "local"
         return pid if pid in registry.ALL else "local"
 
+    def _tlang(self) -> str:
+        """The open project's target language ("ar" without a project)."""
+        code = (self.project or {}).get("target_lang") or "ar"
+        langs.set_current(code)  # the engines read it (language folders, RTL, fonts)
+        return code
+
     def _uses_local(self) -> bool:
         return self._provider_id() == "local" or "local" in (self.cfg.get("fallback") or [])
 
@@ -946,7 +948,7 @@ class Service:
         src = (self.project or {}).get("source_lang") or c.get("source_lang", "en")
         return Settings(game_name=self._game_name(), provider=self._provider_id(),
                         providers=c, fallback=list(c.get("fallback") or []), keep_going=bool(c.get("keep_going")),
-                        target_lang=(self.project or {}).get("target_lang") or "ar",
+                        target_lang=self._tlang(),
                         dialect=c.get("dialect", "msa"), source_lang=src if src != "auto" else "en",
                         glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
                         context=bool(c.get("translate_context", False)),
@@ -1129,7 +1131,7 @@ class Service:
             if todo and not self._stop.is_set():
                 self.log(f"النموذج يقترح الأسماء بالعربية: {len(todo)}")
                 got = names.arabic_for(todo, self._ask_json, title, should_stop=self._stop.is_set,
-                                       progress=self.progress)
+                                       progress=self.progress, lang=self._tlang())
                 self.log(f"اقترح النموذج {got} اسماً بالعربية")
             names.save(self._work(), merged, ignored)
             return {"names": len(merged)}
@@ -1173,7 +1175,7 @@ class Service:
             for n in todo:
                 n.ar = ""
             got = names.arabic_for(todo, self._ask_json, self._game_title(), should_stop=self._stop.is_set,
-                                   progress=self.progress)
+                                   progress=self.progress, lang=self._tlang())
             _old, ignored = names.load(self._work())
             names.save(self._work(), lst, ignored)
             self.log(f"اقترح النموذج {got} اسماً بالعربية")
@@ -1348,7 +1350,8 @@ class Service:
             return {"ok": False, "error": methods.check("textfiles", methods.INJECT)[1]}
         files = self._text_files()
         out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if method == methods.FOLDER else None)
-        mode = self._text_mode()
+        # a language not written right to left: the engine draws the text as it is
+        mode = self.cfg.get("mode", "full") if langs.rtl(self._tlang()) else "none"
 
         def job():
             tc = TranslationCache(self._game_name())
@@ -1436,9 +1439,9 @@ class Service:
         out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if to_folder else None)
         was_installed = self._installed()
         c = dict(self.cfg)
-        mode = self._text_mode()
-        # the project's own choice (or another language: no shaping) wins over a module's per-game guess
-        fixed = mode if (self._pset("text_mode") or self._target() != "ar") else ""
+        mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
+        if not langs.rtl(self._tlang()):
+            mode = "none"  # a left-to-right language: no shaping or reordering (the engine draws it as it is)
         root = Path(d.root)
         work = self._work()
         game_font = self._game_font()
@@ -1512,7 +1515,7 @@ class Service:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).run(root, engines.Ctx(
-                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work, fixed))
+                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work))
             if exp:
                 os.startfile(exp)
             if out_folder:
@@ -2088,6 +2091,8 @@ class Service:
         """Save the Arabic text size of the selected game; «apply saved translations» writes it to the game."""
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
+        if self.detection.engine not in FONT_SIZE_ENGINES:
+            return {"ok": False, "error": "تغيير حجم النص غير متاح لهذا المحرك بعد"}
         try:
             pct = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, int(round(float(percent) / 5) * 5)))
         except (TypeError, ValueError):
@@ -2099,92 +2104,6 @@ class Service:
         sizes[self._game_name()] = pct
         self.save_settings({"game_font_sizes": sizes})
         return {"ok": True, "font_size": pct}
-
-    # ------------------------------------------------------------------ font and display (per project)
-    def _target(self) -> str:
-        return (self.project or {}).get("target_lang", "ar") or "ar"
-
-    def _engine_mode(self) -> str:
-        d = self.detection
-        if d and self._known():
-            return ENGINE_MODE.get(d.engine, self.cfg.get("mode", "full"))
-        return self.cfg.get("mode", "full")
-
-    def _text_mode(self) -> str:
-        """How Arabic is written into this game: the project's choice, else its engine's."""
-        if self._target() != "ar":
-            return "none"  # another language: the engine draws the text as it is
-        m = self._pset("text_mode")
-        return m if m in TEXT_MODES else self._engine_mode()
-
-    def _size_format(self) -> dict:
-        """The size markup of this project: {size_tag, size_open, size_close} (size_tag None = none)."""
-        d = self.detection
-        kind = self._pset("size_tag") or (SIZE_TAG.get(d.engine) if d else None)
-        if kind == "off":
-            kind = None
-        if kind == "custom":
-            o, c = self._pset("size_open") or "", self._pset("size_close") or ""
-            if not o:
-                kind = None
-        else:
-            o, c = SIZE_FORMATS.get(kind, ("", ""))
-        return {"size_tag": kind, "size_open": o if kind else "", "size_close": c if kind else ""}
-
-    def display_info(self) -> dict:
-        """Everything on the «font and display» page: each setting with its engine default, and
-        whether this engine writes it to the game yet (a setting it doesn't is still saved)."""
-        d = self.detection
-        if not d or not self.project:
-            return {"ok": False, "error": "افتح مشروعاً أولاً"}
-        mod = engines.by_key(d.engine)
-        eng_tag = SIZE_TAG.get(d.engine)
-        return {"ok": True, "engine": d.engine, "engine_name": d.engine_name, "target": self._target(),
-                "mode": self._pset("text_mode") or "", "mode_default": self._engine_mode(),
-                "mode_auto": bool(mod and hasattr(mod, "display_mode")),  # the module decides per game
-                "modes": list(TEXT_MODES),
-                "font": self._game_font().name if self._game_font() else "",
-                "font_applies": d.engine in FONT_ENGINES, "font_size": self._font_size(),
-                "size_applies": d.engine in FONT_SIZE_ENGINES,
-                "size_tag": self._pset("size_tag") or "", "size_tag_default": eng_tag or "off",
-                "size_open": self._pset("size_open") or "", "size_close": self._pset("size_close") or "",
-                "formats": {k: list(v) for k, v in SIZE_FORMATS.items()}, **{"effective": self._size_format()}}
-
-    def display_save(self, values: dict) -> dict:
-        """Save the project's text processing and size markup ("" = its engine's)."""
-        if not self.project:
-            return {"ok": False, "error": "افتح مشروعاً أولاً"}
-        v = dict(values or {})
-        out = {}
-        if "mode" in v:
-            m = v["mode"] or ""
-            if m and m not in TEXT_MODES:
-                return {"ok": False, "error": "طريقة معالجة غير معروفة"}
-            out["text_mode"] = m
-        if "size_tag" in v:
-            k = v["size_tag"] or ""
-            if k and k not in ("off", "custom", *SIZE_FORMATS):
-                return {"ok": False, "error": "صيغة حجم غير معروفة"}
-            out["size_tag"] = k
-            if k == "custom":
-                o, c = str(v.get("size_open") or "").strip(), str(v.get("size_close") or "").strip()
-                if "{pct}" not in o and "{scale}" not in o:
-                    return {"ok": False, "error": "وسم البداية يحتاج {pct} (مثل 120) أو {scale} (مثل 1.2)"}
-                if len(o) > 60 or len(c) > 60 or "\n" in o + c:
-                    return {"ok": False, "error": "الوسم طويل جداً"}
-                out["size_open"], out["size_close"] = o, c
-        self._pset_save(**out)
-        return {"ok": True, **self.display_info(), "game": self._game_info()}
-
-    def display_preview(self, text: str, mode: str = "") -> dict:
-        """How a line is written into the game with a processing mode (the page shows it as stored:
-        visual-order text reads reversed in the browser, as the game would draw it left to right)."""
-        from .core import arabic
-        m = mode if mode in TEXT_MODES else self._text_mode()
-        try:
-            return {"ok": True, "text": arabic.prepare(str(text or "")[:500], m), "mode": m}
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "error": str(e)}
 
     def find_aes(self) -> dict:
         d = self.detection
@@ -2731,14 +2650,16 @@ class Service:
         from .core import secrets
         from .core.providers import registry
         saved = self.cfg.get("providers") or {}
-        out = []
+        out, tl = [], self._tlang()
         for pid, cls in registry.ALL.items():
             keys = secrets.get(pid) if cls.needs_key else []
             out.append({**cls.info(), "cfg": saved.get(pid) or {}, "keys": [secrets.mask(k) for k in keys],
-                        "ready": cls.needs_key is not True or bool(keys)})
+                        "ready": cls.needs_key is not True or bool(keys),
+                        # can translate into the open project's language (machine translation lists theirs)
+                        "supports": cls.supports(tl) if hasattr(cls, "supports") else True})
         return {"ok": True, "providers": out, "default": self.cfg.get("provider") or "local",
                 "project": self._pset("provider") or "", "fallback": list(self.cfg.get("fallback") or []),
-                "keep_going": bool(self.cfg.get("keep_going"))}
+                "keep_going": bool(self.cfg.get("keep_going")), "target_lang": tl}
 
     def provider_save(self, pid: str, values: dict) -> dict:
         from .core.providers import registry
@@ -2919,7 +2840,7 @@ class Service:
         if not self.detection:
             return {"rows": [], "total": 0, "shown": 0}
         rows = TranslationCache(self._game_name()).all()
-        gloss, topts = self._glossary(), self._term_opts()
+        gloss, topts, tl = self._glossary(), self._term_opts(), self._tlang()
         kept = self._kept()
         tc = self._tc() if self.project else None
         try:
@@ -2933,7 +2854,7 @@ class Service:
             if q and q not in src.lower() and q not in ar:
                 continue
             is_kept = src in kept and ar == src
-            iss = [] if is_kept or src in confirmed else review.find_issues(src, ar, gloss, topts)
+            iss = [] if is_kept or src in confirmed else review.find_issues(src, ar, gloss, topts, tl)
             if (only_issues or code) and not iss:
                 continue
             if code and code not in iss:
@@ -2993,11 +2914,11 @@ class Service:
             every = TranslationCache(self._game_name()).ordered()  # in the game's order where known
             rows = [(s, a) for s, a in every if not (s in kept and a == s)]
             if mode == "auto":
-                todo = review.auto_review(rows, gloss)
+                todo = review.auto_review(rows, gloss, self._tlang())
             elif mode == "notes":
                 todo = [review.Item(i["src"], i["ar"], [], i.get("note", "")) for i in (items or []) if i.get("src")]
             else:
-                todo = [review.Item(s, a) for s, a in rows if review.find_issues(s, a, gloss) != []
+                todo = [review.Item(s, a) for s, a in rows if review.find_issues(s, a, gloss, lang=self._tlang()) != []
                         or (len(s) > 2 and any(ch.isalpha() for ch in s))]
             if not todo:
                 self.log("لا توجد أسطر تحتاج مراجعة ✓")
@@ -3025,7 +2946,7 @@ class Service:
         def job():
             self._lm_prepare("review")
             r = review.Reviewer(self._settings(), log=self.log, web=self._get_browser(), web_mode="manual")
-            it = review.Item(src, ar, review.find_issues(src, ar, self._glossary()), note or "")
+            it = review.Item(src, ar, review.find_issues(src, ar, self._glossary(), lang=self._tlang()), note or "")
             fixed = r.run([it], full=not (it.issues or it.note))
             if not fixed:
                 self.log("لم يقترح النموذج تغييراً لهذا السطر بعد البحث.")
@@ -3066,7 +2987,7 @@ class Service:
                 info=lambda: {k: v for k, v in self._game_info().items()
                               if k in ("name", "engine_name", "installed", "cached", "mode")},
                 select_lines=self._select_lines, retranslate=self._retranslate,
-                notes=self._notes_text, notes_room=self._notes_room)
+                notes=self._notes_text, notes_room=self._notes_room, target_lang=self._tlang())
             self._assistant = assistant.Assistant(
                 ctx, self.cfg.get("local_url") or "http://localhost:1234/v1", "", log=self.log)
         return self._assistant

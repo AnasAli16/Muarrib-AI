@@ -272,7 +272,7 @@ def run(root: Path, ctx) -> int:
     texts = list(dict.fromkeys(t for _p, _r, todo in plan for _m, t in todo))
     ctx.log(f"Godot {'.'.join(map(str, pk.engine))}: ملفات لغة إنجليزية {len(plan)}، نصوص للترجمة {len(texts)}")
     tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
-    mode = getattr(ctx, "fixed_mode", "") or display_mode(pk)
+    mode = display_mode(pk)
     changes: dict[str, bytes] = {}
     written = 0
     for path, res, todo in plan:

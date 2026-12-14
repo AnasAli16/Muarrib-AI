@@ -78,7 +78,7 @@ Pages.engines = {
         <button class="eng-item${p.id === this.cur ? " active" : ""}" data-pid="${p.id}">
           <span class="dot ${p.ready ? "ok" : ""}" title="${esc(t(p.ready ? "eng.ready" : "eng.needKey"))}"></span>
           <span class="grow truncate">${esc(p.name)}</span>
-          ${p.id === using ? icon("star", "sm") : ""}${this.tag(p)}
+          ${p.id === using ? icon("star", "sm") : ""}${p.supports === false ? `<span class="badge warn" title="${esc(t("eng.noLangTip", { lang: langName(this.data.target_lang) }))}">${esc(t("eng.noLang"))}</span>` : this.tag(p)}
         </button>`).join("");
     }).join("");
   },
@@ -98,7 +98,8 @@ Pages.engines = {
     $("#engDefault span").textContent = t(isDef ? "eng.isDefault" : "eng.makeDefault");
     $("#engProject").classList.toggle("hidden", !App.project);
     $("#engProject span").textContent = t(isProj ? "eng.projectUses" : "eng.useForProject");
-    $("#engProject").disabled = isProj;
+    $("#engProject").disabled = isProj || p.supports === false;
+    $("#engProject").title = p.supports === false ? t("eng.noLangTip", { lang: langName(this.data.target_lang) }) : "";
     $("#lmCard").classList.toggle("hidden", !local);
     if (local) this.lmShow();
     // connection

@@ -7,7 +7,7 @@ import json
 import re
 from typing import Iterable
 
-from .. import prompts
+from .. import langs, prompts
 
 NO_MARKERS_HINT = ("this line has no ⟦n⟧ markers: do not add any; translate every word, "
                    "including words inside 「」 or quotes")
@@ -34,6 +34,15 @@ TASHKEEL_RULE = {
 
 # Who "you" is in the game (the player): Arabic verbs, pronouns and adjectives change with it
 PLAYER_GENDER = {"": "غير محدد", "male": "ذكر", "female": "أنثى", "neutral": "يختاره اللاعب (صياغة محايدة)"}
+PLAYER_RULE_ANY = {  # another target language: the same rules, for languages that mark gender
+    "male": "\n- The player is male. When a line speaks to the player (\"you\") or the player speaks, use "
+            "masculine grammatical forms where the language marks gender.",
+    "female": "\n- The player is female. When a line speaks to the player (\"you\") or the player speaks, use "
+              "feminine grammatical forms where the language marks gender.",
+    "neutral": "\n- The player's gender is not known (the player chooses it). When a line speaks to the player "
+               "(\"you\") or the player speaks, prefer wording that does not show gender; only if that is "
+               "impossible, use the masculine.",
+}
 PLAYER_RULE = {
     "male": "\n- The player is male. When a line speaks to the player (\"you\") or the player speaks, use "
             "masculine Arabic forms.",
@@ -69,6 +78,20 @@ def glossary_for(glossary: dict[str, str], texts: Iterable[str] | None, opts: di
     return {k: v for k, v in glossary.items() if term_in(k, blob, opts.get(k))}
 
 
+def lang_rules(ctx) -> tuple[str, str, str]:
+    """(language name, register line, player/tashkeel rules) for the project's target language.
+    The dialect and tashkeel are Arabic only; the player's gender applies to any language."""
+    code = getattr(ctx, "target_lang", "ar") or "ar"
+    gender = getattr(ctx, "player_gender", "")
+    if langs.is_arabic(code):
+        register = f"Register: {DIALECTS.get(getattr(ctx, 'dialect', 'msa'), DIALECTS['msa'])}.\n"
+        rules = PLAYER_RULE.get(gender, "") + TASHKEEL_RULE.get(getattr(ctx, "tashkeel", "keep"), "")
+        return "Arabic", register, rules
+    name = langs.name(code)
+    return name, f"Register: natural, fluent {name}, as used in professionally localized games.\n", \
+        PLAYER_RULE_ANY.get(gender, "")
+
+
 def system_prompt(ctx, texts: Iterable[str] | None = None) -> str:
     glossary = ""
     gl = glossary_for(ctx.glossary, texts, getattr(ctx, "term_opts", None))
@@ -76,12 +99,12 @@ def system_prompt(ctx, texts: Iterable[str] | None = None) -> str:
         lines = "\n".join(f"- {k} => {v}" for k, v in gl.items())
         glossary = f"\n\nGlossary (always use these renderings):\n{lines}"
     game = f' for the video game "{ctx.game_name}"' if ctx.game_name else ""
+    name, register, rules = lang_rules(ctx)
     return (
-        f"You are a professional video game localizer translating in-game text{game} into Arabic.\n"
-        f"Register: {DIALECTS.get(ctx.dialect, DIALECTS['msa'])}.\n"
-        f"{prompts.get('translate', ctx.game_name).rstrip()}"  # the rules: user-editable (prompts.py)
-        f"{PLAYER_RULE.get(getattr(ctx, 'player_gender', ''), '')}"
-        f"{TASHKEEL_RULE.get(getattr(ctx, 'tashkeel', 'keep'), '')}"
+        f"You are a professional video game localizer translating in-game text{game} into {name}.\n"
+        f"{register}"
+        f"{prompts.get('translate', ctx.game_name, name).rstrip()}"  # the rules: user-editable (prompts.py)
+        f"{rules}"
         f"{glossary}"
     )
 

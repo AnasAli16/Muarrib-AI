@@ -393,12 +393,20 @@ def font_families(box, names: list[str]) -> list[str]:
     return fams
 
 
-def build_css(families: list[str]) -> str:
-    """Arabic letters in the game's own font names come from our font; other letters stay."""
-    rules = ['@font-face { font-family: "MuarribArabic"; src: url("arabic.ttf"); }']
-    for f in families:
-        rules.append(f'@font-face {{ font-family: "{f}"; src: local("{f}"); }}')
-        rules.append(f'@font-face {{ font-family: "{f}"; src: url("arabic.ttf"); unicode-range: {ARABIC_RANGE}; }}')
+def build_css(families: list[str], code: str | None = None) -> str:
+    """Arabic letters in the game's own font names come from our font; other letters stay. The
+    message window goes right to left. Both only for a target language that needs them (Arabic
+    letters; right to left): another language gets an empty style sheet."""
+    from ..core import langs
+    code = code or langs.current()
+    rules = []
+    if langs.arabic_script(code):
+        rules.append('@font-face { font-family: "MuarribArabic"; src: url("arabic.ttf"); }')
+        for f in families:
+            rules.append(f'@font-face {{ font-family: "{f}"; src: local("{f}"); }}')
+            rules.append(f'@font-face {{ font-family: "{f}"; src: url("arabic.ttf"); unicode-range: {ARABIC_RANGE}; }}')
+    if not langs.rtl(code):
+        return "\n".join(rules) + "\n"
     rules.append(".message_inner, .chara_name_area, .glink_button, .log_body, .tyrano_dialog_text "
                  "{ direction: rtl; unicode-bidi: plaintext; }")
     rules.append(".message_inner { text-align: right; }")

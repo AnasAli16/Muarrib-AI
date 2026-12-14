@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from . import prompts  # the model's instructions here: prompts.py ("names_ar", "names_web")
-from .arabic import has_arabic
+from . import langs
 
 NAMES_FILE = "names.json"
 KINDS = {"character": "شخصية", "place": "مكان", "name": "اسم"}
@@ -211,14 +211,17 @@ def rpgmaker_names(data_dir: Path) -> list[Name]:
 
 # ---------------------------------------------------------------------- the local model
 
-def good_arabic(ar) -> str:
-    """The model's Arabic for a name, or "" when it is not Arabic only."""
+def good_arabic(ar, lang: str = "ar") -> str:
+    """The model's form of a name in the target language, or "" when it isn't in that language's
+    script only (an Arabic name with Latin letters in it is not one)."""
     ar = str(ar or "").strip().strip('"«»')
-    return ar if ar and has_arabic(ar) and not re.search(r"[A-Za-z]", ar) else ""
+    if not ar or not langs.written_in(ar, lang):
+        return ""
+    return "" if langs.script(lang) != "latn" and re.search(r"[A-Za-z]", ar) else ar
 
 
 def arabic_for(names: list[Name], ask: Callable[[str, str], dict], game: str,
-               batch: int = 25, should_stop=None, progress=None) -> int:
+               batch: int = 25, should_stop=None, progress=None, lang: str = "ar") -> int:
     """Ask the local model for the Arabic of these names (in place). ask(system, user) -> parsed
     JSON. Returns how many got an Arabic form."""
     got = 0
@@ -228,13 +231,13 @@ def arabic_for(names: list[Name], ask: Callable[[str, str], dict], game: str,
         part = names[i:i + batch]
         user = json.dumps([{"name": n.src, "kind": n.kind} for n in part], ensure_ascii=False)
         try:
-            data = ask(prompts.get("names_ar", game), user).get("names", {})
+            data = ask(prompts.get("names_ar", game, langs.name(lang)), user).get("names", {})
         except Exception:  # noqa: BLE001 - one failed batch leaves its names empty, to try again
             data = {}
         if isinstance(data, dict):
             for n in part:
                 v = data.get(n.src)
-                ar = good_arabic(v.get("ar") if isinstance(v, dict) else v)
+                ar = good_arabic(v.get("ar") if isinstance(v, dict) else v, lang)
                 if ar:
                     n.ar = ar
                     got += 1
