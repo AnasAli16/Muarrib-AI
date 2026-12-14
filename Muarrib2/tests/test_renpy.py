@@ -310,7 +310,7 @@ class RenpyRun(unittest.TestCase):
                 s.detection.engine = "klei"
                 self.assertTrue(s.set_font_size(90)["ok"])   # the font mod's letters are scaled
                 s.detection.engine = "unity_il2cpp"
-                self.assertFalse(s.set_font_size(90)["ok"])  # XUnity's own font there: not supported
+                self.assertTrue(s.set_font_size(90)["ok"])  # saved for every engine (the page notes IL2CPP ignores it)
             finally:
                 service.SETTINGS_FILE = old
 

@@ -17,6 +17,10 @@
   والمتقدمة ملف OAuth client من المستخدم. الروابط والرموز مشفّرة؛
   حجز الأسطر بأرقام عمود # في ورقة `Claims` (كود الجدول v2): المقفل لا يغيّره إلا صاحب الحجز وصاحب المشروع؛ `merge` دالة نقية: الأحدث يفوز، والمدقق لا يغيّره إلا صاحب المشروع).
 - الاختبارات: `python -X utf8 -m unittest discover -s tests` من `Muarrib2`.
+- صفحة «الخط والعرض» لكل مشروع (`web/pages/display.js`، `display_info/display_save/display_preview`): الخط والحجم
+  (يُحفظان لكل محرك، والصفحة تنبّه إن كان المحرك لا يكتبهما بعد)، ومعالجة النص `text_mode` (`TEXT_MODES` تتغلب على
+  `ENGINE_MODE` وعلى تخمين Gettext/Godot عبر `Ctx.fixed_mode`)، ووسم الحجم `size_tag` (off/tmp/renpy/custom بـ `{pct}` أو `{scale}`)
+  ويقرؤه شريط الحجم من `game.size_open/size_close`.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
   (الخدمة الحقيقية، والمشاريع والإعدادات في مجلد مؤقت؛ `--real` للحقيقية).
 

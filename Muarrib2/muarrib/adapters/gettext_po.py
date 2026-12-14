@@ -263,7 +263,7 @@ def run(root: Path, ctx) -> int:
     tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
     added = _added(root)
     written = 0
-    mode = display_mode(root)
+    mode = getattr(ctx, "fixed_mode", "") or display_mode(root)
     if mode != "none":
         ctx.log("اللعبة ترسم النص من اليسار بلا دعم للعربية: تُكتب العربية مشكّلة ومرتبة للعرض (والترجمة الرسمية كذلك)")
     for c, header, oh, entries, have in plan:

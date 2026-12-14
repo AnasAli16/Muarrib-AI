@@ -72,6 +72,10 @@ KEPT_FILE = "kept_original.json"
 # for UI.Text) or Ren'Py text tags. Engines missing here have no size markup Muarrib can rely on.
 SIZE_TAG = {"unity_mono": "tmp", "unity_il2cpp": "tmp", "klei": "tmp", "langfolder": "tmp",
             "renpy": "renpy"}
+# Size markup formats ({pct} = 120, {scale} = 1.2); a project may set its own ("custom")
+SIZE_FORMATS = {"tmp": ("<size={pct}%>", "</size>"), "renpy": ("{size=*{scale}}", "{/size}")}
+# Arabic text processing a project can choose instead of its engine's (the expert «font and display» page)
+TEXT_MODES = ("none", "full", "rtl", "full_rtl", "shape", "full_base")
 
 
 def load_settings() -> dict:
@@ -291,7 +295,8 @@ class Service:
                 "font": self._game_font().name if self._game_font() else "",
                 "font_engines": d.engine in FONT_ENGINES,
                 "player_gender": self._player_gender(),
-                "size_tag": SIZE_TAG.get(d.engine)}
+                "text_mode": self._text_mode(),
+                **self._size_format()}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
@@ -1343,7 +1348,7 @@ class Service:
             return {"ok": False, "error": methods.check("textfiles", methods.INJECT)[1]}
         files = self._text_files()
         out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if method == methods.FOLDER else None)
-        mode = "none" if (self.project and self.project.get("target_lang", "ar") != "ar") else self.cfg.get("mode", "full")
+        mode = self._text_mode()
 
         def job():
             tc = TranslationCache(self._game_name())
@@ -1431,9 +1436,9 @@ class Service:
         out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if to_folder else None)
         was_installed = self._installed()
         c = dict(self.cfg)
-        mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
-        if self.project and self.project.get("target_lang", "ar") != "ar":
-            mode = "none"  # another language: no Arabic shaping (the engine draws the text as it is)
+        mode = self._text_mode()
+        # the project's own choice (or another language: no shaping) wins over a module's per-game guess
+        fixed = mode if (self._pset("text_mode") or self._target() != "ar") else ""
         root = Path(d.root)
         work = self._work()
         game_font = self._game_font()
@@ -1507,7 +1512,7 @@ class Service:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).run(root, engines.Ctx(
-                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work))
+                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work, fixed))
             if exp:
                 os.startfile(exp)
             if out_folder:
@@ -2083,8 +2088,6 @@ class Service:
         """Save the Arabic text size of the selected game; «apply saved translations» writes it to the game."""
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
-        if self.detection.engine not in FONT_SIZE_ENGINES:
-            return {"ok": False, "error": "تغيير حجم النص غير متاح لهذا المحرك بعد"}
         try:
             pct = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, int(round(float(percent) / 5) * 5)))
         except (TypeError, ValueError):
@@ -2096,6 +2099,92 @@ class Service:
         sizes[self._game_name()] = pct
         self.save_settings({"game_font_sizes": sizes})
         return {"ok": True, "font_size": pct}
+
+    # ------------------------------------------------------------------ font and display (per project)
+    def _target(self) -> str:
+        return (self.project or {}).get("target_lang", "ar") or "ar"
+
+    def _engine_mode(self) -> str:
+        d = self.detection
+        if d and self._known():
+            return ENGINE_MODE.get(d.engine, self.cfg.get("mode", "full"))
+        return self.cfg.get("mode", "full")
+
+    def _text_mode(self) -> str:
+        """How Arabic is written into this game: the project's choice, else its engine's."""
+        if self._target() != "ar":
+            return "none"  # another language: the engine draws the text as it is
+        m = self._pset("text_mode")
+        return m if m in TEXT_MODES else self._engine_mode()
+
+    def _size_format(self) -> dict:
+        """The size markup of this project: {size_tag, size_open, size_close} (size_tag None = none)."""
+        d = self.detection
+        kind = self._pset("size_tag") or (SIZE_TAG.get(d.engine) if d else None)
+        if kind == "off":
+            kind = None
+        if kind == "custom":
+            o, c = self._pset("size_open") or "", self._pset("size_close") or ""
+            if not o:
+                kind = None
+        else:
+            o, c = SIZE_FORMATS.get(kind, ("", ""))
+        return {"size_tag": kind, "size_open": o if kind else "", "size_close": c if kind else ""}
+
+    def display_info(self) -> dict:
+        """Everything on the «font and display» page: each setting with its engine default, and
+        whether this engine writes it to the game yet (a setting it doesn't is still saved)."""
+        d = self.detection
+        if not d or not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        mod = engines.by_key(d.engine)
+        eng_tag = SIZE_TAG.get(d.engine)
+        return {"ok": True, "engine": d.engine, "engine_name": d.engine_name, "target": self._target(),
+                "mode": self._pset("text_mode") or "", "mode_default": self._engine_mode(),
+                "mode_auto": bool(mod and hasattr(mod, "display_mode")),  # the module decides per game
+                "modes": list(TEXT_MODES),
+                "font": self._game_font().name if self._game_font() else "",
+                "font_applies": d.engine in FONT_ENGINES, "font_size": self._font_size(),
+                "size_applies": d.engine in FONT_SIZE_ENGINES,
+                "size_tag": self._pset("size_tag") or "", "size_tag_default": eng_tag or "off",
+                "size_open": self._pset("size_open") or "", "size_close": self._pset("size_close") or "",
+                "formats": {k: list(v) for k, v in SIZE_FORMATS.items()}, **{"effective": self._size_format()}}
+
+    def display_save(self, values: dict) -> dict:
+        """Save the project's text processing and size markup ("" = its engine's)."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        v = dict(values or {})
+        out = {}
+        if "mode" in v:
+            m = v["mode"] or ""
+            if m and m not in TEXT_MODES:
+                return {"ok": False, "error": "طريقة معالجة غير معروفة"}
+            out["text_mode"] = m
+        if "size_tag" in v:
+            k = v["size_tag"] or ""
+            if k and k not in ("off", "custom", *SIZE_FORMATS):
+                return {"ok": False, "error": "صيغة حجم غير معروفة"}
+            out["size_tag"] = k
+            if k == "custom":
+                o, c = str(v.get("size_open") or "").strip(), str(v.get("size_close") or "").strip()
+                if "{pct}" not in o and "{scale}" not in o:
+                    return {"ok": False, "error": "وسم البداية يحتاج {pct} (مثل 120) أو {scale} (مثل 1.2)"}
+                if len(o) > 60 or len(c) > 60 or "\n" in o + c:
+                    return {"ok": False, "error": "الوسم طويل جداً"}
+                out["size_open"], out["size_close"] = o, c
+        self._pset_save(**out)
+        return {"ok": True, **self.display_info(), "game": self._game_info()}
+
+    def display_preview(self, text: str, mode: str = "") -> dict:
+        """How a line is written into the game with a processing mode (the page shows it as stored:
+        visual-order text reads reversed in the browser, as the game would draw it left to right)."""
+        from .core import arabic
+        m = mode if mode in TEXT_MODES else self._text_mode()
+        try:
+            return {"ok": True, "text": arabic.prepare(str(text or "")[:500], m), "mode": m}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
 
     def find_aes(self) -> dict:
         d = self.detection
