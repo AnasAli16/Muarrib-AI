@@ -205,8 +205,8 @@ class Engines(unittest.TestCase):
         rx = arabic._PROTECT_RE
         line = "اضغط Press Start الآن {0}"
         studio = flip.reverse(line, "studio", rx)
-        self.assertIn("Start Press", studio)  # each Latin word a token, their order reversed
-        self.assertIn("Press Start", flip.reverse(line, "v4", rx))  # v4: consecutive words stay together
+        self.assertIn("Press Start", studio)  # V.1: Latin words in a row stay in their order
+        self.assertIn("Start Press", flip.reverse(line, "v22", rx))  # V.3: each word alone
         self.assertTrue(studio.startswith("{0}"))
         self.assertTrue(flip.studio_check(line, studio, "studio", rx))
         self.assertEqual(flip.restore(studio, "studio", rx), line)
