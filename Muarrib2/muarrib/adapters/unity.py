@@ -117,6 +117,21 @@ def configure_xunity(game_dir: Path, port: int = DEFAULT_PORT, font: str = "", s
 
 
 TOOLS_TMP = Path(__file__).resolve().parents[2] / "tools" / "unity_tmp"
+TMP_CONFIG = Path("BepInEx") / "config" / "muarrib.tmp.arabic.cfg"
+
+
+def write_display_config(game_dir: Path, opts: dict) -> Path:
+    """MuarribTMP's settings from the «font and display» page (read when the game starts)."""
+    def b(k: str) -> str:
+        return "true" if opts.get(k, True) else "false"
+    out = Path(game_dir) / TMP_CONFIG
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("## Written by Muarrib («font and display» page)\n\n[Display]\n\n"
+                   f"FlipWrappedLines = {b('flip_lines')}\n"
+                   f"MirrorParagraphAlignment = {b('mirror_paragraphs')}\n"
+                   f"MirrorRows = {b('mirror_rows')}\n"
+                   f"FitInside = {b('fit_inside')}\n", encoding="utf-8")
+    return out
 TRANSLATION_FILE = "_Muarrib.txt"
 
 

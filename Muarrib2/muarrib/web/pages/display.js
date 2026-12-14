@@ -7,9 +7,11 @@
 const DP_SECTIONS = {
   text: ["text_mode", "protect_auto", "protect_patterns"],
   lines: ["wrap_chars", "wrap_px", "font_px", "wrap_sep", "nbsp"],
-  font: ["font", "font_size", "raise", "line_height"],
+  font: ["font", "font_size", "raise", "line_height", "needed_only"],
   gfonts: ["font_actions"],
   tag: ["size_tag", "size_open", "size_close"],
+  dir: ["flip_lines", "mirror_paragraphs", "mirror_rows", "fit_inside"],
+  glyphs: ["glyph_tweaks"],
 };
 
 Pages.display = {
@@ -48,6 +50,21 @@ Pages.display = {
       if (sel.value === "add") delete acts[sel.dataset.font]; else acts[sel.dataset.font] = sel.value;
       save({ font_actions: acts });
     };
+    $("#dpNeeded").onclick = (e) => save({ needed_only: !e.currentTarget.classList.contains("on") });
+    $("#dpPkgFonts").onclick = () => this.packageFonts();
+    $("#dpGlyphLoad").onclick = () => this.loadGlyphs();
+    $("#dpGlyphUsed").onchange = () => this.renderGlyphs();
+    $("#dpGlyphs").onclick = (e) => { const c = e.target.closest("[data-ch]"); if (c) this.pickGlyph(c.dataset.ch); };
+    for (const [id, k] of [["#dpGx", "x"], ["#dpGy", "y"], ["#dpGa", "adv"]]) {
+      $(id).oninput = (e) => { this.edit[k] = +e.target.value; this.showGlyph(); };
+    }
+    $("#dpGlyphZero").onclick = () => { this.edit = { x: 0, y: 0, adv: 0 }; this.showGlyph(); };
+    $("#dpGlyphSave").onclick = () => {
+      const tw = { ...(this.o.glyph_tweaks || {}) };
+      if (this.edit.x || this.edit.y || this.edit.adv) tw[this.cur] = { ...this.edit }; else delete tw[this.cur];
+      save({ glyph_tweaks: tw }).then(() => this.renderGlyphs());
+    };
+    $$("#page-display [data-opt]").forEach((b) => { b.onclick = () => save({ [b.dataset.opt]: !b.classList.contains("on") }); });
     $("#dpTag").onchange = (e) => save({ size_tag: e.target.value });
     $("#dpTagOpen").onchange = (e) => save({ size_open: e.target.value });
     $("#dpTagClose").onchange = (e) => save({ size_close: e.target.value });
@@ -140,14 +157,20 @@ Pages.display = {
     $("#dpRaise").value = o.raise; $("#dpRaiseVal").textContent = `${o.raise > 0 ? "+" : ""}${o.raise}%`;
     $("#dpLine").value = o.line_height; $("#dpLineVal").textContent = `${o.line_height}%`;
     $("#dpMetricsHint").textContent = t(i.applies.size ? "dp.metricsHint" : "dp.metricsNotYet");
+    $("#dpNeeded").classList.toggle("on", !!o.needed_only);
     // game fonts
     const acts = o.font_actions || {};
     $("#dpGfHint").textContent = t(i.applies.merge ? "dp.gfHint" : "dp.gfNotYet");
-    $("#dpGameFonts").innerHTML = (i.game_fonts || []).map((f) => `<div class="dp-gf">
-        <span class="grow truncate ltr mono xs" title="${esc(f.path)}">${esc(f.path)}</span><span class="xs muted">${fmt(f.kb)} KB</span>
+    const seen = new Set((i.game_fonts || []).map((f) => f.path));
+    const all = [...(i.game_fonts || []), ...(this.pkg || []).filter((f) => !seen.has(f.path))];
+    $("#dpGameFonts").innerHTML = all.map((f) => `<div class="dp-gf">
+        ${f.where ? `<span class="badge neutral">${esc(f.where)}</span>` : ""}<span class="grow truncate ltr mono xs" title="${esc(f.path)}">${esc(f.path)}</span><span class="xs muted">${fmt(f.kb)} KB</span>
         <select class="input sm" data-font="${esc(f.name)}" style="width:170px">${["add", "replace", "whole", "skip"].map((a) =>
           `<option value="${a}" ${(acts[f.name] || "add") === a ? "selected" : ""}>${esc(t("dp.act." + a))}</option>`).join("")}</select></div>`).join("")
       || `<p class="muted small">${esc(t("dp.noGameFonts"))}</p>`;
+    // direction
+    $$("#page-display [data-opt]").forEach((b) => b.classList.toggle("on", !!o[b.dataset.opt]));
+    $("#dpDirHint").textContent = t(i.applies.direction ? "dp.dirHint" : "dp.dirNotYet");
     // size markup
     const tags = ["off", "tmp", "renpy", "custom"];
     $("#dpTag").innerHTML = `<option value="">${esc(t("dp.engineDefault", { v: t("dp.tag." + i.engine_size_tag) }))}</option>`
@@ -158,6 +181,54 @@ Pages.display = {
     $("#dpTagOpen").value = o.size_open || ""; $("#dpTagClose").value = o.size_close || "";
     const ex = { tmp: "<size=120%>…</size>", renpy: "{size=*1.2}…{/size}", custom: `${o.size_open || "…"}…${o.size_close || ""}`, off: "" }[kind] || "";
     $("#dpTagExample").innerHTML = ex ? `${esc(t("dp.tagExample"))} <code class="ltr">${esc(ex.replace("{pct}", "120").replace("{scale}", "1.2"))}</code>` : esc(t("dp.tagOffHint"));
+  },
+  // the glyph editor: each character of the project's font, moved and spaced in % of the em
+  glyphs: null, cur: "", edit: { x: 0, y: 0, adv: 0 },
+  async loadGlyphs() {
+    $("#dpGlyphSum").textContent = t("dp.checking");
+    const r = await call("display_glyphs");
+    if (!r?.ok) { $("#dpGlyphSum").textContent = ""; return; }
+    this.glyphs = r;
+    $("#dpGlyphFont").textContent = r.font;
+    $("#dpGlyphWrap").classList.remove("hidden");
+    this.renderGlyphs();
+    this.pickGlyph(r.chars[0]);
+  },
+  renderGlyphs() {
+    const g = this.glyphs;
+    if (!g) return;
+    const tw = this.o.glyph_tweaks || {};
+    const list = $("#dpGlyphUsed").checked && g.used ? g.chars.slice(0, g.used) : g.chars;
+    $("#dpGlyphSum").textContent = t("dp.glyphsSum", { n: fmt(list.length), all: fmt(g.chars.length), moved: fmt(Object.keys(tw).length) });
+    $("#dpGlyphs").innerHTML = list.map((c) => `<button class="dp-glyph${tw[c] ? " moved" : ""}${c === this.cur ? " active" : ""}" data-ch="${esc(c)}" title="U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}">${this.glyphSpan(c, tw[c])}</button>`).join("");
+  },
+  glyphSpan(c, t0) {
+    const t1 = t0 || {};
+    return `<span style="display:inline-block;transform:translate(${(t1.x || 0) / 100}em,${-(t1.y || 0) / 100}em);margin-inline-end:${(t1.adv || 0) / 100}em">${esc(c)}</span>`;
+  },
+  pickGlyph(c) {
+    if (!c) return;
+    this.cur = c;
+    this.edit = { x: 0, y: 0, adv: 0, ...((this.o.glyph_tweaks || {})[c] || {}) };
+    $$("#dpGlyphs .dp-glyph").forEach((b) => b.classList.toggle("active", b.dataset.ch === c));
+    this.showGlyph();
+  },
+  showGlyph() {
+    const c = this.cur, e = this.edit;
+    $("#dpGx").value = e.x; $("#dpGy").value = e.y; $("#dpGa").value = e.adv;
+    $("#dpGxVal").textContent = `${e.x}%`; $("#dpGyVal").textContent = `${e.y}%`; $("#dpGaVal").textContent = `${e.adv}%`;
+    $("#dpGlyphBig").innerHTML = `<span class="base"></span>${this.glyphSpan(c, e)}`;
+    $("#dpGlyphCode").textContent = `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+    // beside other letters as the game draws them (left to right, already joined)
+    $("#dpGlyphCtx").innerHTML = `ﺐ${this.glyphSpan(c, e)}ﺐ ${this.glyphSpan(c, e)}ﻼ ـ${this.glyphSpan(c, e)}ـ`;
+    const fam = $("#dpFontSample").style.fontFamily;
+    $("#dpGlyphBig").style.fontFamily = $("#dpGlyphCtx").style.fontFamily = $("#dpGlyphs").style.fontFamily = fam;
+  },
+  async packageFonts() {
+    $("#dpPkgNote").textContent = t("dp.checking");
+    const r = await call("display_package_fonts");
+    $("#dpPkgNote").textContent = r?.note || (r?.ok ? t("dp.pkgFound", { n: fmt(r.fonts.length) }) : "");
+    if (r?.ok) { this.pkg = r.fonts; this.render(); }
   },
   async fontSample(file) {
     if (!this.faces[file]) {

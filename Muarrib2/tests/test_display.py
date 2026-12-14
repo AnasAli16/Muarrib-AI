@@ -121,6 +121,50 @@ class FontTuning(unittest.TestCase):
             self.assertEqual(display.font_action("Other.ttf"), "add")
 
 
+class MoreFontOptions(unittest.TestCase):
+    def tearDown(self):
+        display.set_current({})
+
+    def test_glyph_tweak(self):
+        from fontTools.ttLib import TTFont
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "t.ttf"
+            display.set_current({"glyph_tweaks": {"ب": {"adv": 10, "y": 5}}})
+            fontmerge.scale_glyphs(FONT, out, 1.0)
+            a, b = TTFont(str(FONT)), TTFont(str(out))
+            name = a.getBestCmap()[ord("ب")]
+            upm = a["head"].unitsPerEm
+            self.assertEqual(b["hmtx"][name][0], a["hmtx"][name][0] + round(0.1 * upm))
+            self.assertEqual(b["glyf"][name].yMax, a["glyf"][name].yMax + round(0.05 * upm))
+        self.assertEqual(display.clean({"glyph_tweaks": {"ب": {"x": 99, "adv": "x"}, "ab": {"x": 1}}})["glyph_tweaks"],
+                         {"ب": {"x": 50.0}})
+
+    def test_needed_only(self):
+        from fontTools.ttLib import TTFont
+        need = display.chars_of(["ﺑﺎ"])
+        self.assertTrue({0xFE91, 0x0628, 0x0627} <= need)  # the shaped forms with their letters
+        display.set_current({"needed_only": True, "_needed": need})
+        f = fontmerge._subset_arabic(TTFont(str(FONT)))
+        arabic = [c for c in f.getBestCmap() if 0x0600 <= c <= 0x06FF]
+        self.assertIn(0x0628, arabic)
+        self.assertLess(len(arabic), 20)
+        display.set_current({"_needed": need})  # switched off: everything
+        self.assertIsNone(display.needed_chars())
+
+    def test_plugin_config(self):
+        from muarrib.adapters import unity
+        with tempfile.TemporaryDirectory() as d:
+            p = unity.write_display_config(Path(d), {"flip_lines": False, "mirror_rows": True})
+            text = p.read_text(encoding="utf-8")
+            self.assertIn("FlipWrappedLines = false", text)
+            self.assertIn("MirrorRows = true", text)
+            self.assertIn("FitInside = true", text)  # not set: the default
+
+    def test_backup_name(self):
+        display.set_current({"font_actions": {"Main.ttf": "skip"}})
+        self.assertEqual(display.font_action("fonts/Main.ttf.muarrib.bak"), "skip")
+
+
 class SizeMarkup(unittest.TestCase):
     def tearDown(self):
         review.set_custom_size()

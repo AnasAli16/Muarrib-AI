@@ -27,7 +27,9 @@
   `arabic.prepare` (حماية الأكواد + أنماط المستخدم، التقسيم بالحروف أو بالبكسل، الفاصل، المسافة الصلبة) و`fontmerge.merge_arabic`
   (لكل خط لعبة: إضافة/استبدال/خطنا كاملاً/تركه، الرفع، ارتفاع السطر) و`tmpfont` (الرفع). `text_mode` يتغلب على `ENGINE_MODE` وتخمين
   Gettext/Godot (`Ctx.fixed_mode`). وسم الحجم المخصص (`{pct}`/`{scale}`) يقرؤه شريط الحجم وفحص الرموز. فحص «أعرض من إطار النص» (`wide`)
-  حين يُحدد أقصى عرض وحجم خط اللعبة.
+  حين يُحدد أقصى عرض وحجم خط اللعبة. محرر الحروف `glyph_tweaks` ({حرف: x/y/adv بنسبة من الـ em}) في `fontmerge._tweak_glyphs`
+  و`tmpfont.build` و`bmfont.build`؛ `needed_only` يقصر الدمج والأطلس على حروف الترجمات (`_needed_chars`). إعدادات الاتجاه
+  تُكتب لإضافة MuarribTMP في `BepInEx/config/muarrib.tmp.arabic.cfg` (`unity.write_display_config`، الإضافة تقرؤها بـ `Config.Bind`).
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
   (الخدمة الحقيقية، والمشاريع والإعدادات في مجلد مؤقت؛ `--real` للحقيقية).
 

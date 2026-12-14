@@ -57,8 +57,10 @@ FILES = ("arabic_sdf.png", "arabic_sdf.json", "arabic_sdf.txt")
 
 
 def atlas_chars(ttf: Path) -> str:
+    from . import display
+    need = display.needed_chars()  # the project's «only the letters the text needs»
     return " " + "".join(chr(c) for c in sorted(_cmap(ttf))
-                         if any(a <= c <= b for a, b in ARABIC_RANGES))
+                         if any(a <= c <= b for a, b in ARABIC_RANGES) and (need is None or c in need))
 
 
 def build_for_game(ttf: Path, out_dir: Path, size: float = 1.0, log=print) -> Path:
@@ -80,6 +82,7 @@ def build_for_game(ttf: Path, out_dir: Path, size: float = 1.0, log=print) -> Pa
 
 def build(ttf: Path, chars: str, out_dir: Path, face: str = "Muarrib Arabic", atlas: int = 2048,
           scale: float = SCALE, raise_em: float = RAISE) -> dict:
+    from . import display
     hi = ImageFont.truetype(str(ttf), POINT_SIZE * OVERSAMPLE)
     lo = ImageFont.truetype(str(ttf), POINT_SIZE)
     cmap = _cmap(ttf)
@@ -90,7 +93,8 @@ def build(ttf: Path, chars: str, out_dir: Path, face: str = "Muarrib Arabic", at
     row = 0
     pad_hi = PADDING * OVERSAMPLE
     for c in chars:
-        adv = lo.getlength(c)
+        tx, ty, ta = display.tweak(c)  # the glyph editor's moves, in em
+        adv = lo.getlength(c) + ta * POINT_SIZE
         l, t, r, b = hi.getbbox(c, anchor="ls")
         if c.isspace() or r <= l or b <= t:
             glyphs.append(dict(id=ord(c), x=0, y=0, w=0, h=0, xo=0, yo=0, adv=adv))
@@ -111,7 +115,7 @@ def build(ttf: Path, chars: str, out_dir: Path, face: str = "Muarrib Arabic", at
         sheet[y:y + h, x:x + w] = small
         # The glyph rect in the table excludes the padding (TMP adds it back when sampling)
         glyphs.append(dict(id=ord(c), x=x + PADDING, y=y + PADDING, w=w - 2 * PADDING, h=h - 2 * PADDING,
-                           xo=l / OVERSAMPLE, yo=-t / OVERSAMPLE + raise_em * POINT_SIZE, adv=adv))
+                           xo=l / OVERSAMPLE + tx * POINT_SIZE, yo=-t / OVERSAMPLE + (raise_em + ty) * POINT_SIZE, adv=adv))
         x += w + GAP
         row = max(row, h)
     used = y + row + GAP

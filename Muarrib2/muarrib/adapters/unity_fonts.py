@@ -67,6 +67,29 @@ def arabic_ttf(src: Path | None = None) -> Path:
     return out
 
 
+def list_fonts(game_dir: Path) -> list[dict]:
+    """The game's UI.Text fonts (Font objects in its .assets files), for the «font and display» page."""
+    import UnityPy
+    data = _data_dir(game_dir)
+    out = []
+    for f in _asset_files(data) if data else []:
+        try:
+            env = UnityPy.load(str(f))
+        except Exception:  # noqa: BLE001
+            continue
+        for o in env.objects:
+            if o.type.name != "Font":
+                continue
+            try:
+                d = o.read()
+            except Exception:  # noqa: BLE001
+                continue
+            size = len(getattr(d, "m_FontData", None) or b"")
+            out.append({"name": getattr(d, "m_Name", "") or "?", "path": f"{f.name} · {getattr(d, 'm_Name', '')}",
+                        "kb": round(size / 1024), "where": "assets"})
+    return out
+
+
 def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print, size: float = 1.0) -> int:
     """size: the user's text size (1.0 = as tuned). Fonts that already have Arabic are left as they
     are: to change the font or the size, restore() first."""
@@ -105,7 +128,7 @@ def patch(game_dir: Path, arabic_ttf: Path | None = None, log=print, size: float
                 if fontmerge.has_arabic(base):
                     continue
                 try:
-                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE * size)
+                    fontmerge.merge_arabic(base, arabic_ttf, out, scale=UI_SCALE * size, name=getattr(d, "m_Name", ""))
                 except Exception as e:
                     log(f"تعذر دمج الخط {d.m_Name}: {e}")
                     continue

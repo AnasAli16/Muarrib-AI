@@ -46,7 +46,10 @@ def arabic_fonts(src: Path | None) -> list[Path]:
 def _subset_arabic(font: TTFont) -> TTFont:
     """Keep only Arabic (plus shaping helpers) so the merge doesn't override base glyphs."""
     from fontTools import subset
-    keep = [c for c in (font.getBestCmap() or {}) if any(a <= c <= b for a, b in ARABIC_RANGES)]
+    from . import display
+    need = display.needed_chars()  # the project merges only what its translations use
+    keep = [c for c in (font.getBestCmap() or {}) if any(a <= c <= b for a, b in ARABIC_RANGES)
+            and (need is None or c in need)]
     keep += [0x200C, 0x200D, 0x25CC, 0x061F, 0x060C, 0x061B]  # ZWNJ, ZWJ, dotted circle, ؟ ، ؛
     opts = subset.Options()
     opts.layout_features = ["*"]
@@ -114,7 +117,7 @@ def _drop_arabic_cmap(font: TTFont) -> None:
 
 
 def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15,
-                 replace: bool = False, grow: bool = False) -> None:
+                 replace: bool = False, grow: bool = False, name: str = "") -> None:
     """Write base font + Arabic glyphs to out_path, the Arabic glyphs `scale` times their own size
     against the base font's em (1.2: 20% bigger, 0.85: 15% smaller). replace: the base font has
     Arabic letters of its own (SuperTux-Medium), which give way to these.
@@ -122,10 +125,11 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     re-tuned with the text size setting.)
     The project's «font and display» options (display.current()) choose per game font: add (this),
     replace (as replace=True), whole (our font as it is, at this scale), skip (unchanged); and lift
-    our letters ("raise", % of the em) and set the line height ("line_height", %).
+    our letters ("raise", % of the em) and set the line height ("line_height", %). name: the game
+    font's own name, when base_path is a temporary copy (Unity, Godot).
     A project whose target language isn't written in Arabic letters gets the base font unchanged."""
     from . import display, langs
-    action = display.font_action(Path(base_path).name)
+    action = display.font_action(name or Path(base_path).name)
     if not langs.arabic_script(langs.current()) or action == "skip":
         if Path(base_path).resolve() != Path(out_path).resolve():
             Path(out_path).write_bytes(Path(base_path).read_bytes())
@@ -153,6 +157,7 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     scale_upem(arab, round(upm * scale))
     arab["head"].unitsPerEm = upm
     _shift(arab, round(upm * float(opts.get("raise") or 0) / 100))
+    _tweak_glyphs(arab, upm)
     _strip(base)
     _strip(arab)
 
@@ -196,6 +201,34 @@ def _shift(font: TTFont, dy: int) -> None:
             g.recalcBounds(glyf)
 
 
+def _tweak_glyphs(font: TTFont, upm: int) -> None:
+    """The glyph editor's moves («font and display»): each character's outline moved and its
+    advance changed, in font units."""
+    from . import display
+    tweaks = display.current().get("glyph_tweaks") or {}
+    if not tweaks or "glyf" not in font:
+        return
+    cmap, glyf, hmtx = font.getBestCmap() or {}, font["glyf"], font["hmtx"]
+    done = set()
+    for ch in tweaks:
+        name = cmap.get(ord(ch))
+        if not name or name in done or name not in glyf.keys():
+            continue
+        done.add(name)
+        dx, dy, da = (round(v * upm) for v in display.tweak(ch))
+        g = glyf[name]
+        if (dx or dy) and g.numberOfContours > 0:
+            g.coordinates.translate((dx, dy))
+            g.recalcBounds(glyf)
+        elif (dx or dy) and g.isComposite():  # its parts are shared with other letters: move it by its offsets
+            for comp in g.components:
+                comp.x += dx
+                comp.y += dy
+            g.recalcBounds(glyf)
+        adv, lsb = hmtx[name]
+        hmtx[name] = (max(0, adv + da), lsb + dx)
+
+
 def _line_height(font: TTFont, k: float) -> None:
     """The font's declared line height times k (1.0: unchanged)."""
     if abs(k - 1) < 0.005:
@@ -217,7 +250,7 @@ def scale_glyphs(src: Path, dst: Path, factor: float) -> None:
     lift, line = float(opts.get("raise") or 0), float(opts.get("line_height") or 100) / 100
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if abs(factor - 1.0) < 0.005 and not lift and abs(line - 1) < 0.005:
+    if abs(factor - 1.0) < 0.005 and not lift and abs(line - 1) < 0.005 and not opts.get("glyph_tweaks"):
         if Path(src).resolve() != dst.resolve():
             shutil.copy2(src, dst)
         return
@@ -239,6 +272,7 @@ def scale_glyphs(src: Path, dst: Path, factor: float) -> None:
         os2.usWinAscent = round(os2.usWinAscent * factor)
         os2.usWinDescent = round(os2.usWinDescent * factor)
     _shift(font, round(upm * lift / 100))
+    _tweak_glyphs(font, upm)
     _line_height(font, line)
     font.save(str(dst))
 

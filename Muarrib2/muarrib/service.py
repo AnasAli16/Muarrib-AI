@@ -1567,6 +1567,7 @@ class Service:
         if not kind.il2cpp:
             ttf, atlas, size = self._unity_fonts(root)
             unity.install_tmp_plugin(root, self.log, atlas)
+            unity.write_display_config(root, self._display())
             if fonts:
                 unity_fonts.patch(root, ttf, log=self.log, size=size)
         else:
@@ -1581,12 +1582,16 @@ class Service:
         ttf = unity_fonts.arabic_ttf(self._game_font())
         size = self._font_size() / 100
         o = self._display_sync()
-        tune = (o.get("raise") or 0, o.get("line_height") or 100, sorted((o.get("font_actions") or {}).items()))
-        default = self._game_font() is None and abs(size - 1) < 0.005 and not tune[0]
+        need = display.needed_chars()
+        tune = (o.get("raise") or 0, o.get("line_height") or 100, sorted((o.get("font_actions") or {}).items()),
+                hashlib.sha1(",".join(map(str, sorted(need))).encode()).hexdigest()[:10] if need else "",
+                json.dumps(o.get("glyph_tweaks") or {}, sort_keys=True) if o.get("glyph_tweaks") else "")
+        default = self._game_font() is None and abs(size - 1) < 0.005 and not tune[0] and not need \
+            and not o.get("glyph_tweaks")
         atlas = None if default else tmpfont.build_for_game(ttf, self._work() / "tmp_atlas", size, self.log)
         # v2: merge_arabic's scale multiplies (it divided before): fonts merged then are merged again
         key = f"v{MERGE_VERSION}:" + hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}" \
-            + ("" if tune == (0, 100, []) else f"/{tune}")
+            + ("" if tune == (0, 100, [], "", "") else "/" + hashlib.sha1(repr(tune).encode()).hexdigest()[:12])
         stamp = self._work() / "unity_fonts.key"
         # no stamp: patched before Muarrib kept one (so with the old merge): merge again
         before = stamp.read_text(encoding="utf-8") if stamp.is_file() else ""
@@ -2120,11 +2125,33 @@ class Service:
         o = self._display() if self.project else {}
         if o:
             o["_measure_font"] = str(self._game_font() or FONTS_DIR / "Changa_Bold.ttf")
+            if o.get("needed_only"):
+                o["_needed"] = self._needed_chars(o)
         display.set_current(o)
         tag = self._size_tag_info() if (self.project and self.detection) else {}
         review.set_custom_size(tag.get("size_open", ""), tag.get("size_close", "")) if tag.get("size_tag") == "custom" \
             else review.set_custom_size()
         return o
+
+    def _needed_chars(self, o: dict) -> set[int]:
+        """Every character the project's translations use as the game gets them (shaped forms with
+        their letters, digits, punctuation), for «merge only the letters the text needs»."""
+        db = projects.db_path(self.project["id"]) if self.project else None
+        key = (str(db), db.stat().st_mtime if db and db.exists() else 0, o.get("text_mode"), self._tlang())
+        if getattr(self, "_needed_key", None) != key:
+            mode = o.get("text_mode") or ENGINE_MODE.get(self.detection.engine if self.detection else "", "full")
+            if not langs.rtl(self._tlang()):
+                mode = "none"
+            saved = display.current()
+            try:
+                display.set_current({})  # the shaped forms only: splitting doesn't add letters
+                texts = [arabic.prepare(ar, mode) for _s, ar in TranslationCache(self._game_name()).all() if ar]
+            finally:
+                display.set_current(saved)
+            # the letters as typed too: engines that shape by themselves (mode "none") need them
+            self._needed = display.chars_of(texts) | display.chars_of(ar for _s, ar in TranslationCache(self._game_name()).all())
+            self._needed_key = key
+        return self._needed
 
     def _size_tag_info(self) -> dict:
         """The size markup the size bar writes for this game: the project's choice or the engine's."""
@@ -2174,7 +2201,8 @@ class Service:
                 "applies": {"text": engine != "renpy", "font": engine in FONT_ENGINES,
                             "size": engine in FONT_SIZE_ENGINES, "guess": bool(mod and hasattr(mod, "display_mode")),
                             "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono"),
-                            "metrics": engine in FONT_ENGINES and engine != "renpy"},
+                            "metrics": engine in FONT_ENGINES and engine != "renpy",
+                            "direction": engine == "unity_mono"},
                 "game_fonts": self._game_font_files(), **self.font_list()}
 
     def display_save(self, values: dict) -> dict:
@@ -2196,7 +2224,18 @@ class Service:
         keep = {k: v for k, v in cur.items() if v != display.DEFAULTS.get(k)}
         self._pset_save(display=keep)
         self._display_sync()
+        self._tmp_config()
         return {"ok": True, **self.display_info()}
+
+    def _tmp_config(self) -> None:
+        """A Unity game that has Muarrib's plugin: its direction settings follow the page at once
+        (the game reads them when it starts)."""
+        d = self.detection
+        if d and d.engine.startswith("unity") and (Path(d.root) / "BepInEx" / "plugins" / "MuarribTMP").is_dir():
+            try:
+                unity.write_display_config(Path(d.root), self._display())
+            except OSError as e:
+                self.log(f"تعذّر كتابة إعدادات إضافة مُعرّب: {e}")
 
     def display_reset(self, keys: list | None = None) -> dict:
         """Back to the engine's defaults: these options, or all of them (font and size too)."""
@@ -2216,6 +2255,7 @@ class Service:
             self.set_font_size(100)
         self._pset_save(display=cur)
         self._display_sync()
+        self._tmp_config()
         return {"ok": True, **self.display_info()}
 
     def display_preview(self, text: str, values: dict | None = None) -> dict:
@@ -2278,6 +2318,48 @@ class Service:
         chars = sorted(({"char": c, "code": f"U+{ord(c):04X}", "lines": n} for c, n in counts.items()),
                        key=lambda x: -x["lines"])
         return {"ok": True, "font": font.name, "lines": lines, "chars": chars[:200]}
+
+    def display_package_fonts(self) -> dict:
+        """Fonts inside the game's packages (Godot's pack, Unity's .assets, Unreal's paks as
+        extracted by the last apply), for per-font choices. Slower than the loose files: on demand."""
+        d = self.detection
+        if not d:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        root, out = Path(d.root), []
+        try:
+            mod = engines.by_key(d.engine)
+            if mod and hasattr(mod, "list_fonts"):
+                out = mod.list_fonts(root)
+            elif d.engine.startswith("unity"):
+                out = unity_fonts.list_fonts(root)
+            elif d.engine == "unreal":
+                orig = self._work() / "fonts_orig"
+                out = [{"name": p.name, "path": str(p.relative_to(orig)), "kb": round(p.stat().st_size / 1024), "where": "pak"}
+                       for p in sorted(orig.rglob("*.ufont"))] if orig.is_dir() else []
+                if not out:
+                    return {"ok": True, "fonts": [], "note": "خطوط Unreal تُقرأ من الحزم عند أول «تطبيق على اللعبة»؛ طبّق مرة ثم اقرأها."}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"تعذّر قراءة خطوط اللعبة: {e}"}
+        return {"ok": True, "fonts": out}
+
+    def display_glyphs(self) -> dict:
+        """The glyph editor's characters: what the project's font has in the Arabic ranges (letters,
+        their joined forms, digits, punctuation), the ones the translations use first."""
+        font = self._game_font() or FONTS_DIR / "Changa_Bold.ttf"
+        try:
+            forms = unity_fonts.arabic_ttf(font)  # with every joined form mapped, as games get it
+            from fontTools.ttLib import TTFont
+            with TTFont(str(forms), fontNumber=0, lazy=True) as f:
+                cmap = set((f.getBestCmap() or {}).keys())
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"تعذّر قراءة الخط: {e}"}
+        ranges = ((0x0600, 0x06FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFC))
+        chars = sorted(c for c in cmap if any(a <= c <= b for a, b in ranges))
+        o = self._display()
+        used = self._needed_chars(o) if self.project else set()
+        chars.sort(key=lambda c: (c not in used, c))
+        return {"ok": True, "font": font.name, "chars": [chr(c) for c in chars], "used": len([c for c in chars if c in used]),
+                "tweaks": o.get("glyph_tweaks") or {}}
 
     def display_calibration(self, n: int = 60) -> dict:
         return {"ok": True, "ruler": display.ruler(max(10, min(300, int(n or 60)))),

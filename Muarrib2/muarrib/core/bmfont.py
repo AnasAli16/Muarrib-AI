@@ -42,6 +42,7 @@ def _fit_em(ttf: Path, chars: str, line_height: int) -> tuple[ImageFont.FreeType
 
 def build(ttf: Path, chars: str, out_dir: Path, face: str, file_stem: str,
           size: int = 64, line_height: int = 64, page: int = 2048) -> BMFont:
+    from . import display
     chars = "".join(sorted(set(chars) | {" "}))
     font, em, base = _fit_em(ttf, chars, line_height)
     cmap = _cmap(ttf)
@@ -53,7 +54,9 @@ def build(ttf: Path, chars: str, out_dir: Path, face: str, file_stem: str,
         cp = ord(c)
         if cp not in cmap and not c.isspace():
             continue
-        adv = round(font.getlength(c))
+        tx, ty, ta = display.tweak(c)  # the glyph editor's moves and the project's raise, in em
+        ty += float(display.current().get("raise") or 0) / 100
+        adv = round(font.getlength(c) + ta * em)
         advances[c] = adv
         l, t, r, b = font.getbbox(c, anchor="ls")
         w, h = max(r - l, 1), max(b - t, 1)
@@ -67,7 +70,7 @@ def build(ttf: Path, chars: str, out_dir: Path, face: str, file_stem: str,
             ImageDraw.Draw(glyph).text((-l, -t), c, font=font, fill=255, anchor="ls")
             sheet.paste(Image.merge("RGBA", (*(Image.new("L", (w, h), 255),) * 3, glyph)), (x, y))
         entries.append(f'    <char id="{cp}" x="{x}" y="{y}" width="{w}" height="{h}" '
-                       f'xoffset="{l}" yoffset="{base + t}" xadvance="{adv}" page="0" chnl="15" />')
+                       f'xoffset="{l + round(tx * em)}" yoffset="{base + t - round(ty * em)}" xadvance="{adv}" page="0" chnl="15" />')
         x += w + 1
         row = max(row, h)
     png = f"{file_stem}_0.png"

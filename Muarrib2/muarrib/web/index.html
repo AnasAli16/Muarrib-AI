@@ -295,7 +295,7 @@
             <!-- font -->
             <div class="card" data-sec="font">
               <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="dp.font"></span><span class="grow"></span>
-                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="font,font_size,raise,line_height"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="font,font_size,raise,line_height,needed_only"><i data-icon="rotate-ccw" class="sm"></i></button></div>
               <div class="alert warn hidden" id="dpFontNote"><i data-icon="triangle-alert"></i><div></div></div>
               <div class="row gap-2"><select class="input sm grow" id="dpFont"></select>
                 <button class="btn sm" id="dpFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button></div>
@@ -307,6 +307,8 @@
               <div class="dp-slider"><span class="bold small" data-i18n="dp.lineHeight"></span>
                 <input type="range" class="range grow" id="dpLine" min="60" max="200" step="5"><b class="mono" dir="ltr" id="dpLineVal"></b></div>
               <p class="hint" id="dpMetricsHint"></p>
+              <div class="setting"><div><div class="bold" data-i18n="dp.needed"></div><div class="hint" data-i18n="dp.neededHint"></div></div>
+                <button class="toggle" id="dpNeeded"></button></div>
               <div class="row gap-2" style="margin-top:8px"><button class="btn sm" id="dpCoverage"><i data-icon="scan-text" class="sm"></i><span data-i18n="dp.coverage"></span></button>
                 <span class="small muted grow" id="dpCoverageSum"></span></div>
               <div class="dp-missing" id="dpMissing"></div>
@@ -316,7 +318,23 @@
               <div class="card-title"><i data-icon="files" class="sm"></i><span data-i18n="dp.gameFonts"></span><span class="grow"></span>
                 <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="font_actions"><i data-icon="rotate-ccw" class="sm"></i></button></div>
               <p class="hint" id="dpGfHint"></p>
+              <div class="row gap-2" style="margin-bottom:8px"><button class="btn sm" id="dpPkgFonts"><i data-icon="package-open" class="sm"></i><span data-i18n="dp.pkgFonts"></span></button>
+                <span class="small muted grow" id="dpPkgNote"></span></div>
               <div class="dp-gfonts" id="dpGameFonts"></div>
+            </div>
+            <!-- direction (Muarrib's plugin) -->
+            <div class="card" data-sec="dir">
+              <div class="card-title"><i data-icon="align-right" class="sm"></i><span data-i18n="dp.dir"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="flip_lines,mirror_paragraphs,mirror_rows,fit_inside"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <p class="hint" id="dpDirHint"></p>
+              <div class="setting"><div><div class="bold" data-i18n="dp.flipLines"></div><div class="hint" data-i18n="dp.flipLinesHint"></div></div>
+                <button class="toggle" data-opt="flip_lines"></button></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.mirrorPara"></div><div class="hint" data-i18n="dp.mirrorParaHint"></div></div>
+                <button class="toggle" data-opt="mirror_paragraphs"></button></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.mirrorRows"></div><div class="hint" data-i18n="dp.mirrorRowsHint"></div></div>
+                <button class="toggle" data-opt="mirror_rows"></button></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.fitInside"></div><div class="hint" data-i18n="dp.fitInsideHint"></div></div>
+                <button class="toggle" data-opt="fit_inside"></button></div>
             </div>
             <!-- size markup -->
             <div class="card" data-sec="tag">
@@ -328,6 +346,28 @@
                 <input class="input sm mono ltr grow" id="dpTagOpen" data-i18n-ph="dp.tagOpenPh">
                 <input class="input sm mono ltr grow" id="dpTagClose" data-i18n-ph="dp.tagClosePh"></div>
               <div class="hint" id="dpTagExample"></div>
+            </div>
+          </div>
+        </div>
+        <!-- glyph editor -->
+        <div class="card" data-sec="glyphs">
+          <div class="card-title"><i data-icon="grid" class="sm"></i><span data-i18n="dp.glyphs"></span><span class="badge neutral" id="dpGlyphFont"></span><span class="grow"></span>
+            <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="glyph_tweaks"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+          <p class="hint" data-i18n="dp.glyphsHint"></p>
+          <div class="row gap-2" style="margin:8px 0"><button class="btn sm" id="dpGlyphLoad"><i data-icon="grid" class="sm"></i><span data-i18n="dp.glyphsLoad"></span></button>
+            <label class="check"><input type="checkbox" id="dpGlyphUsed" checked><span data-i18n="dp.glyphsUsed"></span></label>
+            <span class="small muted grow" id="dpGlyphSum"></span></div>
+          <div class="dp-glyph-wrap hidden" id="dpGlyphWrap">
+            <div class="dp-glyphs" id="dpGlyphs"></div>
+            <div class="dp-glyph-edit" id="dpGlyphEdit">
+              <div class="dp-glyph-big" id="dpGlyphBig"></div>
+              <div class="mono xs muted ltr" id="dpGlyphCode"></div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.gx"></span><input type="range" class="range grow" id="dpGx" min="-30" max="30" step="0.5"><b class="mono" dir="ltr" id="dpGxVal"></b></div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.gy"></span><input type="range" class="range grow" id="dpGy" min="-30" max="30" step="0.5"><b class="mono" dir="ltr" id="dpGyVal"></b></div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.gadv"></span><input type="range" class="range grow" id="dpGa" min="-30" max="30" step="0.5"><b class="mono" dir="ltr" id="dpGaVal"></b></div>
+              <div class="dp-glyph-ctx ltr" id="dpGlyphCtx"></div>
+              <div class="row gap-2"><button class="btn ghost sm" id="dpGlyphZero" data-i18n="dp.glyphZero"></button><span class="grow"></span>
+                <button class="btn primary sm" id="dpGlyphSave"><i data-icon="check" class="sm"></i><span data-i18n="dp.glyphSave"></span></button></div>
             </div>
           </div>
         </div>

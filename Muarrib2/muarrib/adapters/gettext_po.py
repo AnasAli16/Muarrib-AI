@@ -209,7 +209,7 @@ def merge_fonts(root: Path, font_file: Path | None, size: float, log) -> int:
     for f in _game_fonts(root):
         integrity.refresh_backup(f)
         try:
-            fontmerge.merge_arabic(f.with_name(f.name + BAK), arabic_ttf, f, scale=size, replace=True)
+            fontmerge.merge_arabic(f.with_name(f.name + BAK), arabic_ttf, f, scale=size, replace=True, name=f.name)
             integrity.record(f)
             n += 1
         except Exception as e:  # noqa: BLE001

@@ -30,6 +30,13 @@ DEFAULTS: dict = {
     "raise": 0,               # lift (+) or lower (-) our letters, in percent of the font's em
     "line_height": 100,       # the merged font's line height, in percent of the game font's
     "font_actions": {},       # {game font file name: add/replace/whole/skip}
+    "needed_only": False,     # merge only the letters the translations use (fonts with little room)
+    "glyph_tweaks": {},       # the glyph editor: {character: {"x", "y", "adv"}} in % of the em
+    # direction, where Muarrib's plugin lays text out (Unity: MuarribTMP's config)
+    "flip_lines": True,       # reverse each wrapped line
+    "mirror_paragraphs": True,  # paragraphs aligned left read from the right edge
+    "mirror_rows": True,      # one-line labels on one side (label: value) move to the mirror place
+    "fit_inside": True,       # a title longer than its box gets a smaller font
     "size_tag": "",           # "" = the engine's own; off / tmp / renpy / custom
     "size_open": "",          # custom size markup: {pct} = percent, {scale} = 1.2
     "size_close": "",
@@ -48,6 +55,8 @@ def clean(values: dict) -> dict:
             v = v if v in SIZE_TAGS else ""
         elif k == "font_actions":
             v = {str(n): a for n, a in (v or {}).items() if a in FONT_ACTIONS and a != "add"}
+        elif k == "glyph_tweaks":
+            v = _clean_tweaks(v)
         elif k == "protect_patterns":
             v = [p for p in (v or []) if isinstance(p, str) and p.strip() and _valid_regex(p)]
         elif isinstance(d, bool):
@@ -64,6 +73,30 @@ def clean(values: dict) -> dict:
             v = str(v or "")
         out[k] = v
     return out
+
+
+def _clean_tweaks(v) -> dict:
+    out = {}
+    for ch, t in (v or {}).items():
+        if not isinstance(ch, str) or len(ch) != 1 or not isinstance(t, dict):
+            continue
+        got = {}
+        for k in ("x", "y", "adv"):
+            try:
+                n = max(-50.0, min(50.0, round(float(t.get(k) or 0), 1)))
+            except (TypeError, ValueError):
+                n = 0.0
+            if n:
+                got[k] = n
+        if got:
+            out[ch] = got
+    return out
+
+
+def tweak(ch: str) -> tuple[float, float, float]:
+    """The glyph editor's move of one character: (x, y up, advance), as fractions of the em."""
+    t = (_current.get("glyph_tweaks") or {}).get(ch) or {}
+    return (float(t.get("x") or 0) / 100, float(t.get("y") or 0) / 100, float(t.get("adv") or 0) / 100)
 
 
 def _valid_regex(p: str) -> bool:
@@ -100,10 +133,31 @@ def current() -> dict:
 
 
 def font_action(name: str) -> str:
-    """add / replace / whole / skip for a game font (by its file name, any case)."""
+    """add / replace / whole / skip for a game font (by its file or object name, any case; a
+    Muarrib backup copy counts as its original)."""
     acts = {k.lower(): v for k, v in (_current.get("font_actions") or {}).items()}
-    n = Path(str(name)).name.lower()
+    n = Path(str(name).replace("\\", "/")).name.lower().removesuffix(".muarrib.bak")
     return acts.get(n) or acts.get(Path(n).stem) or "add"
+
+
+def needed_chars() -> set[int] | None:
+    """The characters the translations use (with the letters of their shaped forms), when the
+    project merges only those; None = every Arabic letter."""
+    got = _current.get("_needed")
+    return set(got) if _current.get("needed_only") and got else None
+
+
+def chars_of(texts) -> set[int]:
+    """Code points of these texts, and the base letters of any presentation forms among them."""
+    import unicodedata
+    out = set()
+    for t in texts:
+        for ch in t:
+            cp = ord(ch)
+            out.add(cp)
+            if 0xFB50 <= cp <= 0xFEFC:
+                out.update(int(x, 16) for x in unicodedata.decomposition(ch).split() if not x.startswith("<"))
+    return out
 
 
 # ------------------------------------------------------------------ measuring and splitting lines

@@ -202,7 +202,7 @@ def _plain(blobs: dict[str, bytes], work: Path, log) -> dict[str, bytes]:
     return out
 
 
-def _merge_ttf(data: bytes, arabic_ttf: Path, size: float, tmp: Path, godot4: bool) -> bytes | None:
+def _merge_ttf(data: bytes, arabic_ttf: Path, size: float, tmp: Path, godot4: bool, name: str = "") -> bytes | None:
     from ..core import fontmerge
     from fontTools.ttLib import TTFont
     import io
@@ -214,7 +214,7 @@ def _merge_ttf(data: bytes, arabic_ttf: Path, size: float, tmp: Path, godot4: bo
         return None
     a, b = tmp / "in.ttf", tmp / "out.ttf"
     a.write_bytes(data)
-    fontmerge.merge_arabic(a, arabic_ttf, b, scale=size, grow=not godot4)
+    fontmerge.merge_arabic(a, arabic_ttf, b, scale=size, grow=not godot4, name=name)
     return b.read_bytes()
 
 
@@ -234,7 +234,7 @@ def merge_fonts(pk: gp.Pack, font_file: Path | None, size: float, work: Path, lo
                 data = r.get("data")
                 if r.main_type != "FontFile" or not data or len(data) > MAX_FONT:
                     continue
-                new = _merge_ttf(data, arabic_ttf, size, tmp, True)
+                new = _merge_ttf(data, arabic_ttf, size, tmp, True, Path(path).name)
                 if new is None:
                     continue
                 r.set("data", gr.P_BYTE, new)
@@ -246,7 +246,7 @@ def merge_fonts(pk: gp.Pack, font_file: Path | None, size: float, work: Path, lo
         for path, e in pk.entries.items():
             if path.lower().endswith(FONT_EXTS) and e.size <= MAX_FONT:
                 try:
-                    new = _merge_ttf(pk.read(path), arabic_ttf, size, tmp, False)
+                    new = _merge_ttf(pk.read(path), arabic_ttf, size, tmp, False, Path(path).name)
                     if new is not None:
                         out[path] = new
                 except Exception as ex:  # noqa: BLE001
@@ -254,6 +254,17 @@ def merge_fonts(pk: gp.Pack, font_file: Path | None, size: float, work: Path, lo
     if out:
         log(f"الحروف العربية ({arabic_ttf.stem}) دُمجت في {len(out)} من خطوط اللعبة")
     return out
+
+
+def list_fonts(root: Path) -> list[dict]:
+    """The fonts inside the game's pack, for the «font and display» page."""
+    p = find_pack(root)
+    if not p:
+        return []
+    pk = gp.open_pack(_original(p))
+    return [{"name": Path(path).name, "path": path, "kb": round(e.size / 1024), "where": "pck"}
+            for path, e in sorted(pk.entries.items())
+            if path.lower().endswith(FONT_EXTS) or (pk.godot4 and path.endswith(".fontdata"))]
 
 
 # ------------------------------------------------------------------ run / remove

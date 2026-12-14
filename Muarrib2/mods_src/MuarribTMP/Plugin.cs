@@ -31,6 +31,8 @@ namespace Muarrib
         PropertyInfo pText, pRtl;
         MethodInfo mForce;
         float nextScan;
+        // Muarrib's «font and display» page (BepInEx/config/muarrib.tmp.arabic.cfg, written by Muarrib)
+        bool flipLines = true, mirrorParagraphs = true, mirrorRows = true, fitInside = true;
 
         void Awake()
         {
@@ -63,6 +65,15 @@ namespace Muarrib
                 foreach (var m in tText.GetMethods(BindingFlags.Public | BindingFlags.Instance))
                     if (m.Name == "ForceMeshUpdate" && Array.TrueForAll(m.GetParameters(), p => p.IsOptional))
                     { mForce = m; break; }
+            flipLines = Config.Bind("Display", "FlipWrappedLines", true,
+                "Reverse each wrapped line (old TMP and UI.Text lay Arabic out left to right)").Value;
+            mirrorParagraphs = Config.Bind("Display", "MirrorParagraphAlignment", true,
+                "Paragraphs (more than one line) aligned left read from the right edge").Value;
+            mirrorRows = Config.Bind("Display", "MirrorRows", true,
+                "One-line labels placed on one side (label: value) move to the mirror place, with their panel").Value;
+            fitInside = Config.Bind("Display", "FitInside", true,
+                "A UI.Text title longer than its box gets a smaller font so it stays inside").Value;
+            Logger.LogInfo("[display] flip=" + flipLines + " paragraphs=" + mirrorParagraphs + " rows=" + mirrorRows + " fit=" + fitInside);
             try { LoadData(); }
             catch (Exception e) { Logger.LogError("Could not load the Arabic font data: " + e); enabled = false; return; }
             HookTextChanged();
@@ -810,11 +821,11 @@ namespace Muarrib
             // (a label left of its value, text right of a button icon): move them to the mirror
             // place in their parent too, so a row reads label-then-value from the right.
             bool para = starts.Count > 1, sided = Sided(c);
-            Mirror(c, tmp, para || sided);
-            if (!para && sided) MirrorPanelFor(c);
+            Mirror(c, tmp, (para && mirrorParagraphs) || (sided && mirrorRows));
+            if (!para && sided && mirrorRows) MirrorPanelFor(c);
             Describe(c, tmp, s, starts.Count);
             if (tmp) LogChars(c);
-            if (!tmp) FitInside(c);
+            if (!tmp && fitInside) FitInside(c);
             var sb = new System.Text.StringBuilder();
             for (int i = 0; i < starts.Count; i++)
             {
@@ -822,7 +833,8 @@ namespace Muarrib
                 if (a >= b) continue;
                 string line = s.Substring(a, b - a).TrimEnd(' ', NL, CR);
                 if (sb.Length > 0) sb.Append(NL);
-                sb.Append(ReverseLine(line.TrimStart(NL, CR)));
+                line = line.TrimStart(NL, CR);
+                sb.Append(flipLines ? ReverseLine(line) : line);
             }
             string vis = sb.ToString();
             produced[id] = vis;
