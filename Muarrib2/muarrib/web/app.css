@@ -710,6 +710,30 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .at-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .at-tools .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .at-tools .sep { width: 1px; background: var(--border); margin: 0 4px; }
+.lg-grid { display: grid; grid-template-columns: 340px 1fr; gap: var(--sp-4); align-items: start; }
+@media (max-width: 1000px) { .lg-grid { grid-template-columns: 1fr; } }
+.lg-grid > * { min-width: 0; }
+#lgSummary .card-title { flex-wrap: wrap; row-gap: 6px; }
+.lg-sources, .lg-emus { display: flex; flex-direction: column; gap: 4px; }
+.lg-src { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px;
+  cursor: pointer; background: none; color: var(--text); text-align: start; width: 100%; }
+.lg-src:hover { background: var(--bg-hover); }
+.lg-src.active { border-color: var(--accent); background: var(--accent-soft); }
+.lg-src.off { opacity: .55; }
+.lg-src .path { font-size: 11px; color: var(--text-2); direction: ltr; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-emu summary { cursor: pointer; padding: 4px 0; font-weight: 600; font-size: 13px; }
+.lg-emu p { font-size: 12px; color: var(--text-2); margin: 2px 0 6px; }
+.lg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.lg-view { max-height: 60vh; overflow: auto; font-size: 12px; line-height: 1.55; border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--bg-input); padding: 6px 0; }
+.lg-line { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 0 8px; white-space: pre-wrap; word-break: break-all; }
+.lg-line .n { color: var(--text-3, var(--text-2)); text-align: right; user-select: none; }
+.lg-line.error { background: color-mix(in srgb, var(--st-needs_review) 14%, transparent); }
+.lg-line.font { background: color-mix(in srgb, var(--st-copied) 14%, transparent); }
+.lg-line.muarrib { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lg-line.warn { color: var(--st-copied); }
+.lg-line.new .n::before { content: "●"; color: var(--accent); margin-inline-end: 4px; }
+.lg-line.hit { outline: 1px solid var(--accent); }
 .dp-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .dp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .dp-two .card { min-height: 220px; }

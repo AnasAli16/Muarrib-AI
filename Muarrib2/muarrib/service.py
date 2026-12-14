@@ -2479,6 +2479,95 @@ class Service:
         return {"ok": True, "font": font.name, "chars": [chr(c) for c in chars], "used": len([c for c in chars if c in used]),
                 "tweaks": o.get("glyph_tweaks") or {}}
 
+    # ------------------------------------------------------------------ the game's log (core/gamelog.py)
+    def _log_dir(self) -> Path:
+        return self._work() / "logs"
+
+    def log_sources(self) -> dict:
+        """The game's logs (the engine's places and the game folder), the files the user added, and
+        the emulators' logs with how to turn them on."""
+        from .core import gamelog
+        d = self.detection
+        found = gamelog.candidates(Path(d.root) if d else None, d.engine if d else "")
+        for f in (self._pset("log_files") or []) if self.project else []:
+            p = Path(f)
+            if not any(x["path"].lower() == str(p).lower() for x in found):
+                ok = p.is_file()
+                found.append({"label": p.name, "path": str(p), "exists": ok, "added": True,
+                              "mtime": p.stat().st_mtime if ok else 0, "kb": round(p.stat().st_size / 1024) if ok else 0})
+        base = self._log_dir() / "baseline.log" if self.detection else None
+        return {"ok": True, "logs": found, "emulators": gamelog.emulators(),
+                "baseline": bool(base and base.is_file()),
+                "baseline_from": self._pset("log_baseline_from") if self.project else ""}
+
+    def log_add(self, path: str) -> dict:
+        """A log file the user chose (an emulator's, or one Muarrib didn't find)."""
+        p = Path(path or "")
+        if not p.is_file():
+            return {"ok": False, "error": "الملف غير موجود"}
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        files = [f for f in (self._pset("log_files") or []) if f.lower() != str(p).lower()] + [str(p)]
+        self._pset_save(log_files=files[-20:])
+        return self.log_sources()
+
+    def log_remove(self, path: str) -> dict:
+        if self.project:
+            self._pset_save(log_files=[f for f in (self._pset("log_files") or []) if f.lower() != (path or "").lower()])
+        return self.log_sources()
+
+    def log_read(self, path: str, max_lines: int = 20000) -> dict:
+        """The log with each line's kind, the counts, exceptions, the last file loaded before the
+        first error, and the lines new since the log saved before the Arabization."""
+        from .core import gamelog
+        p = Path(path or "")
+        if not p.is_file():
+            return {"ok": False, "error": "ملف السجل غير موجود: شغّل اللعبة مرة ثم أغلقها، أو فعّل التسجيل في المحاكي."}
+        try:
+            lines = gamelog.read(p, max_lines)
+        except OSError as e:
+            return {"ok": False, "error": f"تعذّر قراءة السجل (قد تكون اللعبة مفتوحة): {e}"}
+        base = self._log_dir() / "baseline.log"
+        baseline = gamelog.read(base) if base.is_file() else None
+        info = gamelog.analyse(lines, baseline)
+        import datetime
+        return {"ok": True, "path": str(p), "lines": lines, **info, "has_baseline": baseline is not None,
+                "modified": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")}
+
+    def log_baseline(self, path: str) -> dict:
+        """Keep this log as «before the Arabization», to show later what is new."""
+        p = Path(path or "")
+        if not p.is_file():
+            return {"ok": False, "error": "ملف السجل غير موجود"}
+        d = self._log_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, d / "baseline.log")
+        if self.project:
+            import datetime
+            self._pset_save(log_baseline_from=f"{p.name} · {datetime.datetime.now():%Y-%m-%d %H:%M}")
+        return {"ok": True, **self.log_sources()}
+
+    def log_ask_text(self, path: str, problem: str = "") -> dict:
+        """The message the page sends the assistant: rules, problem, the log's important lines."""
+        from .core import gamelog
+        p = Path(path or "")
+        if not p.is_file():
+            return {"ok": False, "error": "ملف السجل غير موجود"}
+        lines = gamelog.read(p)
+        base = self._log_dir() / "baseline.log"
+        info = gamelog.analyse(lines, gamelog.read(base) if base.is_file() else None)
+        d = self.detection
+        return {"ok": True, "text": gamelog.ask_text(str(p), lines, info, problem, d.engine_name if d else "")}
+
+    def open_path(self, path: str) -> dict:
+        """Show a file in Explorer."""
+        p = Path(path or "")
+        if not p.exists():
+            return {"ok": False, "error": "غير موجود"}
+        import subprocess
+        subprocess.Popen(["explorer", "/select,", str(p)])
+        return {"ok": True}
+
     # ------------------------------------------------------------------ «ضبط عربي» (core/arabtools.py)
     def _atools_targets(self, source: str, srcs: list | None) -> list[tuple[str, str]]:
         """(source, translation) of the chosen lines or the whole project; reviewed lines are left out."""

@@ -42,6 +42,7 @@
       <button class="nav-item" data-page="display" data-needs="project"><i data-icon="type"></i><span class="nav-label" data-i18n="page.display.nav"></span></button>
       <button class="nav-item" data-page="atools" data-needs="project"><i data-icon="spell-check"></i><span class="nav-label" data-i18n="page.atools.nav"></span></button>
       <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
+      <button class="nav-item" data-page="gamelog" data-needs="project"><i data-icon="scroll"></i><span class="nav-label" data-i18n="page.gamelog.nav"></span></button>
       <button class="nav-item" data-page="installer" data-needs="project"><i data-icon="package"></i><span class="nav-label" data-i18n="page.installer.nav"></span></button>
       <div class="nav-group" data-i18n="nav.tools"></div>
       <button class="nav-item" data-page="engines"><i data-icon="cpu"></i><span class="nav-label" data-i18n="page.engines.nav"></span></button>
@@ -468,6 +469,53 @@
           <b id="atApplyTitle"></b><span class="small muted grow" data-i18n="at.applyHint"></span>
           <button class="btn sm" id="atUndo"><i data-icon="undo-2" class="sm"></i><span data-i18n="at.undo"></span></button>
           <button class="btn primary sm" id="atApply"><i data-icon="check" class="sm"></i><span data-i18n="at.apply"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================== the game's log -->
+    <section class="page" id="page-gamelog">
+      <div class="page-body col gap-4">
+        <div class="alert info"><i data-icon="info"></i><div data-i18n="lg.intro"></div></div>
+        <div class="lg-grid">
+          <div class="col gap-4">
+            <div class="card">
+              <div class="card-title"><i data-icon="files" class="sm"></i><span data-i18n="lg.sources"></span><span class="grow"></span>
+                <button class="btn ghost sm" id="lgRefresh" data-i18n-title="lg.refresh"><i data-icon="refresh-cw" class="sm"></i></button></div>
+              <div class="lg-sources" id="lgSources"></div>
+              <button class="btn sm" id="lgAdd" style="margin-top:8px"><i data-icon="plus" class="sm"></i><span data-i18n="lg.add"></span></button>
+            </div>
+            <div class="card">
+              <div class="card-title"><i data-icon="gamepad-2" class="sm"></i><span data-i18n="lg.emus"></span></div>
+              <div class="lg-emus" id="lgEmus"></div>
+            </div>
+          </div>
+          <div class="col gap-4">
+            <div class="card hidden" id="lgSummary">
+              <div class="card-title"><i data-icon="scan-search" class="sm"></i><span id="lgName"></span><span class="badge neutral" id="lgWhen"></span><span class="grow"></span>
+                <button class="btn ghost sm" id="lgOpen" data-i18n-title="lg.open"><i data-icon="folder-open" class="sm"></i></button>
+                <button class="btn sm" id="lgBase"><i data-icon="bookmark" class="sm"></i><span data-i18n="lg.baseline"></span></button></div>
+              <div class="lg-chips" id="lgChips"></div>
+              <div class="small" id="lgLast"></div>
+              <div class="small muted" id="lgBaseInfo"></div>
+            </div>
+            <div class="card hidden" id="lgViewCard">
+              <div class="row gap-2 wrap" style="margin-bottom:8px">
+                <div class="seg" id="lgFilter"><button data-v="all" class="active" data-i18n="lg.f.all"></button><button data-v="error" data-i18n="lg.f.error"></button>
+                  <button data-v="font" data-i18n="lg.f.font"></button><button data-v="muarrib" data-i18n="lg.f.muarrib"></button><button data-v="new" data-i18n="lg.f.new"></button></div>
+                <input class="input sm grow" id="lgSearch" data-i18n-ph="lg.search">
+              </div>
+              <div class="lg-view mono ltr" id="lgView"></div>
+              <div class="small muted" id="lgShown" style="margin-top:6px"></div>
+            </div>
+            <div class="card hidden" id="lgAskCard">
+              <div class="card-title"><i data-icon="bot" class="sm"></i><span data-i18n="lg.ask"></span></div>
+              <textarea class="input" id="lgProblem" rows="2" data-i18n-ph="lg.problemPh"></textarea>
+              <div class="row gap-2" style="margin-top:8px"><span class="small muted grow" data-i18n="lg.askHint"></span>
+                <button class="btn sm" id="lgCopy"><i data-icon="copy" class="sm"></i><span data-i18n="lg.copy"></span></button>
+                <button class="btn primary sm" id="lgAskBtn"><i data-icon="send" class="sm"></i><span data-i18n="lg.askBtn"></span></button></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1162,6 +1210,7 @@
 <script src="pages/apply.js"></script>
 <script src="pages/display.js"></script>
 <script src="pages/atools.js"></script>
+<script src="pages/gamelog.js"></script>
 <script src="pages/names.js"></script>
 <script src="pages/model.js"></script>
 <script src="pages/assistant.js"></script>

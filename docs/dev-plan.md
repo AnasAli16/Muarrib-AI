@@ -227,6 +227,7 @@
 - **اختبار:** دمج الإعدادات (افتراضي + مشروع)، ومعالجة النص بكل خيار، وقياس العرض.
 
 ### المرحلة 14: صفحة «سجل اللعبة»
+> **نُفّذ (2026-12-14):** كل ما في هذا القسم. لم يُجرَّب «اسأل المساعد» مع نموذج محلي شغّال، ولا سجلات المحاكيات على جهاز فيه محاكيات.
 - مكان السجل لكل محرك ومحاكي، وكيف يُفعَّل إن لزم:
   - الكمبيوتر: Unity `AppData/LocalLow/<Company>/<Product>/Player.log`، Unreal `Saved/Logs`، Godot `app_userdata/<Project>/logs/godot.log`، وسجل BepInEx؛
   - المحاكيات: RPCS3، PCSX2 (`emulog.txt`، Tools ← Enable File Logging)، PPSSPP (`PSP/SYSTEM/Logs`)، DuckStation، Dolphin، Citra، Ryujinx، RetroArch.
