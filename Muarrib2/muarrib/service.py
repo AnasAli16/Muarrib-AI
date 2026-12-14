@@ -944,6 +944,69 @@ class Service:
         return self._bg("translate", job)
 
     # ------------------------------------------------------------------ translation
+    # ------------------------------------------------------------------ compare providers, back-translation
+    def _one_off(self, settings: Settings, texts: list[str]) -> dict[str, str]:
+        """Translate with these settings without touching the project's memory (a throwaway one)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            tc = TranslationCache(path=Path(d) / "once.db")
+            try:
+                tr = Translator(settings, cache=tc, log=self.log)
+                tr.retranslate = True
+                return tr.translate_all(texts, should_stop=self._stop.is_set)
+            finally:
+                tc.close()
+
+    def compare_providers(self, srcs: list, pids: list) -> dict:
+        """The same lines (at most 20) by two or three providers side by side; nothing is saved
+        until the user picks one (set_translation)."""
+        import dataclasses
+        from .core.providers import registry
+        if err := self._need_project():
+            return err
+        srcs = [s for s in (srcs or []) if s][:20]
+        pids = [p for p in (pids or []) if p in registry.ALL][:3]
+        if not srcs or len(pids) < 1:
+            return {"ok": False, "error": "اختر سطراً ومحركاً واحداً على الأقل"}
+
+        def job():
+            out = {}
+            for pid in pids:
+                if self._stop.is_set():
+                    break
+                st = dataclasses.replace(self._settings(), provider=pid, fallback=[], keep_going=False)
+                try:
+                    if pid == "local":
+                        self._lm_prepare()
+                    out[pid] = self._one_off(st, srcs)
+                except Exception as e:  # noqa: BLE001 - one provider failing doesn't stop the others
+                    self.log(f"{registry.ALL[pid].name}: {e}")
+                    out[pid] = {}
+                self.log(f"{registry.ALL[pid].name}: {len(out[pid])} من {len(srcs)}")
+            return {"compare": out, "srcs": srcs, "names": {p: registry.ALL[p].name for p in pids}}
+        return self._bg("compare", job)
+
+    def back_translate(self, src: str, text: str, pid: str = "") -> dict:
+        """The translation put back into the source language, to see whether its meaning is right."""
+        import dataclasses
+        from .core.providers import registry
+        if err := self._need_project():
+            return err
+        if not (text or "").strip():
+            return {"ok": False, "error": "لا ترجمة لهذا السطر"}
+        pid = pid if pid in registry.ALL else self._provider_id()
+        source = (self.project or {}).get("source_lang") or "en"
+        st = dataclasses.replace(self._settings(), provider=pid, fallback=[], keep_going=False,
+                                 source_lang=self._tlang(), target_lang="en" if source == "auto" else source,
+                                 glossary={}, style={}, term_opts={}, player_gender="", tashkeel="keep")
+
+        def job():
+            if pid == "local":
+                self._lm_prepare()
+            got = self._one_off(st, [text])
+            return {"src": src, "text": got.get(text, ""), "provider": registry.ALL[pid].name}
+        return self._bg("back_translate", job)
+
     def _translator(self) -> Translator:
         c = self.cfg
         if c.get("local_url"):

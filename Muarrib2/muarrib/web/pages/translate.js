@@ -67,6 +67,7 @@ Pages.translate = {
       { label: t("ed.translateUntranslated"), icon: "sparkles", run: () => this.translate("untranslated") },
       { label: t("ed.translateSel"), icon: "list-checks", disabled: !this.sel.size, run: () => this.translate([...this.sel]) },
       { label: t("ed.translateAll"), icon: "refresh-cw", run: () => this.translateAll() },
+      { label: t("cmp.menu"), icon: "arrow-left-right", disabled: !this.sel.size && !this.cur, run: () => Compare.open(this.sel.size ? [...this.sel] : [this.cur]) },
       "-",
       { label: `${t("model.for.translate")}: ${Model.label("translate")}`, icon: "brain", run: () => Model.open("translate") },
     ]);
@@ -80,6 +81,17 @@ Pages.translate = {
       toast(t("ed.noteSaved"), "ok");
     };
     $("#sdNoteCancel").onclick = () => { $("#sdNote").value = this.noteSaved || ""; };
+    $("#sdCompare").onclick = () => this.cur && Compare.open([this.cur]);
+    $("#sdBack").onclick = async () => {
+      if (!this.cur || !this.sideLine?.ar) return toast(t("cmp.noTr"), "err");
+      $("#sdBackOut").classList.remove("hidden");
+      $("#sdBackOut").textContent = t("dp.checking");
+      call("back_translate", this.cur, this.sideLine.ar);
+    };
+    on("done:back_translate", (e) => {
+      if (!e.ok || e.result?.src !== this.cur) return;
+      $("#sdBackOut").innerHTML = `<div class="xs muted" dir="rtl">${esc(t("cmp.backBy", { p: e.result.provider }))}</div>${esc(e.result.text || t("cmp.noBack"))}`;
+    });
     $("#sdHist").onclick = async (e) => {
       const b = e.target.closest("[data-back]");
       if (!b || !this.cur) return;
@@ -432,6 +444,7 @@ Pages.translate = {
     $("#sdStates").innerHTML = STATUSES.map((s) => `<button class="sd-state${s === d.status ? " on" : ""}" data-st="${s}" style="--c:var(--st-${s})"
         ${s === "translated" && !d.ar.trim() ? "disabled" : ""}><span class="dot"></span>${s === "reviewed" ? icon("lock", "sm") : ""}${esc(t("st." + s))}</button>`).join("");
     $("#sdNote").value = this.noteSaved = d.note || "";
+    $("#sdBackOut").classList.add("hidden");
     $("#sdSpeakerCard").classList.toggle("hidden", !d.speaker);
     $("#sdSpeaker").textContent = d.speaker || "";
     const g = d.terms || [];
@@ -451,6 +464,52 @@ Pages.translate = {
       </div>`).join("") : `<div class="xs muted">${esc(t("ed.histNone"))}</div>`;
   },
 };
+
+// ------------------------------------------------------------------ compare providers
+const Compare = {
+  srcs: [], res: null,
+  init() {
+    $("#cmpRun").onclick = () => this.run();
+    $("#cmpList").onclick = async (e) => {
+      const b = e.target.closest("[data-pick]");
+      if (!b) return;
+      const [k, pid] = b.dataset.pick.split("|");
+      const src = this.srcs[+k], ar = this.res?.[pid]?.[src];
+      if (!ar) return;
+      const r = await call("set_translation", src, ar);
+      if (r?.ok === false) return;
+      b.closest(".cmp-line").querySelectorAll(".cmp-cand").forEach((c) => c.classList.toggle("picked", c.dataset.pid === pid));
+      toast(t("cmp.picked"), "ok");
+      Pages.translate.reload?.();
+    };
+    on("done:compare", (e) => { if (e.ok && e.result?.compare) { this.res = e.result.compare; this.names = e.result.names; this.render(); } });
+  },
+  async open(srcs) {
+    this.srcs = srcs.slice(0, 20);
+    this.res = null;
+    const r = await quiet("providers_list");
+    const list = (r?.providers || []).filter((p) => p.ready && p.supports !== false);
+    const def = [(App.project && r.project) || r.default, ...(r.fallback || [])];
+    $("#cmpProviders").innerHTML = list.map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" ${def.includes(p.id) ? "checked" : ""}><span>${esc(p.name)}</span></label>`).join("");
+    $("#cmpCount").textContent = t("cmp.count", { n: fmt(this.srcs.length) });
+    this.render();
+    $("#dlgCompare").showModal();
+  },
+  run() {
+    const pids = $$("#cmpProviders input:checked").map((c) => c.value).slice(0, 3);
+    if (!pids.length) return toast(t("cmp.pick"), "err");
+    $("#cmpList").innerHTML = `<div class="skeleton"></div><div class="skeleton" style="margin-top:8px"></div>`;
+    call("compare_providers", this.srcs, pids);
+  },
+  render() {
+    const res = this.res;
+    $("#cmpList").innerHTML = this.srcs.map((s, k) => `<div class="cmp-line"><div class="src">${esc(s)}</div>
+      ${res ? Object.keys(res).map((pid) => `<div class="cmp-cand" data-pid="${esc(pid)}"><span class="who">${esc(this.names?.[pid] || pid)}</span>
+        <span class="grow" dir="auto">${esc(res[pid][s] || "—")}</span>
+        ${res[pid][s] ? `<button class="btn sm" data-pick="${k}|${esc(pid)}">${esc(t("cmp.use"))}</button>` : ""}</div>`).join("") : ""}</div>`).join("");
+  },
+};
+document.addEventListener("DOMContentLoaded", () => Compare.init());
 
 // A word-by-word difference between two versions of a translation: removed words struck, added marked
 function wordDiff(a, b) {

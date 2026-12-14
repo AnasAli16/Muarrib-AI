@@ -1176,5 +1176,17 @@ window.I18N.en = {
   "style.notes": "Other rules",
   "style.notesPh": "e.g. address the player in the plural, don't overuse «حسناً»…",
   "style.saved": "Style guide saved",
-  "issue.digits": "Digits not as the style guide asks"
+  "issue.digits": "Digits not as the style guide asks",
+  "cmp.title": "Compare translation engines",
+  "cmp.hint": "The same lines (up to 20) by two or three engines side by side. Nothing is saved until you pick a translation.",
+  "cmp.run": "Compare",
+  "cmp.menu": "Compare engines",
+  "cmp.back": "Back-translation",
+  "cmp.noTr": "This line has no translation",
+  "cmp.backBy": "The translation back in the source language ({p}):",
+  "cmp.noBack": "The engine returned no text.",
+  "cmp.picked": "Translation picked",
+  "cmp.count": "{n} lines",
+  "cmp.pick": "Pick at least one engine",
+  "cmp.use": "Use"
 };

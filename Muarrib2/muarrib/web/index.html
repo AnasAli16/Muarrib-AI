@@ -206,6 +206,10 @@
                 <span class="xs muted mono" id="sdN"></span><span class="grow"></span><i data-icon="chevron-down" class="sm sd-chev"></i></summary>
               <div class="sd-states" id="sdStates"></div>
               <button class="btn sm ghost sd-link" id="sdRetr"><i data-icon="sparkles" class="sm"></i><span data-i18n="ed.translateThis"></span></button>
+              <div class="row gap-1 wrap">
+                <button class="btn sm ghost sd-link" id="sdCompare"><i data-icon="arrow-left-right" class="sm"></i><span data-i18n="cmp.menu"></span></button>
+                <button class="btn sm ghost sd-link" id="sdBack"><i data-icon="undo-2" class="sm"></i><span data-i18n="cmp.back"></span></button></div>
+              <div class="sd-back hidden" id="sdBackOut"></div>
             </details>
             <details class="card sd-card" open>
               <summary class="card-title"><i data-icon="file-text" class="sm"></i><span data-i18n="ed.lineNotes"></span>
@@ -1150,6 +1154,16 @@
     <button class="btn primary" id="clNew"><i data-icon="bookmark" class="sm"></i><span data-i18n="cl.new"></span></button></div>
 </dialog>
 
+<dialog class="modal wide" id="dlgCompare">
+  <div class="modal-head"><i data-icon="arrow-left-right"></i><h2 data-i18n="cmp.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <p class="hint" data-i18n="cmp.hint"></p>
+    <div class="row gap-2 wrap" id="cmpProviders"></div>
+    <div class="cmp-list" id="cmpList"></div>
+  </div>
+  <div class="modal-foot"><span class="small muted grow" id="cmpCount"></span>
+    <button class="btn" data-close data-i18n="common.close"></button><button class="btn primary" id="cmpRun"><i data-icon="sparkles" class="sm"></i><span data-i18n="cmp.run"></span></button></div>
+</dialog>
 <dialog class="modal" id="dlgClaim">
   <div class="modal-head"><i data-icon="bookmark"></i><h2 id="cfTitle"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body col gap-3">
