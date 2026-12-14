@@ -6,8 +6,10 @@ studio   classic reversal: the line's characters reversed, with left-to-right ru
          a closing tag put back after its opening one, and a self-check: un-reversing the
          result must give the original line back (studio_check).
 v4       studio with ArabiFlip v4's rules on: consecutive Latin words stay one run, a code that
-         contains Arabic letters is treated as text.
-v22      the plain old reversal: each Latin word its own run, every bracket mirrored, no checks.
+         contains Arabic letters is treated as text, and tags stay in their reversed order
+         (</link>…<link>), as the user's samples of the original tool show.
+v22      the plain old reversal: each Latin word its own run, every bracket mirrored, no checks;
+         tag pairs put back in order (<link>…</link>) like studio.
 
 Every engine shapes the letters first (arabic_reshaper, «لا» as one character) and works on one
 line (the caller splits lines). Options from display (protection, freezing, order only) apply to all.
@@ -57,9 +59,9 @@ def reverse(line: str, engine: str = "studio", protect: re.Pattern | None = None
         s = _shape(s)
     s = s[::-1].translate(_MIRROR)
     order = [ord(c) - _MARK for c in s if 0 <= ord(c) - _MARK < len(tokens)]
-    if engine != "v22":
+    if engine != "v4":
         fixed = _fix_tag_pairs([tokens[k] for k in order])
-    else:
+    else:  # V.2 (v4) keeps the reversed order of tags: </link>…<link> (as the user's samples show)
         fixed = [tokens[k] for k in order]
     it = iter(fixed)
     return "".join(next(it) if 0 <= ord(c) - _MARK < len(tokens) else c for c in s)
