@@ -41,6 +41,12 @@ Pages.apply = {
       if (r?.ok) { this.server = r.server; this.renderServer(); }
     };
     $("#apClear").onclick = () => this.dataDialog();
+    $("#apPseudo").onclick = async () => {
+      if (App.busy) return toast(t("status.busyNow"), "err");
+      const yes = await ask({ title: t("ps.title"), text: t("ps.text"), yes: t("ps.yes"), icon: "ruler" });
+      if (!yes) return;
+      call("arabize", false, false, this.chosen === "folder" ? "" : this.chosen, "", true, true);
+    };
     $("#clearGo").onclick = () => {
       const kinds = $$("#clearKinds input:checked").map((c) => c.value);
       if (!kinds.length) return;

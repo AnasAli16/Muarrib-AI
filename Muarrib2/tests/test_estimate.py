@@ -32,3 +32,23 @@ class Estimate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Placeholder(unittest.TestCase):
+    def test_pseudo(self):
+        import tempfile
+        from muarrib.core import langs, pseudo
+        from muarrib.core.translator import Settings
+        out = pseudo.pseudo("Hello {name}, you have 3 items.")
+        self.assertTrue(out.startswith("«") and out.endswith("»"))
+        self.assertIn("{name}", out)
+        self.assertIn(" 3 ", out)
+        self.assertTrue(langs.written_in(out, "ar"))
+        self.assertGreaterEqual(len(out), len("Hello {name}, you have 3 items."))
+        self.assertEqual(pseudo.pseudo("1234"), "1234")  # nothing to replace
+        self.assertIn("<b>", pseudo.pseudo("<b>Warning</b>: low HP!"))
+        with tempfile.TemporaryDirectory() as d:
+            tr = pseudo.PseudoTranslator(Settings(), Path(d) / "p")
+            got = tr.translate_all(["Start", "Quit", "   "])
+            self.assertEqual(set(got), {"Start", "Quit"})
+            tr.close()

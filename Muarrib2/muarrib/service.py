@@ -1581,9 +1581,11 @@ class Service:
         return n
 
     def arabize(self, cache_only: bool = False, export: bool = False, method: str = "", out_dir: str = "",
-                keep_in_game: bool = True) -> dict:
+                keep_in_game: bool = True, pseudo: bool = False) -> dict:
         """Write the translation into the game. `method`: inject / replace / folder (core.methods);
-        folder also copies the Arabized files to `out_dir` (and, unless keep_in_game, puts the game back)."""
+        folder also copies the Arabized files to `out_dir` (and, unless keep_in_game, puts the game back).
+        pseudo: write made-up Arabic ~30% longer than every text instead (core/pseudo.py), to test the
+        room, the fonts and the texts in the code before translating; the memory isn't touched."""
         from .core import methods
         d = self.detection
         if not d:
@@ -1623,8 +1625,15 @@ class Service:
             exp.mkdir(parents=True, exist_ok=True)
 
         def job():
-            tr = self._translator()
-            needs_model = not cache_only
+            if pseudo:
+                from .core.pseudo import PseudoTranslator
+                tr = PseudoTranslator(self._settings(), self._work() / "pseudo")
+                self.log("اختبار المساحة: نص عربي وهمي أطول من الأصل بنحو 30% بين « » (ليس ترجمة، ولا يدخل الذاكرة).")
+                if d.engine.startswith("unity") and method != methods.REPLACE:
+                    self.log("Unity بالترجمة الحية: النص الوهمي لا يظهر إلا في الألعاب التي تُكتب نصوصها مسبقاً (جدول I2، Cuphead).")
+            else:
+                tr = self._translator()
+            needs_model = not cache_only and not pseudo
             stop = self._stop.is_set
             if d.engine == "unreal":
                 paks = Path(d.extra["paks_dir"])

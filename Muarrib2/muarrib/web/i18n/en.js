@@ -1215,5 +1215,10 @@ window.I18N.en = {
   "est.timeUnknown": "Measured after a first run",
   "est.sec": "{n} s",
   "est.min": "{n} min",
-  "est.hour": "{n} h"
+  "est.hour": "{n} h",
+  "ps.btn": "Test the room with placeholder text",
+  "ps.tip": "Before translating: made-up longer Arabic written into the game to see where text overflows",
+  "ps.title": "Test the room with placeholder text",
+  "ps.text": "Every text in the game is replaced by made-up Arabic about 30% longer, inside « », codes in place. Run the game and look: where text overflows, which font has no Arabic letters, which text stayed in its language (text in the code). It isn't a translation and doesn't go into the memory; afterwards apply the real translation or «put the game back». Close the game before going on.",
+  "ps.yes": "Write the placeholder text"
 };
