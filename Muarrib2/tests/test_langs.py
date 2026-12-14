@@ -19,16 +19,14 @@ class Languages(unittest.TestCase):
         self.assertEqual(langs.name("es"), "Spanish")
         self.assertEqual(langs.name("pt-BR"), "Portuguese")
         self.assertTrue(langs.arabic_script("fa") and langs.rtl("fa"))
-        self.assertTrue(langs.rtl("he") and not langs.arabic_script("he"))
+        self.assertNotIn("he", langs.LANGS)  # the user doesn't want Hebrew
         self.assertFalse(langs.rtl("es") or langs.arabic_script("ru"))
         self.assertTrue(langs.is_arabic("ar") and not langs.is_arabic("fa"))
 
     def test_scripts(self):
         self.assertTrue(langs.written_in("Привет", "ru"))
         self.assertFalse(langs.written_in("Hello", "ru"))
-        self.assertTrue(langs.written_in("שלום", "he"))
         self.assertTrue(langs.written_in("مرحبا", "ar"))
-        self.assertFalse(langs.written_in("שלום", "ar"))
         self.assertTrue(langs.written_in("你好", "zh") and langs.written_in("こんにちは", "ja"))
         self.assertEqual(langs.foreign_words("Hola amigo こんにちは", "es"), ["こんにちは"])
         self.assertEqual(langs.foreign_words("مرحبا Steve", "ar"), ["Steve"])
@@ -128,17 +126,14 @@ class Engines(unittest.TestCase):
         self.assertNotIn("font_scale()", es)
         self.assertIn("take_over()", es)
         self.assertIn("back()", es)
-        he = renpy.setup_for_language(text, "he")
-        self.assertIn("config.rtl", he)
-        self.assertIn("align()", he)
-        self.assertNotIn("font_replacement_map", he)
+        fa = renpy.setup_for_language(text, "fa")
+        self.assertEqual(fa, text)
         self.assertEqual(renpy.setup_for_language(text, "ar"), text)
 
     def test_tyrano_css(self):
         from muarrib.adapters import tyrano
         self.assertIn("direction: rtl", tyrano.build_css(["F"], "ar"))
-        self.assertNotIn("arabic.ttf", tyrano.build_css(["F"], "he"))
-        self.assertIn("direction: rtl", tyrano.build_css(["F"], "he"))
+        self.assertIn("arabic.ttf", tyrano.build_css(["F"], "fa"))
         self.assertEqual(tyrano.build_css(["F"], "es").strip(), "")
 
     def test_no_arabic_merge(self):
@@ -153,8 +148,7 @@ class Engines(unittest.TestCase):
                 langs.set_current("ar")
             self.assertEqual(out.read_bytes(), base.read_bytes())
 
-    def test_hebrew_display(self):
-        self.assertEqual(arabic.prepare("שלום", "full"), "םולש")
+    def test_display_left_to_right(self):
         self.assertEqual(arabic.prepare("Hola mundo", "full"), "Hola mundo")
 
 

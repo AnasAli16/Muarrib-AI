@@ -1,11 +1,10 @@
 // Projects: the list of translation projects, creating one for a game, importing (.mproj and the original Muarrib).
 "use strict";
 const LANGS = ["ar", "en", "ja", "zh", "ko", "ru", "fr", "de", "es", "pt", "it", "tr", "pl", "uk", "nl", "sv", "no", "da", "fi",
-  "cs", "sk", "hu", "ro", "bg", "el", "he", "fa", "ur", "hi", "bn", "ta", "te", "th", "vi", "id", "ms", "tl", "sw", "am",
+  "cs", "sk", "hu", "ro", "bg", "el", "fa", "ur", "hi", "bn", "ta", "te", "th", "vi", "id", "ms", "tl", "sw", "am",
   "az", "kk", "uz", "ka", "hy", "sr", "hr", "sl", "lt", "lv", "et", "ca", "eu", "gl", "ga", "cy", "is", "mk", "sq", "be",
   "mn", "ne", "si", "km", "lo", "my", "ps", "ku", "so", "ha", "yo", "ig", "zu", "af", "mt", "eo", "la"];
 const ARAB_SCRIPT = ["ar", "fa", "ur", "ps", "ku"];  // written in Arabic letters (core/langs.py)
-const HEBREW_LIKE = ["he"];  // right to left without Arabic letters
 const ST_ORDER = ["reviewed", "translated", "copied", "needs_review", "untranslated"];
 
 Pages.projects = {
@@ -168,9 +167,9 @@ const NewProject = {
     $("#dlgNew").showModal();
   },
   checkTarget() {
-    // what changes with the target language (core/langs.py): Arabic letters, right to left, or neither
+    // what changes with the target language (core/langs.py): Arabic letters or not
     const tl = $("#newTgt").value;
-    const key = tl === "ar" ? "" : ARAB_SCRIPT.includes(tl) ? "new.arabScript" : HEBREW_LIKE.includes(tl) ? "new.rtlLang" : "new.notArabic";
+    const key = tl === "ar" ? "" : ARAB_SCRIPT.includes(tl) ? "new.arabScript" : "new.notArabic";
     $("#newNotAr").classList.toggle("hidden", !key);
     if (key) $("#newNotAr div").textContent = t(key);
   },

@@ -132,7 +132,7 @@ class DeepL(MTProvider):
     FREE, PRO = "https://api-free.deepl.com", "https://api.deepl.com"  # free keys end in ":fx"
     TGT = {"en": "EN-US", "pt": "PT-BR", "zh": "ZH-HANS", "no": "NB"}
     SRC = {"no": "NB"}
-    TARGETS = {"ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "he", "hu", "id", "it", "ja", "ko",
+    TARGETS = {"ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hu", "id", "it", "ja", "ko",
                "lt", "lv", "no", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "th", "tr", "uk", "vi", "zh"}
 
     def _many(self, texts, src, tgt):
@@ -180,7 +180,7 @@ class Reverso(MTProvider):
     docs = "https://www.reverso.net/text-translation"
     URL = "https://api.reverso.net/translate/v1/translation"
     CODES = {"en": "eng", "ar": "ara", "fr": "fra", "de": "ger", "es": "spa", "it": "ita", "pt": "por", "ru": "rus",
-             "ja": "jpn", "zh": "chi", "ko": "kor", "tr": "tur", "pl": "pol", "nl": "dut", "he": "heb", "uk": "ukr"}
+             "ja": "jpn", "zh": "chi", "ko": "kor", "tr": "tur", "pl": "pol", "nl": "dut", "uk": "ukr"}
     TARGETS = set(CODES)
     defaults = {"batch_size": 10, "max_chars": 2000, "parallel": 1, "timeout": 30, "delay": 0.5}
 

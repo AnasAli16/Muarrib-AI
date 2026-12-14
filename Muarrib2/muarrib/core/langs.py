@@ -16,7 +16,7 @@ LANGS: dict[str, tuple[str, str]] = {
     "it": ("Italian", "latn"), "tr": ("Turkish", "latn"), "pl": ("Polish", "latn"), "uk": ("Ukrainian", "cyrl"),
     "nl": ("Dutch", "latn"), "sv": ("Swedish", "latn"), "no": ("Norwegian", "latn"), "da": ("Danish", "latn"),
     "fi": ("Finnish", "latn"), "cs": ("Czech", "latn"), "sk": ("Slovak", "latn"), "hu": ("Hungarian", "latn"),
-    "ro": ("Romanian", "latn"), "bg": ("Bulgarian", "cyrl"), "el": ("Greek", "grek"), "he": ("Hebrew", "hebr"),
+    "ro": ("Romanian", "latn"), "bg": ("Bulgarian", "cyrl"), "el": ("Greek", "grek"),
     "fa": ("Persian", "arab"), "ur": ("Urdu", "arab"), "hi": ("Hindi", "deva"), "bn": ("Bengali", "beng"),
     "ta": ("Tamil", "taml"), "te": ("Telugu", "telu"), "th": ("Thai", "thai"), "vi": ("Vietnamese", "latn"),
     "id": ("Indonesian", "latn"), "ms": ("Malay", "latn"), "tl": ("Filipino", "latn"), "sw": ("Swahili", "latn"),
@@ -38,7 +38,6 @@ SCRIPT_RE: dict[str, re.Pattern] = {
     "cyrl": re.compile(r"[Ѐ-ӿԀ-ԯ]"),
     "grek": re.compile(r"[Ͱ-Ͽἀ-῿]"),
     "arab": re.compile(r"[ء-يٮ-ۓە-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-ﻼ]"),
-    "hebr": re.compile(r"[\u05D0-\u05EA\u05F0-\u05F2\uFB1D-\uFB4F]"),
     "jpan": re.compile(r"[぀-ヿㇰ-ㇿ一-鿿㐀-䶿ｦ-ﾟ]"),
     "hani": re.compile(r"[一-鿿㐀-䶿]"),
     "hang": re.compile(r"[가-힯ᄀ-ᇿ㄰-㆏]"),
@@ -47,7 +46,7 @@ SCRIPT_RE: dict[str, re.Pattern] = {
     "geor": re.compile(r"[Ⴀ-ჿ]"), "armn": re.compile(r"[԰-֏]"), "sinh": re.compile(r"[඀-෿]"),
     "khmr": re.compile(r"[ក-៿]"), "laoo": re.compile(r"[຀-໿]"), "mymr": re.compile(r"[က-႟]"),
 }
-RTL_SCRIPTS = {"arab", "hebr"}
+RTL_SCRIPTS = {"arab"}
 _ANY_LETTER = re.compile(r"[^\W\d_]")
 
 
@@ -77,7 +76,7 @@ def arabic_script(code: str) -> bool:
 
 
 def rtl(code: str) -> bool:
-    """Written right to left (Arabic script and Hebrew)."""
+    """Written right to left (the Arabic-script languages)."""
     return script(code or "ar") in RTL_SCRIPTS
 
 

@@ -878,6 +878,5 @@ window.I18N.en = {
   "eng.noLang": "Not for this language",
   "eng.noLangTip": "This engine can't translate into {lang}, this project's target language.",
   "new.arabScript": "A language in Arabic letters: letters are joined, the direction flipped and the letters merged into the game's fonts, as for Arabic. The dialect and tashkeel settings are for Arabic only.",
-  "new.rtlLang": "A right-to-left language: the direction is flipped where needed, but its letters aren't merged into the game's fonts yet, so make sure the game's fonts have them.",
   "settings.arabicOnly": "Arabic projects only"
 };

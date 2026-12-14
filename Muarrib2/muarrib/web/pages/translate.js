@@ -26,7 +26,7 @@ function markTerms(html, terms) {
   }).join("");
 }
 
-const RTL_LANGS = new Set(["ar", "he", "fa", "ur", "ps", "ku"]);
+const RTL_LANGS = new Set(["ar", "fa", "ur", "ps", "ku"]);
 
 Pages.translate = {
   rows: [], offset: 0, matched: 0, total: 0, loading: false, cur: null, sel: new Set(), lastIdx: -1,

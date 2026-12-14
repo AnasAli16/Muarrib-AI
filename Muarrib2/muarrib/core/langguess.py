@@ -16,7 +16,6 @@ _SCRIPTS = [
     ("ar", re.compile(r"[؀-ۿ]")),
     ("th", re.compile(r"[฀-๿]")),
     ("el", re.compile(r"[Ͱ-Ͽ]")),
-    ("he", re.compile(r"[֐-׿]")),
 ]
 _LATIN = re.compile(r"[A-Za-zÀ-ɏ]")
 

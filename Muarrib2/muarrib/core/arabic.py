@@ -37,8 +37,8 @@ def has_arabic(text: str) -> bool:
     return bool(ARABIC_RE.search(text))
 
 
-# Right-to-left text: Arabic script and Hebrew (Hebrew letters don't join; reshaping leaves them)
-RTL_RE = re.compile(r"[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+# Right-to-left text (the Arabic-script languages)
+RTL_RE = ARABIC_RE
 
 
 def has_rtl(text: str) -> bool:
