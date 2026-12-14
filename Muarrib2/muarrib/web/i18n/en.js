@@ -1164,5 +1164,17 @@ window.I18N.en = {
   "ed.by.import": "Import",
   "ed.by.sheets": "Shared sheet",
   "ed.by.undo": "Undo",
-  "ed.by.other": "Muarrib"
+  "ed.by.other": "Muarrib",
+  "style.title": "This project's style guide",
+  "style.hint": "Sent to the model with every translation and review batch; the quality check follows the numbers.",
+  "style.numbers": "Numbers",
+  "style.numAny": "As the model writes them",
+  "style.numWestern": "Western 0-9",
+  "style.numArabic": "Arabic ٠-٩",
+  "style.names": "How to write names",
+  "style.namesPh": "e.g. names in Arabic letters by sound; compound place names translated.",
+  "style.notes": "Other rules",
+  "style.notesPh": "e.g. address the player in the plural, don't overuse «حسناً»…",
+  "style.saved": "Style guide saved",
+  "issue.digits": "Digits not as the style guide asks"
 };

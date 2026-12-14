@@ -154,3 +154,23 @@ class Engines(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StyleGuide(unittest.TestCase):
+    def test_prompt(self):
+        p = system_prompt(Settings(game_name="G", style={"numbers": "arabic", "names": "بالحروف العربية", "notes": "خاطب اللاعب بالجمع"}))
+        self.assertIn("Style guide", p)
+        self.assertIn("Arabic-Indic digits", p)
+        self.assertIn("خاطب اللاعب بالجمع", p)
+        self.assertNotIn("Style guide", system_prompt(Settings(game_name="G")))
+        self.assertIn("Style guide", review._system(Settings(style={"notes": "x"}), review.TASK_FIX))
+
+    def test_digits_check(self):
+        import muarrib.service as service
+        s = service.Service.__new__(service.Service)
+        s.project = {"id": "x", "settings": {"style": {"numbers": "arabic"}}, "target_lang": "ar"}
+        s.detection = None
+        self.assertIn("digits", s._issues("Level 12", "المستوى 12"))
+        self.assertNotIn("digits", s._issues("Level 12", "المستوى ١٢"))
+        self.assertNotIn("digits", s._issues("Level {0}", "المستوى {0}"))  # codes don't count
+        langs.set_current("ar")

@@ -2,7 +2,7 @@
 // glossary not followed…), and AI review: automatic (the suspicious lines), with the user's notes
 // (selected lines), or every line. The model's fixes come back as proposals the user accepts.
 "use strict";
-const QA_CODES = ["glossary", "untranslated", "latin", "codes", "long", "short", "punct", "chatter", "wide"];
+const QA_CODES = ["glossary", "untranslated", "latin", "codes", "long", "short", "punct", "chatter", "wide", "digits"];
 Pages.qa = {
   rows: [], offset: 0, props: [],
   init() {

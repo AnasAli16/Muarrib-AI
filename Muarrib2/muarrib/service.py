@@ -373,7 +373,30 @@ class Service:
         out = review.find_issues(src, ar, gloss, opts, self._tlang())
         if ar and self._too_wide(ar):
             out.append("wide")
+        num = self._style().get("numbers") if self.project else ""
+        if num and ar:
+            plain = arabic._PROTECT_RE.sub(" ", ar)
+            if (num == "arabic" and re.search(r"[0-9]", plain)) or (num == "western" and re.search(r"[٠-٩۰-۹]", plain)):
+                out.append("digits")
         return out
+
+    def _style(self) -> dict:
+        """The project's style guide: numbers (western / arabic / ""), how to write names, free notes."""
+        st = self._pset("style") if self.project else None
+        return st if isinstance(st, dict) else {}
+
+    def style_get(self) -> dict:
+        return {"ok": True, "style": self._style(), "project": bool(self.project)}
+
+    def style_save(self, values: dict) -> dict:
+        """Save the style guide: the model gets it with every batch, the quality check follows the numbers."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        v = values or {}
+        st = {"numbers": v.get("numbers") if v.get("numbers") in ("western", "arabic") else "",
+              "names": str(v.get("names") or "")[:2000], "notes": str(v.get("notes") or "")[:4000]}
+        self._pset_save(style=st)
+        return {"ok": True, "style": st}
 
     def _too_wide(self, ar: str) -> bool:
         o = display.current()
@@ -978,7 +1001,7 @@ class Service:
                         glossary=self._glossary(), tashkeel=c.get("tashkeel", "keep"),
                         context=bool(c.get("translate_context", False)),
                         player_gender=self._player_gender() if self.detection else "",
-                        term_opts=self._term_opts())
+                        term_opts=self._term_opts(), style=self._style())
 
     def _pset(self, key: str):
         """A per-game setting of the open project (None = not set there)."""

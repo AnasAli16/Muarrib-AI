@@ -92,6 +92,23 @@ def lang_rules(ctx) -> tuple[str, str, str]:
         PLAYER_RULE_ANY.get(gender, "")
 
 
+NUMBERS_RULE = {"western": "Write numbers with Western digits (0-9).",
+                "arabic": "Write numbers with Arabic-Indic digits (٠-٩), except inside codes and markers."}
+
+
+def style_rules(ctx) -> str:
+    """The project's style guide as rules for the model (numbers, how to write names, free notes)."""
+    st = getattr(ctx, "style", None) or {}
+    out = []
+    if NUMBERS_RULE.get(st.get("numbers")):
+        out.append(NUMBERS_RULE[st["numbers"]])
+    if (st.get("names") or "").strip():
+        out.append("Names: " + st["names"].strip())
+    if (st.get("notes") or "").strip():
+        out.append(st["notes"].strip())
+    return ("\n\nStyle guide of this project (follow it):\n" + "\n".join(f"- {x}" for x in out)) if out else ""
+
+
 def system_prompt(ctx, texts: Iterable[str] | None = None) -> str:
     glossary = ""
     gl = glossary_for(ctx.glossary, texts, getattr(ctx, "term_opts", None))
@@ -105,6 +122,7 @@ def system_prompt(ctx, texts: Iterable[str] | None = None) -> str:
         f"{register}"
         f"{prompts.get('translate', ctx.game_name, name).rstrip()}"  # the rules: user-editable (prompts.py)
         f"{rules}"
+        f"{style_rules(ctx)}"
         f"{glossary}"
     )
 

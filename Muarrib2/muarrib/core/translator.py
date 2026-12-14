@@ -122,6 +122,7 @@ class Settings:
     fallback: list = field(default_factory=list)   # providers tried in turn when one fails
     keep_going: bool = False  # a batch no provider could do: mark it «needs review» and go on
     term_opts: dict = field(default_factory=dict)  # {term: {whole_word, case, standalone}} (the Terms page)
+    style: dict = field(default_factory=dict)  # the project's style guide: {numbers, names, notes}
 
 
 TASHKEEL = {"keep": "كما يكتبه النموذج", "none": "بدون تشكيل", "full": "تشكيل كامل"}

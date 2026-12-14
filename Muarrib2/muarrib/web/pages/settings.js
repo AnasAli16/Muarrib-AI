@@ -15,6 +15,10 @@ Pages.settings = {
     $("#setTashkeel").onchange = (e) => this.save({ tashkeel: e.target.value });
     this.toggle("#setContext", "translate_context");
     $("#setGender").onchange = (e) => call("set_player_gender", e.target.value);
+    const saveStyle = () => call("style_save", { numbers: $("#stNumbers").value, names: $("#stNames").value, notes: $("#stNotes").value })
+      .then((r) => { if (r?.ok) toast(t("style.saved"), "ok"); });
+    $("#stNumbers").onchange = saveStyle;
+    $("#stNames").onchange = $("#stNotes").onchange = saveStyle;
     // the model's instructions
     $("#prKey").onchange = () => this.prShow();
     $("#prText").oninput = () => this.prCount();
@@ -86,6 +90,11 @@ Pages.settings = {
     $("#setContext").classList.toggle("on", !!st.translate_context);
     opts($("#setGender"), { "": t("settings.genderNone"), ...(s.player_genders || {}) }, s.game?.player_gender || "");
     $("#setGender").disabled = !s.game;
+    quiet("style_get").then((r) => {
+      const st = r?.style || {};
+      $("#stNumbers").value = st.numbers || ""; $("#stNames").value = st.names || ""; $("#stNotes").value = st.notes || "";
+      ["#stNumbers", "#stNames", "#stNotes"].forEach((id) => { $(id).disabled = !r?.project; });
+    });
     $("#glText").value = st.glossary_text ?? Object.entries(st.glossary || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
     this.glCount();
     $("#advHeadless").classList.toggle("on", st.browser_headless !== false);

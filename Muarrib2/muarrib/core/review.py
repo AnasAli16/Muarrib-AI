@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import langs, prompts
-from .providers.prompting import lang_rules
+from .providers.prompting import lang_rules, style_rules
 from .translator import LocalLLMProvider, Settings, glossary_for, protect, restore
 
 ISSUES = {
@@ -30,6 +30,7 @@ ISSUES = {
     "punct": "علامة الاستفهام أو التعجب مفقودة",
     "chatter": "يبدو رداً من النموذج وليس ترجمة",
     "wide": "أعرض من إطار النص في اللعبة",
+    "digits": "أرقام بغير ما يطلبه دليل الأسلوب",
 }
 
 _CODE_RE = re.compile(r"\{[^{}\n]{0,40}\}|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifuxXeEgGc]|<[^<>\n]{1,80}>"
@@ -189,7 +190,7 @@ def _system(settings: Settings, task: str, texts: list[str] | None = None) -> st
         f"{register}"
         f"{prompts.get('review', settings.game_name, name).rstrip()}\n"  # the rules: user-editable (prompts.py)
         f"{task}"
-        f"{rules}{gl}"
+        f"{rules}{style_rules(settings)}{gl}"
     )
 
 
