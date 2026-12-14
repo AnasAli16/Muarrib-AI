@@ -937,11 +937,64 @@ class Service:
                 notes = {t: f"spoken by {sp[t]}" for t in texts if sp.get(t)} or None
             except Exception:  # noqa: BLE001
                 notes = None
+            import time as _time
+            from .core import estimate
+            t0 = _time.time()
             got = tr.translate_all(texts, self.progress, self._stop.is_set, notes=notes)
+            # this provider's speed, for the next estimate
+            self.save_settings({"speeds": estimate.record_speed(self.cfg.get("speeds") or {}, self._provider_id(),
+                                                                sum(len(t) for t in got), _time.time() - t0)})
             failed = [t for t in texts if t not in got]
             self.log(f"تُرجم {len(got)} من {len(texts)} سطراً." + (f" لم يُترجم {len(failed)}." if failed else ""))
             return {"counts": projects.stats(self.project["id"])}
         return self._bg("translate", job)
+
+    def translate_estimate(self, which="untranslated") -> dict:
+        """Before translating: how much text, the tokens, the cost (from the prices the user typed)
+        and the time (from speeds measured before), for the project's provider and every ready one."""
+        from .core import estimate, secrets
+        from .core.providers import registry
+        from .core.translator import should_translate
+        if err := self._need_project():
+            return err
+        lines = self._lines()
+        if isinstance(which, list):
+            want = set(which)
+            texts = [l[0] for l in lines if l[0] in want and l[2] != "reviewed"]
+        elif which == "all":
+            texts = [l[0] for l in lines if l[2] != "reviewed"]
+        else:
+            texts = [l[0] for l in lines if l[2] == "untranslated"]
+        texts = list(dict.fromkeys(t for t in texts if should_translate(t)))
+        prices, speeds, saved = self.cfg.get("prices") or {}, self.cfg.get("speeds") or {}, self.cfg.get("providers") or {}
+        cur = self._provider_id()
+        out = []
+        for pid, cls in registry.ALL.items():
+            ready = cls.needs_key is not True or bool(secrets.get(pid))
+            if not ready and pid != cur:
+                continue
+            group = "local" if pid == "local" else ("mt" if getattr(cls, "group", "") == "mt" else "ai")
+            bs = int((saved.get(pid) or {}).get("batch_size") or (cls.defaults or {}).get("batch_size") or 20)
+            e = estimate.estimate(texts, group, bs, price=prices.get(pid), speed=speeds.get(pid))
+            out.append({"id": pid, "name": cls.name, "group": group, "current": pid == cur,
+                        "note": estimate.FREE_NOTES.get(pid, ""), "price": prices.get(pid) or {}, **e})
+        out.sort(key=lambda x: (not x["current"], x["group"] != "local", x["name"]))
+        base = estimate.estimate(texts, "ai")
+        return {"ok": True, "lines": base["lines"], "chars": base["chars"], "words": base["words"], "providers": out}
+
+    def set_price(self, pid: str, price_in, price_out=None) -> dict:
+        """The user's price per million (tokens for AI, characters for machine translation)."""
+        prices = dict(self.cfg.get("prices") or {})
+        try:
+            p = {"in": float(price_in or 0), "out": float(price_out or 0)}
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "قيمة غير صالحة"}
+        if p["in"] or p["out"]:
+            prices[pid] = p
+        else:
+            prices.pop(pid, None)
+        self.save_settings({"prices": prices})
+        return {"ok": True}
 
     # ------------------------------------------------------------------ translation
     # ------------------------------------------------------------------ compare providers, back-translation

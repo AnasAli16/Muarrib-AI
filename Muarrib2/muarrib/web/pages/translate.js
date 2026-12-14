@@ -67,6 +67,7 @@ Pages.translate = {
       { label: t("ed.translateUntranslated"), icon: "sparkles", run: () => this.translate("untranslated") },
       { label: t("ed.translateSel"), icon: "list-checks", disabled: !this.sel.size, run: () => this.translate([...this.sel]) },
       { label: t("ed.translateAll"), icon: "refresh-cw", run: () => this.translateAll() },
+      { label: t("est.menu"), icon: "gauge", run: () => Estimate.open() },
       { label: t("cmp.menu"), icon: "arrow-left-right", disabled: !this.sel.size && !this.cur, run: () => Compare.open(this.sel.size ? [...this.sel] : [this.cur]) },
       "-",
       { label: `${t("model.for.translate")}: ${Model.label("translate")}`, icon: "brain", run: () => Model.open("translate") },
@@ -510,6 +511,39 @@ const Compare = {
   },
 };
 document.addEventListener("DOMContentLoaded", () => Compare.init());
+
+// ------------------------------------------------------------------ cost and time before translating
+const Estimate = {
+  which: "untranslated",
+  init() {
+    $("#estWhich").onclick = (e) => { const b = e.target.closest("button"); if (b) { this.which = b.dataset.v; this.load(); } };
+    $("#estTable").onchange = async (e) => {
+      const row = e.target.closest("[data-pid]");
+      if (!row) return;
+      const [a, b] = row.querySelectorAll("input");
+      await call("set_price", row.dataset.pid, a.value, b ? b.value : 0);
+      this.load();
+    };
+  },
+  open() { this.which = Pages.translate.sel.size ? "sel" : "untranslated"; $("#dlgEstimate").showModal(); this.load(); },
+  async load() {
+    $$("#estWhich button").forEach((b) => b.classList.toggle("active", b.dataset.v === this.which));
+    const r = await call("translate_estimate", this.which === "sel" ? [...Pages.translate.sel] : this.which);
+    if (!r?.ok) return;
+    $("#estTotals").innerHTML = ["lines", "words", "chars"].map((k) => `<span class="badge neutral">${esc(t("est." + k, { n: fmt(r[k]) }))}</span>`).join("");
+    const time = (s) => (s == null ? `<span class="muted">${esc(t("est.timeUnknown"))}</span>` : s < 60 ? t("est.sec", { n: s }) : s < 3600 ? t("est.min", { n: Math.round(s / 60) }) : t("est.hour", { n: (s / 3600).toFixed(1) }));
+    const cost = (p) => (p.cost == null ? (p.group === "mt" ? esc(p.note || "—") : `<span class="muted">${esc(t("est.typePrice"))}</span>`) : p.cost === 0 ? esc(t("est.free")) : `$${p.cost}`);
+    $("#estTable").innerHTML = `<div class="est-row head"><span>${esc(t("est.engine"))}</span><span>${esc(t("est.size"))}</span><span>${esc(t("est.price"))}</span><span>${esc(t("est.cost"))}</span><span>${esc(t("est.time"))}</span></div>`
+      + r.providers.map((p) => `<div class="est-row${p.current ? " cur" : ""}" data-pid="${esc(p.id)}">
+        <span><b>${esc(p.name)}</b>${p.current ? ` <span class="badge accent">${esc(t("est.current"))}</span>` : ""}</span>
+        <span class="small">${p.group === "mt" ? esc(t("est.chars", { n: fmt(p.chars) })) : p.group === "local" ? esc(t("est.batches", { n: fmt(p.batches) })) : esc(t("est.tokens", { a: fmt(p.tokens_in), b: fmt(p.tokens_out) }))}</span>
+        <span class="row gap-1">${p.group === "local" ? `<span class="muted small">${esc(t("est.free"))}</span>` : p.group === "mt"
+          ? `<input class="input sm num" type="number" min="0" step="0.01" value="${p.price.in || ""}" title="${esc(t("est.perMChars"))}"><span class="xs muted">${esc(t("est.perMChars"))}</span>`
+          : `<input class="input sm num" type="number" min="0" step="0.01" value="${p.price.in || ""}" title="${esc(t("est.in"))}"><input class="input sm num" type="number" min="0" step="0.01" value="${p.price.out || ""}" title="${esc(t("est.out"))}"><span class="xs muted">${esc(t("est.perMTokens"))}</span>`}</span>
+        <span>${cost(p)}</span><span class="small">${time(p.seconds)}</span></div>`).join("");
+  },
+};
+document.addEventListener("DOMContentLoaded", () => Estimate.init());
 
 // A word-by-word difference between two versions of a translation: removed words struck, added marked
 function wordDiff(a, b) {

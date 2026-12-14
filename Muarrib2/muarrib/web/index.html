@@ -1154,6 +1154,16 @@
     <button class="btn primary" id="clNew"><i data-icon="bookmark" class="sm"></i><span data-i18n="cl.new"></span></button></div>
 </dialog>
 
+<dialog class="modal wide" id="dlgEstimate">
+  <div class="modal-head"><i data-icon="gauge"></i><h2 data-i18n="est.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3">
+    <div class="seg" id="estWhich"><button data-v="untranslated" class="active" data-i18n="est.untranslated"></button><button data-v="sel" data-i18n="est.sel"></button><button data-v="all" data-i18n="est.all"></button></div>
+    <div class="lg-chips" id="estTotals"></div>
+    <p class="hint" data-i18n="est.hint"></p>
+    <div class="est-table" id="estTable"></div>
+  </div>
+  <div class="modal-foot"><span class="grow"></span><button class="btn" data-close data-i18n="common.close"></button></div>
+</dialog>
 <dialog class="modal wide" id="dlgCompare">
   <div class="modal-head"><i data-icon="arrow-left-right"></i><h2 data-i18n="cmp.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body col gap-3">

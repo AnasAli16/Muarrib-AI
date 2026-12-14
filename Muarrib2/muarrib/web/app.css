@@ -745,6 +745,11 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .cmp-cand .who { min-width: 110px; font-size: 12px; color: var(--text-2); }
 .cmp-cand.picked { background: var(--accent-soft); }
 .sd-back { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--bg-hover); font-size: 13px; direction: ltr; text-align: left; }
+.est-table { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; }
+.est-row { display: grid; grid-template-columns: 1.3fr 1fr 1.4fr 1fr 0.8fr; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+.est-row.head { font-weight: 700; color: var(--text-2); font-size: 12px; }
+.est-row.cur { background: var(--accent-soft); }
+.est-row input { width: 70px; }
 .dp-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .dp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .dp-two .card { min-height: 220px; }
