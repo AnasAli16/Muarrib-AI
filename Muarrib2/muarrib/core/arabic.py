@@ -7,6 +7,7 @@ forms and reorder each line into visual order.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import arabic_reshaper
 from bidi.algorithm import get_display
@@ -100,7 +101,7 @@ def _process_line(line: str, mode: str, force: bool = False) -> str:
         tokens.append(m.group(0))
         return chr(_MARK_BASE + len(tokens) - 1)
 
-    shielded = _PROTECT_RE.sub(shield, line)
+    shielded = _protect_re().sub(shield, line)
     out = _reshaper.reshape(shielded)
     if mode in ("full", "rtl", "full_rtl"):
         if mode == "rtl":
@@ -138,17 +139,80 @@ def _isolated_to_base() -> dict[int, str]:
 _ISOLATED = _isolated_to_base()
 
 
+def _protect_re() -> re.Pattern:
+    """The codes kept as they are: Muarrib's own list (unless the project turned it off) and the
+    project's own patterns (the «font and display» page)."""
+    from . import display
+    o = display.current()
+    extra = [p for p in (o.get("protect_patterns") or [])]
+    auto = o.get("protect_auto", True)
+    if not extra:
+        return _PROTECT_RE if auto else re.compile(r"(?!x)x")
+    key = (auto, tuple(extra))
+    if _PROTECT_CACHE.get("key") != key:
+        parts = [f"(?:{p})" for p in extra] + ([_PROTECT_RE.pattern[1:-1]] if auto else [])
+        _PROTECT_CACHE.update(key=key, rx=re.compile("(" + "|".join(parts) + ")"))
+    return _PROTECT_CACHE["rx"]
+
+
+_PROTECT_CACHE: dict = {}
+
+
+def _layout(text: str, o: dict) -> str:
+    """The project's line splitting and no-break spaces (display options), on the logical text."""
+    from . import display
+    sep = display.separator(o)
+    if o.get("wrap_chars") or o.get("wrap_px"):
+        m = _measure(o) if o.get("wrap_px") else None
+        text = display.wrap(text, int(o.get("wrap_chars") or 0), float(o.get("wrap_px") or 0), m, sep)
+    if o.get("nbsp"):
+        out, pos = [], 0
+        for m in _protect_re().finditer(text):  # spaces inside protected codes stay
+            out += [text[pos:m.start()].replace(" ", display.NBSP), m.group(0)]
+            pos = m.end()
+        text = "".join(out) + text[pos:].replace(" ", display.NBSP)
+    return text
+
+
+def _measure(o: dict):
+    from . import display
+    font = o.get("_measure_font")
+    if not font or not o.get("font_px"):
+        return None
+    key = (str(font), o["font_px"])
+    if _MEASURE.get("key") != key:
+        try:
+            _MEASURE.update(key=key, m=display.Measure(Path(font), float(o["font_px"])))
+        except Exception:  # noqa: BLE001 - not a font fontTools reads: split by characters
+            _MEASURE.update(key=key, m=None)
+    return _MEASURE["m"]
+
+
+_MEASURE: dict = {}
+
+
 def prepare(text: str, mode: str = "none") -> str:
-    """Prepare translated Arabic text for display in an engine, per mode."""
-    if mode == "none" or not text:
+    """Prepare translated Arabic text for display in an engine, per mode (and the project's
+    display options: protected codes, line splitting, no-break spaces)."""
+    if not text:
+        return text
+    from . import display
+    o = display.current()
+    if o:
+        text = _layout(text, o)
+    if mode == "none":
         return text
     if mode == "full_base":
         # joined and in visual order, but a letter standing alone is written as its base letter:
         # some game fonts (SuperTux) have every joined form except the isolated ones
         return prepare(text, "full").translate(_ISOLATED)
     # Process each line on its own so line order stays top-to-bottom
-    parts = re.split(r"(\r\n|\n|\\n)", text)
+    seps = ("\r\n", "\n", "\\n")
+    custom = display.separator(o) if o else ""
+    if custom and custom not in seps:
+        seps += (custom,)
+    parts = re.split("(" + "|".join(re.escape(s) for s in seps) + ")", text)
     # In rtl mode the game flips the whole text once any of it is Arabic, so English-only
     # lines of that text must be pre-reversed too
     force = mode == "rtl" and has_rtl(text)
-    return "".join(p if p in ("\r\n", "\n", "\\n") else _process_line(p, mode, force) for p in parts)
+    return "".join(p if p in seps else _process_line(p, mode, force) for p in parts)

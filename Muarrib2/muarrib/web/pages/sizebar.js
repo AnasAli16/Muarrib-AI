@@ -1,18 +1,39 @@
 // Resize part of a translation: select words in a translation field (textarea[data-size]) and a small
 // bar changes their size: −20% / +20% from their current size (each click another 20), or a number
 // typed in, or back to normal. The markup depends on the engine (game.size_tag): TMP/UI.Text
-// "<size=120%>" or Ren'Py "{size=*1.2}". Engines without size tags show no bar.
+// "<size=120%>" or Ren'Py "{size=*1.2}", or the project's own (game.size_open/size_close, «font and
+// display» page: {pct} = 120, {scale} = 1.2). Engines without size tags show no bar.
 "use strict";
 const SizeBar = {
   STEP: 20, MIN: 10, MAX: 500,
   ANY: /<size=[^<>\n]{1,20}>|<\/size>|\{size=[^{}\n]{1,20}\}|\{\/size\}/g,
   ta: null, range: null,
   tags(pct) {
-    if (App.game?.size_tag === "renpy") return [`{size=*${+(pct / 100).toFixed(2)}}`, "{/size}"];
+    const g = App.game || {};
+    if (g.size_tag === "custom") return [g.size_open.replace("{pct}", Math.round(pct)).replace("{scale}", +(pct / 100).toFixed(2)), g.size_close || ""];
+    if (g.size_tag === "renpy") return [`{size=*${+(pct / 100).toFixed(2)}}`, "{/size}"];
     return [`<size=${pct}%>`, "</size>"];
+  },
+  // The project's own markup as regular expressions: [opening (number captured), closing, any]
+  custom() {
+    const g = App.game || {};
+    if (g.size_tag !== "custom" || !g.size_open) return null;
+    const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const open = rx(g.size_open).replace("\\{pct\\}", "(\\d+(?:\\.\\d+)?)").replace("\\{scale\\}", "(\\d+(?:\\.\\d+)?)");
+    const close = g.size_close ? rx(g.size_close) : "(?!x)x";
+    return { open, close, scale: g.size_open.includes("{scale}") };
+  },
+  any() {
+    const c = this.custom();
+    return c ? new RegExp(`${this.ANY.source}|${c.open.split("(\\d+(?:\\.\\d+)?)").join("(?:\\d+(?:\\.\\d+)?)")}|${c.close}`, "g") : this.ANY;
   },
   // The size of the selected words now: the tag wrapping them exactly, or 100.
   current(text, start, end) {
+    const c = this.custom();
+    if (c) {
+      const o = text.slice(0, start).match(new RegExp(`${c.open}$`)), cl = text.slice(end).match(new RegExp(`^${c.close}`));
+      if (o && cl) return c.scale ? Math.round(+o[1] * 100) : Math.round(+o[1]);
+    }
     const open = text.slice(0, start).match(/(?:<size=(\d+(?:\.\d+)?)%>|\{size=\*(\d+(?:\.\d+)?)\})$/);
     const close = text.slice(end).match(/^(<\/size>|\{\/size\})/);
     if (!open || !close) return 100;
@@ -22,15 +43,17 @@ const SizeBar = {
   // selection, are replaced instead of nested; pct = 0 only removes them. Returns [text, start, end].
   apply(text, start, end, pct) {
     let before = text.slice(0, start), mid = text.slice(start, end), after = text.slice(end);
-    const open = before.match(/(<size=[^<>\n]{1,20}>|\{size=[^{}\n]{1,20}\})$/);
-    const close = after.match(/^(<\/size>|\{\/size\})/);
+    const c = this.custom();
+    const open = before.match(c ? new RegExp(`(?:${c.open})$`) : /(<size=[^<>\n]{1,20}>|\{size=[^{}\n]{1,20}\})$/)
+      || before.match(/(<size=[^<>\n]{1,20}>|\{size=[^{}\n]{1,20}\})$/);
+    const close = after.match(c ? new RegExp(`^(?:${c.close})`) : /^(<\/size>|\{\/size\})/) || after.match(/^(<\/size>|\{\/size\})/);
     if (open && close) { before = before.slice(0, -open[0].length); after = after.slice(close[0].length); }
     const lead = mid.match(/^\s*/)[0], trail = mid.slice(lead.length).match(/\s*$/)[0];
-    mid = mid.slice(lead.length, mid.length - trail.length).replace(this.ANY, "");
+    mid = mid.slice(lead.length, mid.length - trail.length).replace(this.any(), "");
     if (!mid) return [text, start, end];
-    const [o, c] = pct && pct !== 100 ? this.tags(pct) : ["", ""];
+    const [o, cl] = pct && pct !== 100 ? this.tags(pct) : ["", ""];
     const s = before.length + lead.length + o.length;
-    return [before + lead + o + mid + c + trail + after, s, s + mid.length];
+    return [before + lead + o + mid + cl + trail + after, s, s + mid.length];
   },
   set(pct) {
     const ta = this.ta, r = this.range;

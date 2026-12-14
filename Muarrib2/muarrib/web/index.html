@@ -39,6 +39,7 @@
       <button class="nav-item" data-page="names" data-needs="project"><i data-icon="book-a"></i><span class="nav-label" data-i18n="page.names.nav"></span></button>
       <button class="nav-item" data-page="images" data-needs="project"><i data-icon="image"></i><span class="nav-label" data-i18n="page.images.nav"></span></button>
       <button class="nav-item" data-page="assistant" data-needs="project"><i data-icon="bot"></i><span class="nav-label" data-i18n="page.assistant.nav"></span></button>
+      <button class="nav-item" data-page="display" data-needs="project"><i data-icon="type"></i><span class="nav-label" data-i18n="page.display.nav"></span></button>
       <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
       <button class="nav-item" data-page="installer" data-needs="project"><i data-icon="package"></i><span class="nav-label" data-i18n="page.installer.nav"></span></button>
       <div class="nav-group" data-i18n="nav.tools"></div>
@@ -226,6 +227,113 @@
       </div>
     </section>
 
+    <!-- ===================================== font and display (per project) -->
+    <section class="page" id="page-display">
+      <div class="page-body col gap-4">
+        <div class="alert info" id="dpTop"><i data-icon="info"></i><div class="grow" id="dpTopText"></div>
+          <button class="btn sm" id="dpResetAll"><i data-icon="rotate-ccw" class="sm"></i><span data-i18n="dp.resetAll"></span></button></div>
+        <div class="dp-grid">
+          <div class="col gap-4">
+            <!-- preview -->
+            <div class="card" id="dpPreviewCard">
+              <div class="card-title"><i data-icon="eye" class="sm"></i><span data-i18n="dp.preview"></span><span class="grow"></span>
+                <button class="btn ghost sm" id="dpSample"><i data-icon="refresh-cw" class="sm"></i><span data-i18n="dp.sampleLine"></span></button></div>
+              <textarea class="input" id="dpIn" rows="3" dir="auto" data-i18n-ph="dp.inPh"></textarea>
+              <div class="row small muted" style="margin:10px 0 4px"><span data-i18n="dp.asGame"></span><span class="grow"></span>
+                <span class="badge neutral" id="dpModeBadge"></span>
+                <button class="btn ghost sm" id="dpCopy" data-i18n-title="dp.copy"><i data-icon="copy" class="sm"></i></button></div>
+              <div class="dp-out" id="dpOut"></div>
+              <div class="small" id="dpWidths"></div>
+            </div>
+            <!-- text processing -->
+            <div class="card" data-sec="text">
+              <div class="card-title"><i data-icon="ligature" class="sm"></i><span data-i18n="dp.text"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="text_mode,protect_auto,protect_patterns"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <div class="alert warn hidden" id="dpTextNote"><i data-icon="triangle-alert"></i><div></div></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.mode"></div><div class="hint" data-i18n="dp.modeHint"></div></div>
+                <select class="input sm" id="dpMode" style="width:240px"></select></div>
+              <div class="hint" id="dpModeDesc"></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.protectAuto"></div><div class="hint" data-i18n="dp.protectAutoHint"></div></div>
+                <button class="toggle" id="dpProtectAuto"></button></div>
+              <div class="bold small" style="margin-top:6px" data-i18n="dp.patterns"></div>
+              <textarea class="input mono ltr" id="dpPatterns" rows="3" data-i18n-ph="dp.patternsPh"></textarea>
+              <div class="hint" data-i18n="dp.patternsHint"></div>
+            </div>
+            <!-- lines -->
+            <div class="card" data-sec="lines">
+              <div class="card-title"><i data-icon="wrap-text" class="sm"></i><span data-i18n="dp.lines"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="wrap_chars,wrap_px,font_px,wrap_sep,nbsp"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.wrapChars"></div><div class="hint" data-i18n="dp.wrapCharsHint"></div></div>
+                <input class="input sm num" type="number" min="0" max="500" id="dpWrapChars" style="width:90px"></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.wrapPx"></div><div class="hint" data-i18n="dp.wrapPxHint"></div></div>
+                <div class="row gap-2"><input class="input sm num" type="number" min="0" max="10000" id="dpWrapPx" style="width:90px" data-i18n-title="dp.maxPx">
+                  <span class="xs muted" data-i18n="dp.at"></span><input class="input sm num" type="number" min="0" max="400" id="dpFontPx" style="width:70px" data-i18n-title="dp.fontPx"><span class="xs muted">px</span></div></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.sep"></div><div class="hint" data-i18n="dp.sepHint"></div></div>
+                <input class="input sm mono ltr" id="dpSep" style="width:120px"></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.nbsp"></div><div class="hint" data-i18n="dp.nbspHint"></div></div>
+                <button class="toggle" id="dpNbsp"></button></div>
+            </div>
+            <!-- calibration -->
+            <div class="card" id="dpCalCard">
+              <div class="card-title"><i data-icon="ruler" class="sm"></i><span data-i18n="dp.cal"></span></div>
+              <p class="hint" data-i18n="dp.calHint"></p>
+              <div class="bold small" style="margin-top:8px" data-i18n="dp.ruler"></div>
+              <div class="row gap-2"><input class="input sm num" type="number" min="10" max="300" id="dpRulerN" value="60" style="width:80px">
+                <code class="dp-code grow ltr" id="dpRuler"></code><button class="btn ghost sm" data-copy="dpRuler"><i data-icon="copy" class="sm"></i></button></div>
+              <div class="hint" data-i18n="dp.rulerHint"></div>
+              <div class="bold small" style="margin-top:10px" data-i18n="dp.probe"></div>
+              <div class="row gap-2"><code class="dp-code grow ltr" id="dpProbe"></code><button class="btn ghost sm" data-copy="dpProbe"><i data-icon="copy" class="sm"></i></button></div>
+              <div class="hint" data-i18n="dp.probeHint"></div>
+              <div class="dp-seps ltr mono xs" id="dpSeps"></div>
+              <div class="row gap-2" style="margin-top:10px"><span class="small" data-i18n="dp.calChars"></span>
+                <input class="input sm num" type="number" min="0" max="500" id="dpCalChars" style="width:80px">
+                <span class="small" data-i18n="dp.calSep"></span><select class="input sm" id="dpCalSep" style="width:140px"></select>
+                <button class="btn primary sm" id="dpCalApply"><i data-icon="check" class="sm"></i><span data-i18n="dp.calApply"></span></button></div>
+            </div>
+          </div>
+          <div class="col gap-4">
+            <!-- font -->
+            <div class="card" data-sec="font">
+              <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="dp.font"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="font,font_size,raise,line_height"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <div class="alert warn hidden" id="dpFontNote"><i data-icon="triangle-alert"></i><div></div></div>
+              <div class="row gap-2"><select class="input sm grow" id="dpFont"></select>
+                <button class="btn sm" id="dpFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button></div>
+              <div class="font-sample" id="dpFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. 0123456789</div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.size"></span>
+                <input type="range" class="range grow" id="dpSize" min="50" max="200" step="5"><b class="mono" dir="ltr" id="dpSizeVal"></b></div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.raise"></span>
+                <input type="range" class="range grow" id="dpRaise" min="-30" max="30" step="1"><b class="mono" dir="ltr" id="dpRaiseVal"></b></div>
+              <div class="dp-slider"><span class="bold small" data-i18n="dp.lineHeight"></span>
+                <input type="range" class="range grow" id="dpLine" min="60" max="200" step="5"><b class="mono" dir="ltr" id="dpLineVal"></b></div>
+              <p class="hint" id="dpMetricsHint"></p>
+              <div class="row gap-2" style="margin-top:8px"><button class="btn sm" id="dpCoverage"><i data-icon="scan-text" class="sm"></i><span data-i18n="dp.coverage"></span></button>
+                <span class="small muted grow" id="dpCoverageSum"></span></div>
+              <div class="dp-missing" id="dpMissing"></div>
+            </div>
+            <!-- game fonts -->
+            <div class="card" data-sec="gfonts">
+              <div class="card-title"><i data-icon="files" class="sm"></i><span data-i18n="dp.gameFonts"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="font_actions"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <p class="hint" id="dpGfHint"></p>
+              <div class="dp-gfonts" id="dpGameFonts"></div>
+            </div>
+            <!-- size markup -->
+            <div class="card" data-sec="tag">
+              <div class="card-title"><i data-icon="a-arrow-up" class="sm"></i><span data-i18n="dp.tag"></span><span class="grow"></span>
+                <span class="badge accent hidden" data-changed></span><button class="btn ghost sm" data-reset="size_tag,size_open,size_close"><i data-icon="rotate-ccw" class="sm"></i></button></div>
+              <div class="setting"><div><div class="bold" data-i18n="dp.tagKind"></div><div class="hint" data-i18n="dp.tagHint"></div></div>
+                <select class="input sm" id="dpTag" style="width:200px"></select></div>
+              <div class="row gap-2 hidden" id="dpTagCustom">
+                <input class="input sm mono ltr grow" id="dpTagOpen" data-i18n-ph="dp.tagOpenPh">
+                <input class="input sm mono ltr grow" id="dpTagClose" data-i18n-ph="dp.tagClosePh"></div>
+              <div class="hint" id="dpTagExample"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================================== apply to game -->
     <section class="page" id="page-apply">
       <div class="page-body col gap-4">
@@ -247,26 +355,6 @@
           <div class="files" id="apFiles"></div>
           <div class="row" style="margin-top:10px"><span class="small muted" id="apFilesSum"></span><span class="grow"></span>
             <button class="btn primary sm" id="apFilesSave" data-i18n="apply.filesSave"></button></div>
-        </div>
-        <div class="card hidden" id="apFontCard">
-          <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="apply.font"></span></div>
-          <div class="row gap-2 hidden" id="apFontRow">
-            <select class="input sm grow" id="apFont"></select>
-            <button class="btn sm" id="apFontAdd"><i data-icon="plus" class="sm"></i><span data-i18n="apply.fontAdd"></span></button>
-          </div>
-          <div class="font-sample hidden" id="apFontSample" dir="rtl">بدأت الرحلة عند الفجر، والطريق إلى القرية طويل. 0123456789</div>
-          <div class="hidden" id="apSizeRow">
-            <div class="row gap-3" style="margin-top:12px">
-              <span class="bold small" data-i18n="apply.size"></span>
-              <span class="xs muted" data-i18n="apply.smaller"></span>
-              <input type="range" class="range grow" id="apSize" min="50" max="200" step="5" value="100">
-              <span class="xs muted" data-i18n="apply.bigger"></span>
-              <b class="mono" id="apSizeVal" style="min-width:48px;text-align:center">100%</b>
-              <button class="btn ghost sm" id="apSizeReset" data-i18n="apply.sizeReset"></button>
-            </div>
-            <p class="hint" data-i18n="apply.sizeHint"></p>
-          </div>
-          <p class="hint" data-i18n="apply.fontHint"></p>
         </div>
         <div class="card" id="apGameCard">
           <div class="card-title"><i data-icon="info" class="sm"></i><span data-i18n="apply.game"></span></div>
@@ -934,6 +1022,7 @@
 <script src="pages/projects.js"></script>
 <script src="pages/translate.js"></script>
 <script src="pages/apply.js"></script>
+<script src="pages/display.js"></script>
 <script src="pages/names.js"></script>
 <script src="pages/model.js"></script>
 <script src="pages/assistant.js"></script>

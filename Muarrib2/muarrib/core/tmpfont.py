@@ -71,7 +71,9 @@ def build_for_game(ttf: Path, out_dir: Path, size: float = 1.0, log=print) -> Pa
     if stamp.is_file() and stamp.read_text(encoding="utf-8") == key and all((out_dir / f).is_file() for f in FILES):
         return out_dir
     log(f"بناء أطلس TextMeshPro من {Path(ttf).stem} بحجم {round(size * 100)}% (مرة واحدة لهذا الخط والحجم)…")
-    build(ttf, atlas_chars(ttf), out_dir, scale=round(SCALE * size, 4))
+    from . import display  # the project's raise (% of the em) moves our letters from Muarrib's default
+    lift = RAISE + float(display.current().get("raise") or 0) / 100
+    build(ttf, atlas_chars(ttf), out_dir, scale=round(SCALE * size, 4), raise_em=round(lift, 4))
     stamp.write_text(key, encoding="utf-8")
     return out_dir
 

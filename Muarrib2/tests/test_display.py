@@ -1,0 +1,152 @@
+"""The «font and display» page (phase 13): options, text processing with them, font tuning, the
+too-wide check and the size markup."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from muarrib.core import arabic, display, fontmerge, review  # noqa: E402
+
+FONT = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
+
+
+class Options(unittest.TestCase):
+    def test_clean(self):
+        c = display.clean({"text_mode": "full", "wrap_chars": "30", "raise": 99, "nbsp": 1, "junk": 1,
+                           "text_mode2": "x", "size_tag": "nope", "protect_patterns": ["%[A-Z]+%", "(", ""],
+                           "font_actions": {"a.ttf": "skip", "b.ttf": "add", "c.ttf": "bad"}})
+        self.assertEqual(c["text_mode"], "full")
+        self.assertEqual(c["wrap_chars"], 30)
+        self.assertEqual(c["raise"], 50)  # in range
+        self.assertIs(c["nbsp"], True)
+        self.assertNotIn("junk", c)
+        self.assertEqual(c["size_tag"], "")
+        self.assertEqual(c["protect_patterns"], ["%[A-Z]+%"])  # an invalid pattern is dropped
+        self.assertEqual(c["font_actions"], {"a.ttf": "skip"})  # "add" is the default
+
+    def test_effective(self):
+        e = display.effective({"wrap_chars": 20})
+        self.assertEqual(e["wrap_chars"], 20)
+        self.assertEqual(e["line_height"], 100)
+        self.assertEqual(display.separator({"wrap_sep": "\\n"}), "\n")
+        self.assertEqual(display.separator({"wrap_sep": "<br>"}), "<br>")
+
+
+class Wrapping(unittest.TestCase):
+    def test_chars(self):
+        self.assertEqual(display.wrap("one two three four", 9), "one two\nthree\nfour")
+        self.assertEqual(display.wrap("one two", 0), "one two")
+        self.assertEqual(display.wrap("a b\nc d", 1, sep="\n"), "a\nb\nc\nd")
+        self.assertEqual(display.wrap("one two three", 7, sep="<br>"), "one two<br>three")
+
+    def test_pixels(self):
+        m = display.Measure(FONT, 20)
+        one = m.width("مرحبا")
+        self.assertGreater(one, 20)
+        out = display.wrap("مرحبا مرحبا مرحبا", max_px=one * 2.5, measure=m)
+        self.assertEqual(out.count("\n"), 1)
+
+    def test_missing_letters(self):
+        m = display.Measure(FONT, 20)
+        self.assertEqual(m.missing("ﺍﺓ مرحبا 漢"), {"漢"})  # shaped forms count when their letters are there
+
+    def test_ruler_and_probe(self):
+        r = display.ruler(30)
+        self.assertEqual(len(r), 30)
+        self.assertEqual((r[9], r[19], r[29]), ("1", "2", "3"))
+        p = display.separator_probe()
+        self.assertTrue(p.startswith("0\\n1~n~2<br>3"))
+
+
+class TextWithOptions(unittest.TestCase):
+    def tearDown(self):
+        display.set_current({})
+
+    def test_wrap_nbsp_and_codes(self):
+        display.set_current({"wrap_chars": 10, "nbsp": True, "protect_patterns": [r"%\w+%"], "wrap_sep": "<br>",
+                             "protect_auto": True})
+        out = arabic.prepare("مرحبا بك يا %NAME% في المدينة", "none")
+        self.assertEqual(out.split("<br>")[1], "يا %NAME%")
+        full = arabic.prepare("مرحبا بك يا %NAME% في المدينة", "full")
+        self.assertEqual(full.count("<br>"), 2)
+        self.assertIn("%NAME%", full)  # kept whole, not reversed
+        self.assertNotIn(" ", full)  # every space is a no-break one
+
+    def test_tag_spaces_stay(self):
+        display.set_current({"nbsp": True, "protect_auto": True})
+        out = arabic.prepare("مرحبا {# ff0000}بك{#}", "none")
+        self.assertIn("{# ff0000}", out)
+
+    def test_no_auto_protection(self):
+        display.set_current({"protect_auto": False})
+        self.assertIn("<b/>", arabic.prepare("مرحبا <b>بك</b>", "full"))  # reversed with the text
+        display.set_current({})
+        self.assertIn("<b>", arabic.prepare("مرحبا <b>بك</b>", "full"))
+
+
+class FontTuning(unittest.TestCase):
+    def tearDown(self):
+        display.set_current({})
+
+    def _bounds(self, path: Path, ch: str):
+        from fontTools.ttLib import TTFont
+        f = TTFont(str(path))
+        g = f["glyf"][f.getBestCmap()[ord(ch)]]
+        return g.yMax, f["hhea"].ascent
+
+    def test_raise_and_line_height(self):
+        with tempfile.TemporaryDirectory() as d:
+            plain, tuned = Path(d) / "a.ttf", Path(d) / "b.ttf"
+            fontmerge.scale_glyphs(FONT, plain, 1.0)
+            display.set_current({"raise": 10, "line_height": 150})
+            fontmerge.scale_glyphs(FONT, tuned, 1.0)
+            (y0, a0), (y1, a1) = self._bounds(FONT, "ب"), self._bounds(tuned, "ب")
+            self.assertEqual(plain.read_bytes(), FONT.read_bytes())  # nothing to change: a copy
+            self.assertGreater(y1, y0)
+            self.assertAlmostEqual(a1, a0 * 1.5, delta=2)
+
+    def test_font_actions(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / "Game.ttf"
+            base.write_bytes(b"a game font fontTools can't read")
+            out = Path(d) / "out.ttf"
+            display.set_current({"font_actions": {"game.ttf": "skip"}})
+            fontmerge.merge_arabic(base, FONT, out)
+            self.assertEqual(out.read_bytes(), base.read_bytes())  # skipped: unchanged
+            display.set_current({"font_actions": {"Game": "whole"}})
+            fontmerge.merge_arabic(base, FONT, out, scale=1.0)
+            self.assertEqual(out.read_bytes(), FONT.read_bytes())  # our whole font in its place
+            self.assertEqual(display.font_action("Other.ttf"), "add")
+
+
+class SizeMarkup(unittest.TestCase):
+    def tearDown(self):
+        review.set_custom_size()
+
+    def test_custom_size_tags_are_not_broken_codes(self):
+        review.set_custom_size("[size={pct}]", "[/size]")
+        self.assertNotIn("codes", review.find_issues("Open the door now", "افتح [size=120]الباب[/size] الآن"))
+        self.assertIn("codes", review.find_issues("Open the {0} door", "افتح [size=120]الباب[/size]"))
+
+
+class Service(unittest.TestCase):
+    def test_wide_warning(self):
+        import muarrib.service as service
+        s = service.Service.__new__(service.Service)
+        s.project = None
+        s.detection = None
+        s._check_ctx = lambda: ({}, {}, set())
+        try:
+            display.set_current({"wrap_px": 60, "font_px": 20, "_measure_font": str(FONT)})
+            self.assertIn("wide", s._issues("Hi", "مرحبامرحبامرحبامرحبا"))
+            self.assertNotIn("wide", s._issues("Hi", "مرحبا"))
+            display.set_current({})
+            self.assertNotIn("wide", s._issues("Hi", "مرحبامرحبامرحبامرحبا"))
+        finally:
+            display.set_current({})
+
+
+if __name__ == "__main__":
+    unittest.main()

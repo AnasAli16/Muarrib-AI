@@ -120,12 +120,21 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     Arabic letters of its own (SuperTux-Medium), which give way to these.
     (Before 2026-12-04 this divided by scale, so 0.85 drew them bigger; games tuned then were
     re-tuned with the text size setting.)
+    The project's «font and display» options (display.current()) choose per game font: add (this),
+    replace (as replace=True), whole (our font as it is, at this scale), skip (unchanged); and lift
+    our letters ("raise", % of the em) and set the line height ("line_height", %).
     A project whose target language isn't written in Arabic letters gets the base font unchanged."""
-    from . import langs
-    if not langs.arabic_script(langs.current()):
+    from . import display, langs
+    action = display.font_action(Path(base_path).name)
+    if not langs.arabic_script(langs.current()) or action == "skip":
         if Path(base_path).resolve() != Path(out_path).resolve():
             Path(out_path).write_bytes(Path(base_path).read_bytes())
         return
+    if action == "whole":
+        scale_glyphs(arabic_path, out_path, scale)
+        return
+    replace = replace or action == "replace"
+    opts = display.current()
     base = TTFont(base_path, fontNumber=0)
     if "CFF " in base:
         _cff_to_glyf(base)
@@ -143,6 +152,7 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     # the Arabic glyphs are `scale` times their size against base's em
     scale_upem(arab, round(upm * scale))
     arab["head"].unitsPerEm = upm
+    _shift(arab, round(upm * float(opts.get("raise") or 0) / 100))
     _strip(base)
     _strip(arab)
 
@@ -170,17 +180,44 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
         hh.ascent, hh.descent = top, bottom
         os2.sTypoAscender, os2.sTypoDescender = top, bottom
         os2.usWinAscent, os2.usWinDescent = max(os2.usWinAscent, top), max(os2.usWinDescent, -bottom)
+    _line_height(merged, float(opts.get("line_height") or 100) / 100)
     merged.save(out_path)
+
+
+def _shift(font: TTFont, dy: int) -> None:
+    """Move every outline of the font up (dy > 0) or down, in font units."""
+    if not dy or "glyf" not in font:
+        return
+    glyf = font["glyf"]
+    for name in glyf.keys():
+        g = glyf[name]
+        if g.numberOfContours > 0:  # composites follow their (moved) parts
+            g.coordinates.translate((0, dy))
+            g.recalcBounds(glyf)
+
+
+def _line_height(font: TTFont, k: float) -> None:
+    """The font's declared line height times k (1.0: unchanged)."""
+    if abs(k - 1) < 0.005:
+        return
+    hh, os2 = font["hhea"], font["OS/2"]
+    hh.ascent, hh.descent = round(hh.ascent * k), round(hh.descent * k)
+    os2.sTypoAscender, os2.sTypoDescender = round(os2.sTypoAscender * k), round(os2.sTypoDescender * k)
+    os2.usWinAscent, os2.usWinDescent = round(os2.usWinAscent * k), round(os2.usWinDescent * k)
 
 
 def scale_glyphs(src: Path, dst: Path, factor: float) -> None:
     """Write a copy of a font whose letters are `factor` times their size, with the same line
     metrics (the game's line height stays). For engines that load a font file as is (the user's
-    text size: Klei, Risk of Rain 2, Celeste)."""
+    text size: Klei, Risk of Rain 2, Celeste). The project's raise and line height (display options)
+    apply too."""
     import shutil
+    from . import display
+    opts = display.current()
+    lift, line = float(opts.get("raise") or 0), float(opts.get("line_height") or 100) / 100
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if abs(factor - 1.0) < 0.005:
+    if abs(factor - 1.0) < 0.005 and not lift and abs(line - 1) < 0.005:
         if Path(src).resolve() != dst.resolve():
             shutil.copy2(src, dst)
         return
@@ -201,6 +238,8 @@ def scale_glyphs(src: Path, dst: Path, factor: float) -> None:
     if factor > 1:  # bigger letters must not be clipped by Windows renderers
         os2.usWinAscent = round(os2.usWinAscent * factor)
         os2.usWinDescent = round(os2.usWinDescent * factor)
+    _shift(font, round(upm * lift / 100))
+    _line_height(font, line)
     font.save(str(dst))
 
 

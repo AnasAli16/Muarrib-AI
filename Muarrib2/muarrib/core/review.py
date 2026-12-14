@@ -29,6 +29,7 @@ ISSUES = {
     "glossary": "لا يلتزم بقاموس المصطلحات",
     "punct": "علامة الاستفهام أو التعجب مفقودة",
     "chatter": "يبدو رداً من النموذج وليس ترجمة",
+    "wide": "أعرض من إطار النص في اللعبة",
 }
 
 _CODE_RE = re.compile(r"\{[^{}\n]{0,40}\}|%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdifuxXeEgGc]|<[^<>\n]{1,80}>"
@@ -58,13 +59,33 @@ class Item:
                 "note": self.note, "fix": self.fix, "why": self.why}
 
 
+# The project's own size markup («font and display» page, custom): its opening and closing tags
+CUSTOM_SIZE: list[re.Pattern] = []
+
+
+def set_custom_size(open_tpl: str = "", close_tpl: str = "") -> None:
+    """Size markup this game uses ({pct} / {scale} in the opening tag): added size tags of that form
+    don't count as broken codes either."""
+    CUSTOM_SIZE.clear()
+    for tpl in (open_tpl, close_tpl):
+        if tpl:
+            rx = re.escape(tpl).replace(r"\{pct\}", r"\d+(?:\.\d+)?").replace(r"\{scale\}", r"\d+(?:\.\d+)?")
+            CUSTOM_SIZE.append(re.compile(rx))
+
+
+def _is_size_tag(code: str) -> bool:
+    return bool(SIZE_TAG_RE.fullmatch(code)) or any(rx.fullmatch(code) for rx in CUSTOM_SIZE)
+
+
 def _codes(s: str, extra_size_ok: Counter | None = None) -> Counter:
     """The codes in a line. With extra_size_ok (the source's codes), size tags the user added in
     the reviewer to enlarge or shrink part of the Arabic don't count as broken codes."""
     got = Counter(_CODE_RE.findall(s))
+    for rx in CUSTOM_SIZE:  # the game's own size markup may not look like a code to _CODE_RE
+        got.update(rx.findall(s))
     if extra_size_ok is not None:
         for code in list(got):
-            if SIZE_TAG_RE.fullmatch(code):
+            if _is_size_tag(code):
                 got[code] = min(got[code], extra_size_ok[code])
         got = +got
     return got

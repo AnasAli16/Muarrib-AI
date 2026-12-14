@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, engines, i2loc, klei, langfolder, renpy, rpgmaker, textfiles, unity,
                        unity_fonts, unity_setup, unreal)
-from .core import arabic, integrity, langs, lmstudio, names, packager, projects, prompts, review, steam
+from .core import arabic, display, integrity, langs, lmstudio, names, packager, projects, prompts, review, steam
 from .core import cache as cache_mod
 from .core.cache import TranslationCache
 from .core.detector import detect
@@ -291,7 +291,7 @@ class Service:
                 "font": self._game_font().name if self._game_font() else "",
                 "font_engines": d.engine in FONT_ENGINES,
                 "player_gender": self._player_gender(),
-                "size_tag": SIZE_TAG.get(d.engine)}
+                **self._size_tag_info()}
         if d.engine.startswith("unity"):
             # Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
@@ -334,6 +334,7 @@ class Service:
         self.project = p
         self._assistant = None
         langs.set_current((p or {}).get("target_lang") or "ar")
+        self._display_sync()
         if p:
             d = projects.pdir(p["id"])
             cache_mod.set_resolver(lambda name, d=d: d / ("translations_tashkeel.db" if str(name).endswith(
@@ -364,7 +365,26 @@ class Service:
         gloss, opts, kept = self._check_ctx()
         if src in kept and ar == src:
             return False
-        return bool(review.find_issues(src, ar, gloss, opts, self._tlang()))
+        return bool(self._issues(src, ar, gloss, opts))
+
+    def _issues(self, src: str, ar: str, gloss=None, opts=None) -> list[str]:
+        """The quality check's problems for a line: review.find_issues for the project's language,
+        and «wide» when a line of it is wider than the game's text box («font and display»)."""
+        out = review.find_issues(src, ar, gloss, opts, self._tlang())
+        if ar and self._too_wide(ar):
+            out.append("wide")
+        return out
+
+    def _too_wide(self, ar: str) -> bool:
+        o = display.current()
+        if not (o.get("wrap_px") and o.get("font_px")):
+            return False
+        m = arabic._measure(o)
+        if not m:
+            return False
+        shown = arabic.prepare(ar, "none")  # split and spaced as the game gets it (shaping keeps widths)
+        sep = display.separator(o)
+        return any(m.width(line) > o["wrap_px"] for line in re.split(r"\r\n|\n|" + re.escape(sep), shown))
 
     def _flag_existing(self) -> None:
         """Once per project: lines translated before this check that have a warning become «needs review»."""
@@ -721,7 +741,7 @@ class Service:
             tc.close()
         for r in page:
             # codes: the page shows them in its language ("issue.<code>")
-            r["issues"] = (review.find_issues(r["src"], r["ar"], gloss, topts, tl)
+            r["issues"] = (self._issues(r["src"], r["ar"], gloss, topts)
                            if r["ar"] and r["status"] != "reviewed" and r["src"] not in confirmed else [])
         return {"ok": True, "rows": page, "matched": len(out), "total": len(lines), "offset": offset}
 
@@ -1351,7 +1371,7 @@ class Service:
         files = self._text_files()
         out_folder = Path(out_dir) if out_dir else (OUTPUT_DIR / self._game_name() if method == methods.FOLDER else None)
         # a language not written right to left: the engine draws the text as it is
-        mode = self.cfg.get("mode", "full") if langs.rtl(self._tlang()) else "none"
+        mode = (self._display_sync().get("text_mode") or self.cfg.get("mode", "full")) if langs.rtl(self._tlang()) else "none"
 
         def job():
             tc = TranslationCache(self._game_name())
@@ -1440,8 +1460,11 @@ class Service:
         was_installed = self._installed()
         c = dict(self.cfg)
         mode = ENGINE_MODE.get(d.engine, c.get("mode", "full"))
+        fixed = self._display_sync().get("text_mode") or ""  # the project's choice over the engine's
+        if fixed:
+            mode = fixed
         if not langs.rtl(self._tlang()):
-            mode = "none"  # a left-to-right language: no shaping or reordering (the engine draws it as it is)
+            mode = fixed = "none"  # a left-to-right language: no shaping or reordering (the engine draws it as it is)
         root = Path(d.root)
         work = self._work()
         game_font = self._game_font()
@@ -1515,7 +1538,7 @@ class Service:
                     self.log("تم تجهيز اللعبة. شغّل «خادم الترجمة» ثم شغّل اللعبة: النصوص تُترجم أثناء اللعب.")
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).run(root, engines.Ctx(
-                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work))
+                    tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work, fixed))
             if exp:
                 os.startfile(exp)
             if out_folder:
@@ -1557,10 +1580,13 @@ class Service:
         from .core import tmpfont
         ttf = unity_fonts.arabic_ttf(self._game_font())
         size = self._font_size() / 100
-        default = self._game_font() is None and abs(size - 1) < 0.005
+        o = self._display_sync()
+        tune = (o.get("raise") or 0, o.get("line_height") or 100, sorted((o.get("font_actions") or {}).items()))
+        default = self._game_font() is None and abs(size - 1) < 0.005 and not tune[0]
         atlas = None if default else tmpfont.build_for_game(ttf, self._work() / "tmp_atlas", size, self.log)
         # v2: merge_arabic's scale multiplies (it divided before): fonts merged then are merged again
-        key = f"v{MERGE_VERSION}:" + hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}"
+        key = f"v{MERGE_VERSION}:" + hashlib.sha1(ttf.read_bytes()).hexdigest()[:16] + f"@{size:.3f}" \
+            + ("" if tune == (0, 100, []) else f"/{tune}")
         stamp = self._work() / "unity_fonts.key"
         # no stamp: patched before Muarrib kept one (so with the old merge): merge again
         before = stamp.read_text(encoding="utf-8") if stamp.is_file() else ""
@@ -2008,7 +2034,9 @@ class Service:
             threading.Thread(target=self._lm_release, daemon=True).start()
             return {"ok": True, "server": False}
         try:
-            self.server = unity.TranslationServer(self._translator(), "rtl", log=self.log)
+            o = self._display_sync()  # the project's text processing, else Unity's own (rtl)
+            smode = (o.get("text_mode") or "rtl") if langs.rtl(self._tlang()) else "none"
+            self.server = unity.TranslationServer(self._translator(), smode, log=self.log)
             self.server.start()
             # the game asks for texts while it runs: the model stays loaded until the server stops
             threading.Thread(target=self._lm_prepare_quiet, daemon=True).start()
@@ -2078,6 +2106,183 @@ class Service:
             shutil.copy2(src, dst)
         return {"ok": True, "file": dst.name, **self.font_list()}
 
+    # ------------------------------------------------------------------ «font and display» (per project)
+    def _display(self) -> dict:
+        """The project's display options: the engine's defaults with the project's changes, plus
+        its font and text size (kept where they were: settings "font" and "font_size")."""
+        o = display.effective(self._pset("display") if self.project else {})
+        o["font"] = self._game_font().name if self.detection and self._game_font() else ""
+        o["font_size"] = self._font_size() if self.detection else 100
+        return o
+
+    def _display_sync(self) -> dict:
+        """Give the options to the code that writes the game (arabic.prepare, fontmerge, review)."""
+        o = self._display() if self.project else {}
+        if o:
+            o["_measure_font"] = str(self._game_font() or FONTS_DIR / "Changa_Bold.ttf")
+        display.set_current(o)
+        tag = self._size_tag_info() if (self.project and self.detection) else {}
+        review.set_custom_size(tag.get("size_open", ""), tag.get("size_close", "")) if tag.get("size_tag") == "custom" \
+            else review.set_custom_size()
+        return o
+
+    def _size_tag_info(self) -> dict:
+        """The size markup the size bar writes for this game: the project's choice or the engine's."""
+        d = self.detection
+        own = SIZE_TAG.get(d.engine) if d else None
+        o = display.effective(self._pset("display") if self.project else {})
+        tag = o.get("size_tag") or own or ""
+        if tag == "off":
+            tag = ""
+        if tag == "custom" and not o.get("size_open"):
+            tag = ""
+        return {"size_tag": tag or None, "size_open": o.get("size_open", "") if tag == "custom" else "",
+                "size_close": o.get("size_close", "") if tag == "custom" else ""}
+
+    def _game_font_files(self) -> list[dict]:
+        """Font files in the game's folder (what the engines merge our letters into)."""
+        d = self.detection
+        if not d:
+            return []
+        root, out = Path(d.root), []
+        exts = {".ttf", ".otf", ".ttc", ".ufont", ".fontdata", ".fnt", ".bffnt", ".bcfnt", ".pgf"}
+        try:
+            for p in root.rglob("*"):
+                if p.suffix.lower() in exts and p.is_file() and not p.name.endswith(".muarrib.bak"):
+                    out.append({"name": p.name, "path": str(p.relative_to(root)), "kb": round(p.stat().st_size / 1024)})
+                    if len(out) >= 300:
+                        break
+        except OSError:
+            pass
+        return sorted(out, key=lambda f: f["path"].lower())
+
+    def display_info(self) -> dict:
+        """Everything the «font and display» page shows: the options (engine default and the
+        project's), what this engine writes today, the game's fonts and Muarrib's."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        d = self.detection
+        engine = d.engine if d else ""
+        saved = display.clean(self._pset("display") or {})
+        mod = engines.by_key(engine) if engine else None
+        return {"ok": True, "options": self._display(), "changed": sorted(saved), "engine": engine,
+                "engine_name": d.engine_name if d else "", "has_game": bool(d),
+                "engine_mode": ENGINE_MODE.get(engine, self.cfg.get("mode", "full")),
+                "engine_size_tag": SIZE_TAG.get(engine) or "off",
+                "rtl": langs.rtl(self._tlang()), "arabic_script": langs.arabic_script(self._tlang()),
+                "target_lang": self._tlang(), "modes": list(display.TEXT_MODES),
+                "applies": {"text": engine != "renpy", "font": engine in FONT_ENGINES,
+                            "size": engine in FONT_SIZE_ENGINES, "guess": bool(mod and hasattr(mod, "display_mode")),
+                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono"),
+                            "metrics": engine in FONT_ENGINES and engine != "renpy"},
+                "game_fonts": self._game_font_files(), **self.font_list()}
+
+    def display_save(self, values: dict) -> dict:
+        """Save the page's options (only what differs from the defaults is kept). font / font_size
+        go where the rest of Muarrib reads them."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        values = dict(values or {})
+        if "font" in values:
+            r = self.set_game_font(values.pop("font") or "")
+            if not r.get("ok"):
+                return r
+        if "font_size" in values:
+            r = self.set_font_size(values.pop("font_size"))
+            if not r.get("ok"):
+                return r
+        cur = display.clean(self._pset("display") or {})
+        cur.update(display.clean(values))
+        keep = {k: v for k, v in cur.items() if v != display.DEFAULTS.get(k)}
+        self._pset_save(display=keep)
+        self._display_sync()
+        return {"ok": True, **self.display_info()}
+
+    def display_reset(self, keys: list | None = None) -> dict:
+        """Back to the engine's defaults: these options, or all of them (font and size too)."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        cur = display.clean(self._pset("display") or {})
+        if keys:
+            for k in keys:
+                cur.pop(k, None)
+            if "font" in keys:
+                self.set_game_font("")
+            if "font_size" in keys:
+                self.set_font_size(100)
+        else:
+            cur = {}
+            self.set_game_font("")
+            self.set_font_size(100)
+        self._pset_save(display=cur)
+        self._display_sync()
+        return {"ok": True, **self.display_info()}
+
+    def display_preview(self, text: str, values: dict | None = None) -> dict:
+        """The text as the game gets it with these options (the saved ones changed by `values`),
+        and per line its width in pixels when the game's font size is known."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        saved = display.current()
+        o = self._display()
+        o.update(display.clean(values or {}))
+        if "font" in (values or {}):
+            f = FONTS_DIR / Path(values.get("font") or "Changa_Bold.ttf").name
+            o["_measure_font"] = str(f if f.is_file() else FONTS_DIR / "Changa_Bold.ttf")
+        else:
+            o["_measure_font"] = str(self._game_font() or FONTS_DIR / "Changa_Bold.ttf")
+        mode = o.get("text_mode") or ENGINE_MODE.get(self.detection.engine if self.detection else "", "full")
+        if not langs.rtl(self._tlang()):
+            mode = "none"
+        try:
+            display.set_current(o)
+            out = arabic.prepare(text or "", mode)
+        finally:
+            display.set_current(saved)
+        widths, missing = [], []
+        if o.get("font_px"):
+            try:
+                m = display.Measure(Path(o["_measure_font"]), float(o["font_px"]))
+                sep = display.separator(o)
+                widths = [round(m.width(line)) for line in re.split(r"\r\n|\n|" + re.escape(sep), out)]
+                missing = sorted(m.missing(out))
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": True, "text": out, "mode": mode, "widths": widths, "missing": missing,
+                "max_px": o.get("wrap_px") or 0}
+
+    def display_coverage(self) -> dict:
+        """Characters of the project's translations (as the game gets them) that the chosen font
+        doesn't have: they would show as boxes."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        font = self._game_font() or FONTS_DIR / "Changa_Bold.ttf"
+        from fontTools.ttLib import TTFont
+        try:
+            with TTFont(str(font), fontNumber=0, lazy=True) as f:
+                cmap = set((f.getBestCmap() or {}).keys())
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"تعذّر قراءة الخط: {e}"}
+        mode = self._display().get("text_mode") or ENGINE_MODE.get(self.detection.engine if self.detection else "", "full")
+        if not langs.rtl(self._tlang()):
+            mode = "none"
+        counts: dict[str, int] = {}
+        lines = 0
+        for src, ar in TranslationCache(self._game_name()).all():
+            shown = arabic.prepare(ar, mode)
+            miss = {ch for ch in shown if not display.covered(ch, cmap)}
+            if miss:
+                lines += 1
+                for ch in miss:
+                    counts[ch] = counts.get(ch, 0) + 1
+        chars = sorted(({"char": c, "code": f"U+{ord(c):04X}", "lines": n} for c, n in counts.items()),
+                       key=lambda x: -x["lines"])
+        return {"ok": True, "font": font.name, "lines": lines, "chars": chars[:200]}
+
+    def display_calibration(self, n: int = 60) -> dict:
+        return {"ok": True, "ruler": display.ruler(max(10, min(300, int(n or 60)))),
+                "probe": display.separator_probe(), "separators": display.SEPARATORS}
+
     def font_preview(self, file: str) -> dict:
         """The font as a data URL, so the page can show a sample in it."""
         p = FONTS_DIR / Path(file or "Changa_Bold.ttf").name
@@ -2091,8 +2296,6 @@ class Service:
         """Save the Arabic text size of the selected game; «apply saved translations» writes it to the game."""
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
-        if self.detection.engine not in FONT_SIZE_ENGINES:
-            return {"ok": False, "error": "تغيير حجم النص غير متاح لهذا المحرك بعد"}
         try:
             pct = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, int(round(float(percent) / 5) * 5)))
         except (TypeError, ValueError):
@@ -2854,7 +3057,7 @@ class Service:
             if q and q not in src.lower() and q not in ar:
                 continue
             is_kept = src in kept and ar == src
-            iss = [] if is_kept or src in confirmed else review.find_issues(src, ar, gloss, topts, tl)
+            iss = [] if is_kept or src in confirmed else self._issues(src, ar, gloss, topts)
             if (only_issues or code) and not iss:
                 continue
             if code and code not in iss:
@@ -2914,11 +3117,11 @@ class Service:
             every = TranslationCache(self._game_name()).ordered()  # in the game's order where known
             rows = [(s, a) for s, a in every if not (s in kept and a == s)]
             if mode == "auto":
-                todo = review.auto_review(rows, gloss, self._tlang())
+                todo = [review.Item(s, a, iss) for s, a in rows if (iss := self._issues(s, a, gloss))]
             elif mode == "notes":
                 todo = [review.Item(i["src"], i["ar"], [], i.get("note", "")) for i in (items or []) if i.get("src")]
             else:
-                todo = [review.Item(s, a) for s, a in rows if review.find_issues(s, a, gloss, lang=self._tlang()) != []
+                todo = [review.Item(s, a) for s, a in rows if self._issues(s, a, gloss) != []
                         or (len(s) > 2 and any(ch.isalpha() for ch in s))]
             if not todo:
                 self.log("لا توجد أسطر تحتاج مراجعة ✓")
@@ -2946,7 +3149,7 @@ class Service:
         def job():
             self._lm_prepare("review")
             r = review.Reviewer(self._settings(), log=self.log, web=self._get_browser(), web_mode="manual")
-            it = review.Item(src, ar, review.find_issues(src, ar, self._glossary(), lang=self._tlang()), note or "")
+            it = review.Item(src, ar, self._issues(src, ar, self._glossary()), note or "")
             fixed = r.run([it], full=not (it.issues or it.note))
             if not fixed:
                 self.log("لم يقترح النموذج تغييراً لهذا السطر بعد البحث.")
