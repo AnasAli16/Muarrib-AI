@@ -18,7 +18,24 @@ NON_JOINING = set("اأإآدذرزوؤءةىٱ")
 AR_LETTER = re.compile(r"[ء-يٱ-ۓ]")
 
 TOOLS = ("tashkeel", "strip_tashkeel", "kashida", "strip_kashida", "digits_ar", "digits_en", "end_dot",
-         "punct_ar", "punct_space", "quotes", "hamza", "spaces", "affix")
+         "punct_ar", "punct_space", "quotes", "hamza", "spaces", "affix", "tag")
+
+
+def wrap_tag(text: str, open_tag: str, close_tag: str, match: str = "", protect: re.Pattern | None = None) -> str:
+    """Put a tag around the whole line, or around every occurrence of `match` (outside codes, never
+    twice around the same words). For any markup: <b>…</b>, <color=#f00>…</color>, [b]…[/b], {i}…{/i}."""
+    if not open_tag:
+        return text
+    if not match:
+        if text.startswith(open_tag) and text.endswith(close_tag):
+            return text
+        return f"{open_tag}{text}{close_tag}"
+    wrapped = f"{open_tag}{match}{close_tag}"
+
+    def part(t: str) -> str:
+        return t.replace(match, wrapped)
+    out = _text_parts(text, part, protect)
+    return out.replace(open_tag + wrapped + close_tag, wrapped)
 
 
 def _text_parts(text: str, fn, protect: re.Pattern | None = None) -> str:
@@ -103,4 +120,6 @@ def apply(tool: str, text: str, opts: dict | None = None, protect: re.Pattern | 
         return end_dot(text)
     if tool == "affix":
         return f"{opts.get('prefix', '')}{text}{opts.get('suffix', '')}"
+    if tool == "tag":
+        return wrap_tag(text, opts.get("open", ""), opts.get("close", ""), opts.get("match", ""), protect)
     raise ValueError(f"أداة غير معروفة: {tool}")

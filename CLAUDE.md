@@ -40,6 +40,11 @@
   Unreal `Saved/Logs`، Godot `app_userdata`، Wesnoth، وملفات السجل في مجلد اللعبة) والمحاكيات الثمانية مع طريقة التفعيل، وملفات يضيفها
   المستخدم (`settings.log_files`). التصنيف: أخطاء/خطوط/مُعرّب/تحذيرات، آخر ملف قبل أول خطأ، الاستثناءات، والجديد مقارنة بمرجع
   محفوظ قبل التعريب (`work/<اللعبة>/logs/baseline.log`، الأسطر تُقارن بلا أوقات وأرقام). «اسأل المساعد» يرسل نصاً مختصراً (≤6000 حرف).
+- **المرحلة 15:** `cache.line_history` (كل تغيير: القديم، الجديد، المصدر، الوقت؛ `history()`، وبطاقة في لوحة السطر بمقارنة كلمات)،
+  دليل الأسلوب `settings.style` (`prompting.style_rules` في الترجمة والمدقق، وفحص `digits`)، مقارنة المحركات `compare_providers`
+  والترجمة العكسية `back_translate` (بذاكرة مؤقتة `_one_off` فلا يُمس المشروع)، تقدير التكلفة `core/estimate.py` (الأسعار يكتبها
+  المستخدم `settings.prices`، السرعة تُقاس `settings.speeds`)، النص الوهمي `core/pseudo.py` (`arabize(pseudo=True)`)، النصوص الثابتة
+  `gamelog.seen_texts` + `cache.append_order`، والذاكرة المشتركة `settings.memory_from` (`_memory_fill` قبل الترجمة، المصدر «memory»).
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`

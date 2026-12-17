@@ -1235,5 +1235,10 @@ window.I18N.en = {
   "mem.noProject": "Open a project first.",
   "mem.termsFrom": "From another project",
   "mem.termsAdded": "{n} terms added",
-  "ed.by.memory": "Shared memory"
+  "ed.by.memory": "Shared memory",
+  "at.tag": "Apply a tag",
+  "at.desc.tag": "Puts a tag around the whole line, or around every occurrence of a word or phrase you type (outside codes). Pick a ready tag or type any markup.",
+  "at.open": "Opening tag, e.g. <b>",
+  "at.close": "Closing tag, e.g. </b>",
+  "at.match": "Word or phrase (empty = the whole line)"
 };

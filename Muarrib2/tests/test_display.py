@@ -251,6 +251,11 @@ class ArabicTools(unittest.TestCase):
         self.assertEqual(at.apply("spaces", " مرحبا   بك "), "مرحبا بك")
         self.assertEqual(at.apply("end_dot", "مرحبا\nبك"), "مرحبا.\nبك.")
         self.assertEqual(at.apply("affix", "نص", {"prefix": "[", "suffix": "]"}), "[نص]")
+        tag = {"open": "<color=red>", "close": "</color>"}
+        self.assertEqual(at.apply("tag", "انتبه", tag), "<color=red>انتبه</color>")
+        self.assertEqual(at.apply("tag", "<color=red>انتبه</color>", tag), "<color=red>انتبه</color>")  # not twice
+        self.assertEqual(at.apply("tag", "خذ السيف {sword} والسيف", {**tag, "match": "السيف"}),
+                         "خذ <color=red>السيف</color> {sword} و<color=red>السيف</color>")
         k = at.apply("kashida", "المدينة <b>ر</b>")
         self.assertIn("ـ", k)
         self.assertEqual(at.apply("strip_kashida", k), "المدينة <b>ر</b>")
