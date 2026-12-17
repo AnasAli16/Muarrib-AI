@@ -30,6 +30,15 @@ Pages.names = {
       const r = await call("names_export", path);
       if (r?.ok) toast(t("tm.exported", { n: fmt(r.count) }), "ok");
     };
+    $("#nmFromProject").onclick = async (e) => {
+      const r = await quiet("memory_sources");
+      const list = r?.projects || [];
+      if (!list.length) return toast(t("mem.none"), "err");
+      menuFor(e.currentTarget, list.map((p) => ({ label: p.name, icon: "folder-kanban", run: async () => {
+        const x = await call("terms_from_project", p.id);
+        if (x?.ok) { toast(t("mem.termsAdded", { n: fmt(x.count) }), "ok"); this.load(); }
+      } })));
+    };
     $("#nmImport").onclick = async () => {
       const f = await quiet("pick_file", `${t("tm.files")} (*.xlsx;*.csv;*.tsv;*.json)`);
       if (!f) return;

@@ -18,6 +18,7 @@ Pages.settings = {
     const saveStyle = () => call("style_save", { numbers: $("#stNumbers").value, names: $("#stNames").value, notes: $("#stNotes").value })
       .then((r) => { if (r?.ok) toast(t("style.saved"), "ok"); });
     $("#stNumbers").onchange = saveStyle;
+    $("#memList").onchange = () => call("memory_link", $$("#memList input:checked").map((c) => c.value)).then((r) => { if (r?.ok) toast(t("mem.saved"), "ok"); });
     $("#stNames").onchange = $("#stNotes").onchange = saveStyle;
     // the model's instructions
     $("#prKey").onchange = () => this.prShow();
@@ -90,6 +91,11 @@ Pages.settings = {
     $("#setContext").classList.toggle("on", !!st.translate_context);
     opts($("#setGender"), { "": t("settings.genderNone"), ...(s.player_genders || {}) }, s.game?.player_gender || "");
     $("#setGender").disabled = !s.game;
+    quiet("memory_sources").then((r) => {
+      $("#memList").innerHTML = (r?.projects || []).map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" ${p.linked ? "checked" : ""}>
+        <span>${esc(p.name)} <span class="xs muted">· ${esc(p.engine)} · ${esc(t("mem.count", { n: fmt(p.translated) }))}${p.same_lang ? "" : " · " + esc(t("mem.otherLang"))}</span></span></label>`).join("")
+        || `<p class="xs muted">${esc(t(r?.ok ? "mem.none" : "mem.noProject"))}</p>`;
+    });
     quiet("style_get").then((r) => {
       const st = r?.style || {};
       $("#stNumbers").value = st.numbers || ""; $("#stNames").value = st.names || ""; $("#stNotes").value = st.notes || "";

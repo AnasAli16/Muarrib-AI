@@ -89,6 +89,19 @@ class Flow(unittest.TestCase):
                 self.assertTrue(e["ok"], e.get("error"))
                 return e
 
+    def test_shared_memory(self):
+        """A linked project's translations of the same lines are taken before any provider is asked."""
+        a = self.s.project_create(str(self.game), name="A", extract=False)["project"]["id"]
+        TranslationCache("x").set_lines({"Sword": "سيف", "Shield": "Shield"})  # the copied one isn't taken
+        b = self.s.project_create(str(self.game), name="B", extract=False)["project"]["id"]
+        self.s.project_open(b)
+        self.assertTrue(any(p["id"] == a for p in self.s.memory_sources()["projects"]))
+        self.s.memory_link([a, "nope"])
+        self.assertEqual(self.s.project["settings"]["memory_from"], [a])
+        self.assertEqual(self.s._memory_fill(["Sword", "Shield", "Bow"]), 1)
+        self.assertEqual(TranslationCache("x").get("Sword"), "سيف")
+        self.assertIsNone(TranslationCache("x").get("Bow"))
+
     def test_unknown_engine_flow(self):
         det = self.s.detect_game(str(self.game))
         self.assertTrue(det["ok"])

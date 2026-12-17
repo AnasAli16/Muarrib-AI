@@ -1225,5 +1225,15 @@ window.I18N.en = {
   "hc.hint": "Texts in the game's code, not its text files: logged by Muarrib's plugin or XUnity while playing. Add them to the project to translate them.",
   "hc.add": "Add the selected to the project",
   "hc.added": "{n} lines added to the project",
-  "hc.none": "No new texts. Run the game with Muarrib's plugin, then scan again."
+  "hc.none": "No new texts. Run the game with Muarrib's plugin, then scan again.",
+  "mem.title": "Memory shared with other projects",
+  "mem.hint": "Lines the projects chosen here (same series or developer) have translated are taken from them before any engine is asked, when the source is the same.",
+  "mem.saved": "Shared memory saved",
+  "mem.count": "{n} translated",
+  "mem.otherLang": "another target language",
+  "mem.none": "No other projects yet.",
+  "mem.noProject": "Open a project first.",
+  "mem.termsFrom": "From another project",
+  "mem.termsAdded": "{n} terms added",
+  "ed.by.memory": "Shared memory"
 };

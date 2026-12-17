@@ -928,6 +928,7 @@ class Service:
 
         def job():
             nonlocal notes
+            self._memory_fill(texts, retranslate)
             if self._uses_local():
                 self._lm_prepare()
             tr = self._translator()
@@ -948,6 +949,74 @@ class Service:
             self.log(f"تُرجم {len(got)} من {len(texts)} سطراً." + (f" لم يُترجم {len(failed)}." if failed else ""))
             return {"counts": projects.stats(self.project["id"])}
         return self._bg("translate", job)
+
+    # ------------------------------------------------------------------ memory shared between projects
+    def memory_sources(self) -> dict:
+        """The other projects (same series, same developer...) whose translations and terms this one
+        can use, and which are linked."""
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        linked = set(self._pset("memory_from") or [])
+        others = [{"id": p["id"], "name": p["name"], "engine": p.get("engine_name") or p.get("engine", ""),
+                   "translated": (p.get("stats") or {}).get("translated", 0), "linked": p["id"] in linked,
+                   "same_lang": (p.get("target_lang") or "ar") == self._tlang()}
+                  for p in projects.list_all() if p["id"] != self.project["id"]]
+        return {"ok": True, "projects": others}
+
+    def memory_link(self, ids: list) -> dict:
+        if not self.project:
+            return {"ok": False, "error": "افتح مشروعاً أولاً"}
+        known = {p["id"] for p in projects.list_all()}
+        self._pset_save(memory_from=[i for i in (ids or []) if i in known and i != self.project["id"]])
+        return self.memory_sources()
+
+    def _memory_fill(self, texts: list[str], retranslate: bool = False) -> int:
+        """Lines another linked project has translated the same way are taken from it (exact source
+        text) before any provider is asked. Written as «memory»; lines already translated here stay."""
+        ids = (self._pset("memory_from") or []) if self.project else []
+        if not ids or not texts:
+            return 0
+        tc = self._tc()
+        try:
+            have = {} if retranslate else tc.get_many(texts)
+            want = [t for t in texts if not (have.get(t) or "").strip()]
+            got = {}
+            for pid in ids:
+                if not want:
+                    break
+                db = projects.db_path(pid)
+                if not db.exists():
+                    continue
+                other = TranslationCache(path=db)
+                try:
+                    found = other.get_many(want)
+                    bad = other.with_status(list(found), "untranslated") | other.with_status(list(found), "needs_review")
+                finally:
+                    other.close()
+                for t, a in found.items():
+                    if a and a.strip() and a != t and t not in bad:
+                        got.setdefault(t, a)
+                want = [t for t in want if t not in got]
+            if got:
+                tc.set_lines(got, source="memory")
+                self.log(f"الذاكرة المشتركة: أُخذ {len(got)} سطراً من مشاريع أخرى")
+            return len(got)
+        finally:
+            tc.close()
+
+    def terms_from_project(self, pid: str) -> dict:
+        """The approved terms of another project that this one doesn't have yet."""
+        if not self.detection:
+            return {"ok": False, "error": "اختر لعبة أولاً"}
+        theirs, _ign = names.load(projects.pdir(pid) / "work")
+        mine = {n.src for n in self._names()}
+        entries = [{"src": n.src, "ar": n.ar, "kind": n.kind, "gender": n.gender, "approved": True,
+                    "whole_word": n.whole_word, "case": n.case, "standalone": n.standalone}
+                   for n in theirs if n.approved and n.ar and n.src not in mine]
+        if not entries:
+            return {"ok": False, "error": "لا مصطلحات جديدة معتمدة في ذلك المشروع"}
+        r = self.names_save(entries)
+        return {**r, "count": len(entries)}
 
     def translate_estimate(self, which="untranslated") -> dict:
         """Before translating: how much text, the tokens, the cost (from the prices the user typed)
