@@ -51,13 +51,16 @@ ENGINE_MODE = {"unreal": "none", "klei": "full", "langfolder": "rtl", "celeste":
 SUPPORTED = {"unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "unity_mono", "unity_il2cpp", "renpy"}
 # Engines whose Arabic text size can be set from Muarrib (percent of the default; 100 = as designed)
 # (Unity IL2CPP: XUnity's own font, no Muarrib plugin or font patching there)
-FONT_SIZE_ENGINES = {"renpy", "unity_mono", "klei", "langfolder", "celeste", "unreal"}
+FONT_SIZE_ENGINES = {"renpy", "unity_mono", "klei", "langfolder", "celeste", "unreal", "rpgmaker_mvmz", "unknown"}
 FONT_SIZE_MIN, FONT_SIZE_MAX = 50, 200
 # How Unity fonts get their Arabic merged; a new version merges every game's fonts again
 MERGE_VERSION = 2
 # Engines where the Arabic font can be chosen per game (Unity: UI.Text fonts and a TextMeshPro
 # atlas built from it). Unreal merges the chosen font into the game's fonts.
 FONT_ENGINES = {"unreal", "klei", "langfolder", "celeste", "renpy", "unity_mono", "unity_il2cpp"}
+# Engines whose fonts Muarrib finds as plain .ttf/.otf files in the game folder (core/loosefonts.py)
+LOOSE_FONT_ENGINES = {"rpgmaker_mvmz", "unknown"}
+FONT_ENGINES |= LOOSE_FONT_ENGINES
 # Engines with their own module (adapters/engines.py) bring their own settings
 for _m in engines.ALL:
     SUPPORTED.add(_m.KEY)
@@ -1594,6 +1597,7 @@ class Service:
                 tc.close()
             n = sum(1 for f in files if textfiles.apply(f, tr, mode, self.log))
             self.log(f"كُتبت {n} ملفات من {len(files)}.")
+            self._loose_fonts()
             if out_folder:
                 if out_folder.exists():
                     shutil.rmtree(out_folder)
@@ -1734,6 +1738,8 @@ class Service:
                 celeste.run(root, tr, mode, self.log, self.progress, stop, cache_only, exp, font_dir, text_scale=size)
             elif d.engine == "rpgmaker_mvmz":
                 rpgmaker.run(Path(d.extra["data_dir"]), tr, mode, self.log, self.progress, stop)
+                if not pseudo:
+                    self._loose_fonts()
             elif d.engine == "renpy":
                 renpy.run(root, tr, mode, self.log, self.progress, stop, cache_only, font_dir,
                           glossary_file=work / "glossary.json", text_scale=self._font_size() / 100)
@@ -1860,6 +1866,19 @@ class Service:
             def image_bytes(root, name):
                 return src.read(name)
         return _Adapter
+
+    def _loose_fonts(self) -> None:
+        """The Arabic letters in the game's own .ttf/.otf files, for engines Muarrib has no font step
+        for (RPG Maker MV/MZ, a game it doesn't know)."""
+        from .core import loosefonts
+        if not self.detection or not langs.arabic_script(self._tlang()):
+            return
+        self._display_sync()
+        try:
+            loosefonts.merge(Path(self.detection.root), unity_fonts.arabic_ttf(self._game_font()),
+                             self._font_size() / 100, self.log)
+        except Exception as e:  # noqa: BLE001 - fonts never stop the texts from being written
+            self.log(f"تعذّر دمج الحروف في خطوط اللعبة: {e}")
 
     def _draw_images(self, tr, cache_only: bool) -> None:
         """Engines without their own image step: the approved images get their Arabic drawn and
@@ -2584,7 +2603,7 @@ class Service:
                 "target_lang": self._tlang(), "modes": list(display.TEXT_MODES),
                 "applies": {"text": engine != "renpy", "font": engine in FONT_ENGINES,
                             "size": engine in FONT_SIZE_ENGINES, "guess": bool(mod and hasattr(mod, "display_mode")),
-                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono"),
+                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono") or engine in LOOSE_FONT_ENGINES,
                             "metrics": engine in FONT_ENGINES and engine != "renpy",
                             "direction": engine == "unity_mono"},
                 "game_fonts": self._game_font_files(), **self.font_list(),

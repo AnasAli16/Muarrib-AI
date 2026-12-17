@@ -119,3 +119,31 @@ class Godot(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LooseFonts(unittest.TestCase):
+    def test_merge_and_skip(self):
+        import shutil
+        from muarrib.core import display, loosefonts
+        changa = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "www" / "fonts").mkdir(parents=True)
+            from fontTools import subset  # a Latin-only game font: Changa without its Arabic
+            from fontTools.ttLib import TTFont
+            f = TTFont(str(changa))
+            sub = subset.Subsetter()
+            sub.populate(unicodes=range(0x20, 0x7F))
+            sub.subset(f)
+            f.save(str(root / "www" / "fonts" / "game.ttf"))
+            shutil.copy(changa, root / "www" / "fonts" / "arabic.ttf")  # has Arabic: left as is
+            self.assertEqual(loosefonts.merge(root, changa, 1.0, log=lambda *_: None), 1)
+            self.assertTrue((root / "www" / "fonts" / "game.ttf.muarrib.bak").is_file())
+            self.assertFalse((root / "www" / "fonts" / "arabic.ttf.muarrib.bak").exists())
+            from muarrib.core import fontmerge
+            self.assertTrue(fontmerge.has_arabic(root / "www" / "fonts" / "game.ttf"))
+            try:
+                display.set_current({"font_actions": {"game.ttf": "skip"}})
+                self.assertEqual(loosefonts.merge(root, changa, 1.0, log=lambda *_: None), 0)
+            finally:
+                display.set_current({})
