@@ -1240,5 +1240,9 @@ window.I18N.en = {
   "at.desc.tag": "Puts a tag around the whole line, or around every occurrence of a word or phrase you type (outside codes). Pick a ready tag or type any markup.",
   "at.open": "Opening tag, e.g. <b>",
   "at.close": "Closing tag, e.g. </b>",
-  "at.match": "Word or phrase (empty = the whole line)"
+  "at.match": "Word or phrase (empty = the whole line)",
+  "ac.warn": "This game has an anti-cheat system ({names}). Changing its files may stop it running or get your online account banned. Arabize it for offline play only, at your own risk.",
+  "sv.done": "The saves were copied before the first Arabization to: {path}",
+  "sv.none": "No saves found for this game before the first Arabization.",
+  "sv.open": "Open the copy"
 };

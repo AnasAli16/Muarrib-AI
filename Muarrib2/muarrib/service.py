@@ -287,6 +287,8 @@ class Service:
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
                 "images_supported": True,  # every engine: its own images, or core/gameimages
+                "anticheat": self._anticheat(),
+                "saves_backup": self._pset("saves_backup") if self.project else "",
                 "unity_pretranslate": d.engine.startswith("unity") and (cuphead.is_cuphead(Path(d.root))
                                                                        or bool(i2loc.find(Path(d.root)))),
                 "needs_aes": d.engine == "unreal",
@@ -1698,6 +1700,7 @@ class Service:
             exp.mkdir(parents=True, exist_ok=True)
 
         def job():
+            self._backup_saves_once()
             if pseudo:
                 from .core.pseudo import PseudoTranslator
                 tr = PseudoTranslator(self._settings(), self._work() / "pseudo")
@@ -1870,6 +1873,33 @@ class Service:
             def image_bytes(root, name):
                 return src.read(name)
         return _Adapter
+
+    def _anticheat(self) -> list[str]:
+        from .core import safety
+        try:
+            return safety.anticheats(Path(self.detection.root)) if self.detection else []
+        except OSError:
+            return []
+
+    def _backup_saves_once(self) -> None:
+        """The first time Muarrib writes into this project's game: a copy of the player's saves
+        (in the project's folder, never inside the game)."""
+        from .core import safety
+        if not self.project or self._pset("saves_backup") or not self.detection:
+            return
+        try:
+            d = self.detection
+            out = safety.backup_saves(safety.save_dirs(Path(d.root), d.engine), self._work() / "saves_backup", self.log)
+            self._pset_save(saves_backup=str(out) if out else "none")
+        except Exception as e:  # noqa: BLE001 - a copy that fails never stops the Arabization
+            self.log(f"تعذّر نسخ ملفات الحفظ: {e}")
+
+    def saves_open(self) -> dict:
+        p = self._pset("saves_backup") if self.project else ""
+        if not p or p == "none" or not Path(p).is_dir():
+            return {"ok": False, "error": "لا نسخة لملفات الحفظ"}
+        os.startfile(p)
+        return {"ok": True}
 
     def _loose_fonts(self) -> None:
         """The Arabic letters in the game's own .ttf/.otf files, for engines Muarrib has no font step

@@ -45,6 +45,10 @@
   والترجمة العكسية `back_translate` (بذاكرة مؤقتة `_one_off` فلا يُمس المشروع)، تقدير التكلفة `core/estimate.py` (الأسعار يكتبها
   المستخدم `settings.prices`، السرعة تُقاس `settings.speeds`)، النص الوهمي `core/pseudo.py` (`arabize(pseudo=True)`)، النصوص الثابتة
   `gamelog.seen_texts` + `cache.append_order`، والذاكرة المشتركة `settings.memory_from` (`_memory_fill` قبل الترجمة، المصدر «memory»).
+- **المرحلة 16:** الصور لكل محرك `core/gameimages.py` (`source_for`: Loose، RpgMakerMV بمفتاح System.json، RenpySource يكتب فوق
+  الأرشيف ويسجّل في `muarrib_images.json`، GodotSource تُكتب داخل `godot.run`، UnitySource بأسماء `ملف~id~اسم.png`)؛ `_images_module`
+  يلفّها بواجهة Tyrano. الخطوط السائبة `core/loosefonts.py` (`LOOSE_FONT_ENGINES`)، كتالوج Unity `core/unitycatalog.py`، `locres.merge`،
+  و`core/safety.py` (نسخ الحفظ مرة لكل مشروع `settings.saves_backup`، ومضاد الغش في معلومات اللعبة).
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`

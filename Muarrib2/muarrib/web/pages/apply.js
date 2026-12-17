@@ -41,6 +41,7 @@ Pages.apply = {
       if (r?.ok) { this.server = r.server; this.renderServer(); }
     };
     $("#apClear").onclick = () => this.dataDialog();
+    $("#apSavesOpen").onclick = () => call("saves_open");
     $("#apPseudo").onclick = async () => {
       if (App.busy) return toast(t("status.busyNow"), "err");
       const yes = await ask({ title: t("ps.title"), text: t("ps.text"), yes: t("ps.yes"), icon: "ruler" });
@@ -75,6 +76,13 @@ Pages.apply = {
     $("#apFilesCard").classList.toggle("hidden", r.known);
     this.renderMethods();
     this.renderGame();
+    const g = App.game || {};
+    $("#apAnticheat").classList.toggle("hidden", !(g.anticheat || []).length);
+    $("#apAnticheatText").textContent = t("ac.warn", { names: (g.anticheat || []).join("، ") });
+    const sb = g.saves_backup || "";
+    $("#apSaves").classList.toggle("hidden", !sb);
+    $("#apSavesText").textContent = sb === "none" ? t("sv.none") : t("sv.done", { path: sb });
+    $("#apSavesOpen").classList.toggle("hidden", !sb || sb === "none");
     this.renderServer();
     if (!r.known && !this.files.length) this.scanFiles();
   },
@@ -133,7 +141,9 @@ Pages.apply = {
   },
   async apply() {
     if (App.busy) return toast(t("status.busyNow"), "err");
-    const yes = await ask({ title: t("apply.confirmTitle"), text: t("apply.confirmText"), yes: t("apply.apply"), icon: "gamepad-2" });
+    const ac = App.game?.anticheat || [];
+    const yes = await ask({ title: t("apply.confirmTitle"), text: (ac.length ? t("ac.warn", { names: ac.join("، ") }) + "\n\n" : "") + t("apply.confirmText"),
+      yes: t("apply.apply"), icon: ac.length ? "triangle-alert" : "gamepad-2", danger: !!ac.length });
     if (!yes) return;
     const folder = this.chosen === "folder";
     call("arabize", true, false, this.chosen, folder ? $("#apOut").value.trim() : "", folder ? $("#apKeep").checked : true);
