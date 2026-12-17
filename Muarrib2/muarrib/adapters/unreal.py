@@ -268,15 +268,21 @@ def build_translated(files: list[Path], translations: dict[str, str], mode: str,
                      stage_dir: Path, log) -> list[tuple[Path, str]]:
     """Write translated copies into stage_dir. Returns [(staged_file, in_pak_path)]."""
     staged = []
+    # the same file in several paks (base game, DLC, patches): merged into one, or the mod pak would
+    # replace all of them with only the last one's texts
+    groups: dict[str, list[Path]] = {}
     for f in files:
-        loc = locres.read(f)
+        groups.setdefault(mount_relative(f), []).append(f)
+    for rel, fs in groups.items():
+        loc = locres.read(fs[0]) if len(fs) == 1 else locres.merge([locres.read(x) for x in sorted(fs)])
+        if len(fs) > 1:
+            log(f"{rel}: دُمجت {len(fs)} نسخ من حزم مختلفة")
         changed = 0
         for _, e in loc.entries():
             ar = translations.get(e.text)
             if ar:
                 e.text = arabic.prepare(ar, mode)
                 changed += 1
-        rel = mount_relative(f)
         if not changed:
             continue  # don't override files we didn't translate
         dst = stage_dir / rel

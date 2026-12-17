@@ -1772,6 +1772,10 @@ class Service:
                     self._draw_images(tr, cache_only)
                 except Exception as e:  # noqa: BLE001 - images never stop the texts from being written
                     self.log(f"تعذّر رسم الصور: {e}")
+            if d.engine.startswith("unity"):
+                from .core import unitycatalog
+                if unitycatalog.changed_bundles(root):  # Addressables: let the game accept changed bundles
+                    unitycatalog.unlock(root, self.log)
             if exp:
                 os.startfile(exp)
             if out_folder:

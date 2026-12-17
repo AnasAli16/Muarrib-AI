@@ -147,3 +147,40 @@ class LooseFonts(unittest.TestCase):
                 self.assertEqual(loosefonts.merge(root, changa, 1.0, log=lambda *_: None), 0)
             finally:
                 display.set_current({})
+
+
+class UnityCatalog(unittest.TestCase):
+    def test_crc_names_renamed(self):
+        import base64
+        from muarrib.core import unitycatalog
+        extra = b"\x00\x01" + b'{"m_Hash":"ab","m_Crc":123456,"m_BundleSize":5}' + "m_Crc".encode("utf-16-le")
+        cat = {"m_InternalIds": ["a.bundle"], "m_ExtraDataString": base64.b64encode(extra).decode()}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            aa = root / "Game_Data" / "StreamingAssets" / "aa"
+            (aa / "StandaloneWindows64").mkdir(parents=True)
+            (aa / "catalog.json").write_text(json.dumps(cat), encoding="utf-8")
+            (aa / "catalog.hash").write_text("old", encoding="utf-8")
+            self.assertFalse(unitycatalog.changed_bundles(root))
+            (aa / "StandaloneWindows64" / "fonts.bundle.muarrib.bak").write_bytes(b"x")
+            self.assertTrue(unitycatalog.changed_bundles(root))
+            self.assertEqual(unitycatalog.unlock(root, log=lambda *_: None), 2)
+            new = json.loads((aa / "catalog.json").read_text(encoding="utf-8"))
+            raw = base64.b64decode(new["m_ExtraDataString"])
+            self.assertNotIn(b"m_Crc", raw)
+            self.assertEqual(len(raw), len(extra))  # same length: nothing else moved
+            self.assertNotEqual((aa / "catalog.hash").read_text(encoding="utf-8"), "old")
+            self.assertTrue((aa / "catalog.json.muarrib.bak").is_file())
+            self.assertEqual(unitycatalog.unlock(root, log=lambda *_: None), 2)  # again: from the original
+
+
+class LocresMerge(unittest.TestCase):
+    def test_later_pak_wins_and_keys_join(self):
+        from muarrib.adapters import locres
+        E, N, L = locres.Entry, locres.Namespace, locres.LocRes
+        base = L(2, [N("UI", 1, [E("a", 1, 1, "Start"), E("b", 2, 2, "Quit")])])
+        dlc = L(3, [N("UI", 1, [E("b", 2, 3, "Exit")]), N("DLC", 9, [E("c", 3, 4, "New area")])])
+        m = locres.merge([base, dlc])
+        self.assertEqual(m.version, 3)
+        self.assertEqual([(ns.name, e.key, e.text) for ns, e in m.entries()],
+                         [("UI", "a", "Start"), ("UI", "b", "Exit"), ("DLC", "c", "New area")])

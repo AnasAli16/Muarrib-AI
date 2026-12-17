@@ -81,6 +81,28 @@ def _i32(f) -> int:
 
 
 # --------------------------------------------------------------------------- read
+def merge(locs: list[LocRes]) -> LocRes:
+    """Several .locres files of the same path (the base game's and a DLC or patch pak's) as one:
+    every namespace and key of all of them; for a key in more than one, the later file wins (the
+    pak Unreal mounts last). Its version is the newest of them."""
+    out = LocRes(max(l.version for l in locs), [])
+    by_ns: dict[str, Namespace] = {}
+    for loc in locs:
+        for ns in loc.namespaces:
+            mine = by_ns.get(ns.name)
+            if mine is None:
+                mine = by_ns[ns.name] = Namespace(ns.name, ns.hash, [])
+                out.namespaces.append(mine)
+            keys = {e.key: i for i, e in enumerate(mine.entries)}
+            for e in ns.entries:
+                if e.key in keys:
+                    mine.entries[keys[e.key]] = e
+                else:
+                    keys[e.key] = len(mine.entries)
+                    mine.entries.append(e)
+    return out
+
+
 def read(path: str | Path) -> LocRes:
     data = Path(path).read_bytes()
     f = io.BytesIO(data)
