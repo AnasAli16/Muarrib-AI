@@ -763,3 +763,6 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .dp-apply { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .dp-codes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-top: 6px; }
 .dp-prof { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+/* image names of any engine can be long paths (Godot .ctex, Unity file~id~name) */
+#page-images .page-body, #page-images .page-body * { min-width: 0; }
+#page-images .page-body { overflow-wrap: anywhere; }

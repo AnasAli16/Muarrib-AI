@@ -283,7 +283,7 @@ class Service:
                 "mode": ENGINE_MODE.get(d.engine, "full"), "installed": self._installed(),
                 "cached": self._cached_count(),
                 "is_unity": d.engine.startswith("unity"),
-                "images_supported": hasattr(engines.by_key(d.engine), "list_images"),
+                "images_supported": True,  # every engine: its own images, or core/gameimages
                 "unity_pretranslate": d.engine.startswith("unity") and (cuphead.is_cuphead(Path(d.root))
                                                                        or bool(i2loc.find(Path(d.root)))),
                 "needs_aes": d.engine == "unreal",
@@ -1761,6 +1761,11 @@ class Service:
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).run(root, engines.Ctx(
                     tr, mode, self.log, self.progress, stop, cache_only, font_dir, size, work, fixed))
+            if not pseudo:
+                try:
+                    self._draw_images(tr, cache_only)
+                except Exception as e:  # noqa: BLE001 - images never stop the texts from being written
+                    self.log(f"تعذّر رسم الصور: {e}")
             if exp:
                 os.startfile(exp)
             if out_folder:
@@ -1828,9 +1833,51 @@ class Service:
     # boxes -> the model reads each box (text + kind) and it is translated -> the user approves the
     # text -> it is drawn into the game by «apply saved translations». images.json keeps it all.
     def _images_module(self):
+        """What reads the game's images: the engine's own (Tyrano), else core/gameimages for any engine
+        (loose files, RPG Maker MV/MZ img/, Ren'Py archives)."""
         d = self.detection
-        m = engines.by_key(d.engine) if d else None
-        return m if m and hasattr(m, "list_images") else None
+        if not d:
+            return None
+        m = engines.by_key(d.engine)
+        if m and hasattr(m, "list_images"):
+            return m
+        from .core import gameimages
+        src = gameimages.source_for(d.engine, Path(d.root), d.extra)
+
+        from .adapters import tyrano
+
+        class _Adapter:  # the module interface the images page uses (stages and drawing: Tyrano's)
+            source = src
+            STAGES = tyrano.STAGES
+            edit_path = staticmethod(tyrano.edit_path)
+            render_image = staticmethod(tyrano.render_image)
+
+            @staticmethod
+            def list_images(root):
+                return src.list()
+
+            @staticmethod
+            def image_bytes(root, name):
+                return src.read(name)
+        return _Adapter
+
+    def _draw_images(self, tr, cache_only: bool) -> None:
+        """Engines without their own image step: the approved images get their Arabic drawn and
+        written back (in place with a backup, or loose next to an archive)."""
+        from .core import gameimages
+        from .adapters import unity_fonts
+        m = self._images_module()
+        src = getattr(m, "source", None)
+        data = self._images_data()
+        if not src or not data or src.kind == "godot":  # Godot draws its own, inside its pack
+            return
+        texts = gameimages.image_texts(data)
+        got = tr.translate_all(texts, self.progress, self._stop.is_set, cache_only) if texts else {}
+        ttf = unity_fonts.arabic_ttf(self._game_font())
+        drawn = gameimages.changes(src, data, got, ttf, self.log, self._work())
+        if drawn:
+            src.write(drawn)
+            self.log(f"رُسمت العربية في {len(drawn)} صورة")
 
     def _images_file(self) -> Path:
         return self._work() / "images.json"
@@ -2157,6 +2204,8 @@ class Service:
                     backup.rename(data)
             elif engines.by_key(d.engine):
                 engines.by_key(d.engine).remove(root, self.log)
+            from .core import gameimages
+            gameimages.remove_added(root, self.log)
             # any original still beside its Arabic version goes back too (one button undoes everything)
             n = 0
             for _r, cur, bak in packager.collect(d).patched:

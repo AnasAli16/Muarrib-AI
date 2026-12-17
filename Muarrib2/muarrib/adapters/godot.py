@@ -298,12 +298,41 @@ def run(root: Path, ctx) -> int:
     work.mkdir(parents=True, exist_ok=True)
     changes.update(merge_fonts(pk, getattr(ctx, "font_file", None), getattr(ctx, "size", 1.0) or 1.0,
                                work / "godot", ctx.log))
+    changes.update(_images(root, pk, ctx, work))
     tmp = pack.with_name(pack.name + ".muarrib.tmp")
     gp.patch(orig, tmp, changes)
     tmp.replace(pack)
     integrity.record(pack)
     ctx.log(f"كُتبت العربية مكان الإنجليزية: {written} نصاً. اختر English في اللعبة.")
     return written
+
+
+def _images(root: Path, pk, ctx, work: Path) -> dict[str, bytes]:
+    """The textures whose text the user approved on the images page, drawn in Arabic (the pack is
+    rebuilt once, with the texts and fonts)."""
+    import json
+    from ..core import gameimages
+    from . import unity_fonts
+    f = work / "images.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    except ValueError:
+        data = {}
+    if not data:
+        return {}
+    src = gameimages.GodotSource(root, pk)
+    texts = gameimages.image_texts(data)
+    tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
+    drawn = gameimages.changes(src, data, tr, unity_fonts.arabic_ttf(getattr(ctx, "font_file", None)), ctx.log, work)
+    out = {}
+    for name, png in drawn.items():
+        try:
+            out[name] = src.encode(name, png)
+        except Exception as e:  # noqa: BLE001
+            ctx.log(f"تعذّر كتابة الصورة {name}: {e}")
+    if out:
+        ctx.log(f"رُسمت العربية في {len(out)} صورة")
+    return out
 
 
 def remove(root: Path, log=print) -> bool:

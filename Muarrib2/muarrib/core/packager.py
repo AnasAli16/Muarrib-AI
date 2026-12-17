@@ -87,6 +87,8 @@ def collect(detection) -> ModFiles:
         m = engines.by_key(d.engine)
         if m:
             adds += m.added_paths(g)
+    from . import gameimages  # images Muarrib drew and added (Ren'Py: loose over an archive)
+    adds += gameimages.added_paths(g)
     for p in adds:
         if p.exists():
             _add_tree(mf, p, g)
