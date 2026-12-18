@@ -11,7 +11,8 @@ Pages.installer = {
     $("#btnBuild").onclick = () => {
       if (App.busy) return toast(t("status.busyNow"), "err");
       $("#inResult").classList.add("hidden");
-      call("build_installer", $("#inTitle").value.trim(), $("#inAuthor").value.trim(), $("#inNotes").value.trim(), $("#inOut").value.trim());
+      call("build_installer", $("#inTitle").value.trim(), $("#inAuthor").value.trim(), $("#inNotes").value.trim(), $("#inOut").value.trim(),
+        $("#inVersion").value.trim(), $("#inCredits").value);
     };
     $("#inReveal").onclick = () => this.path && call("reveal", this.path);
     on("done:installer", (e) => {
@@ -42,6 +43,10 @@ Pages.installer = {
       ${r.template ? "" : `<div class="alert warn" style="margin-top:10px">${icon("triangle-alert")}<div>${esc(t("in.noTemplate"))}</div></div>`}`;
     if (!r.template) $("#btnBuild").disabled = true;
     if (!$("#inTitle").value) $("#inTitle").value = r.default_title;
+    const sv = r.saved || {};
+    if (!$("#inVersion").value && sv.version) $("#inVersion").value = sv.version;
+    if (!$("#inCredits").value && sv.credits) $("#inCredits").value = sv.credits;
+    if (!$("#inAuthor").value && sv.author) $("#inAuthor").value = sv.author;
     if (!$("#inOut").value) $("#inOut").value = r.default_out;
   },
 };

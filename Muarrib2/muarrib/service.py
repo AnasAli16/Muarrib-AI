@@ -4386,17 +4386,25 @@ class Service:
         name = self._game_name()
         return {"ok": True, "added": len(mf.added), "patched": [c.name for _, c, _ in mf.patched],
                 "size_kb": size // 1024, "template": packager.TEMPLATE.is_file(),
-                "default_title": f"تعريب {name}",
+                "default_title": f"تعريب {name}", "saved": (self._pset("installer") or {}) if self.project else {},
                 "default_out": str(OUTPUT_DIR / f"{name} - Arabic Setup.exe")}
 
-    def build_installer(self, title: str, author: str = "", notes: str = "", out: str = "") -> dict:
+    def build_installer(self, title: str, author: str = "", notes: str = "", out: str = "",
+                        version: str = "", credits: str = "") -> dict:
         if not self.detection:
             return {"ok": False, "error": "اختر لعبة أولاً"}
         out_path = Path(out) if out else OUTPUT_DIR / f"{self._game_name()} - Arabic Setup.exe"
 
         def job():
+            from .adapters import renpy as _rp
+            if self.detection.engine == "renpy":
+                _rp.set_live(Path(self.detection.root), False)  # live editing's developer mode never ships
+                if self.project:
+                    self._pset_save(live=False)
+            if self.project:
+                self._pset_save(installer={"version": version, "credits": credits, "author": author})
             p = packager.build(self.detection, out_path, title or f"تعريب {self._game_name()}", author, notes,
-                               self.log, self.progress)
+                               self.log, self.progress, version, credits)
             return {"path": str(p)}
         return self._bg("installer", job)
 

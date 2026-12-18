@@ -1254,5 +1254,9 @@ window.I18N.en = {
   "live.onRenpy": "Live editing on: after a change press Shift+R in the game (developer mode on for now)",
   "live.onUnity": "Live editing on: after a change press Alt+R in the game so XUnity reloads the translation",
   "live.off": "Live editing off",
-  "live.written": "Written into the game: press {key} there"
+  "live.written": "Written into the game: press {key} there",
+  "in.version": "Translation version",
+  "in.credits": "Credits (shown to the player after installing)",
+  "in.creditsPh": "Translation: name, name\nReview: name\nFonts and images: name",
+  "in.creditsHint": "One line per role: «role: names». The installer shows the version and build date, refuses a different game version, and warns the player if the game updated after installing."
 };

@@ -53,3 +53,24 @@ class Live(unittest.TestCase):
             self.assertNotIn(f, renpy.added_paths(root))  # never shipped to players
             renpy.remove(root, log=lambda *_: None)
             self.assertFalse(f.exists())
+
+
+class Installer(unittest.TestCase):
+    def test_updated_game_is_noticed(self):
+        import hashlib
+        import importlib.util
+        import json
+        spec = importlib.util.spec_from_file_location("setup_app", Path(__file__).resolve().parents[1] / "installer" / "setup_app.py")
+        app = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(app)
+        with tempfile.TemporaryDirectory() as d:
+            game = Path(d)
+            (game / "data.pak").write_bytes(b"arabic")
+            m = {"patch": [{"root": "game", "path": "data.pak", "from": "x",
+                            "to": hashlib.sha256(b"arabic").hexdigest()}]}
+            self.assertEqual(app.installed_state(game, m), "")
+            (game / app.BACKUP_DIR).mkdir()
+            (game / app.BACKUP_DIR / app.STATE).write_text(json.dumps({}), encoding="utf-8")
+            self.assertEqual(app.installed_state(game, m), "ok")
+            (game / "data.pak").write_bytes(b"new game version")
+            self.assertEqual(app.installed_state(game, m), "updated")

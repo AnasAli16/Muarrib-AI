@@ -130,8 +130,22 @@ def find_hints(detection) -> dict:
     return {"steam_folder": steam_dir or g.name, "marker": exes[0] if exes else ""}
 
 
+def parse_credits(text: str) -> list[dict]:
+    """«role: names» per line (a line without «:» is names only) -> [{role, names}]."""
+    out = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        role, sep, names = line.partition(":")
+        if not sep:
+            role, sep, names = line.partition("：")
+        out.append({"role": role.strip(), "names": names.strip()} if sep else {"role": "", "names": line})
+    return out
+
+
 def build(detection, out_exe: Path, title: str, author: str = "", notes: str = "", log=print,
-          progress=None) -> Path:
+          progress=None, version: str = "", credits: str = "") -> Path:
     import bsdiff4
     if not TEMPLATE.is_file():
         raise RuntimeError("قالب برنامج التثبيت غير موجود. شغّل tools/build_installer.bat مرة واحدة.")
@@ -139,7 +153,10 @@ def build(detection, out_exe: Path, title: str, author: str = "", notes: str = "
     if not mf.added and not mf.patched:
         raise RuntimeError("لا يوجد تعريب مثبت في هذه اللعبة لتحويله. عرّب اللعبة أولاً.")
     g = Path(detection.root)
+    import datetime
     manifest = {"format": 1, "title": title, "author": author, "notes": notes,
+                "version": (version or "").strip(), "built": datetime.date.today().isoformat(),
+                "credits": parse_credits(credits),
                 "game": find_hints(detection), "add": [], "patch": []}
     buf = io.BytesIO()
     total = len(mf.added) + len(mf.patched)

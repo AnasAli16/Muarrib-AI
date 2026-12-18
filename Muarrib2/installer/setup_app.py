@@ -157,6 +157,22 @@ def install(game: Path, log) -> None:
     log("تم تثبيت التعريب ✓")
 
 
+def installed_state(game: Path, m: dict) -> str:
+    """"" not installed; "ok" installed and the game's files are as the Arabization left them;
+    "updated" installed, but the game updated (or Steam repaired its files) since."""
+    if not (game / BACKUP_DIR / STATE).exists():
+        return ""
+    for e in m.get("patch", []):
+        target = resolve(e["root"], game) / e["path"]
+        if target.is_file() and e.get("to") and sha(target) != e["to"]:
+            return "updated"
+    return "ok"
+
+
+def parse_credits(m: dict) -> list[tuple[str, str]]:
+    return [(c.get("role", ""), c.get("names", "")) for c in m.get("credits", []) if c.get("names")]
+
+
 def uninstall(game: Path, log) -> None:
     bdir = game / BACKUP_DIR
     sf = bdir / STATE
@@ -218,6 +234,9 @@ class App(tk.Tk):
         f.pack(fill="both", expand=True)
         ttk.Label(f, text=title, style="H.TLabel", anchor="e").pack(fill="x")
         sub = "صُنع بواسطة مُعرّب" + (f" — {self.m['author']}" if self.m.get("author") else "")
+        if self.m.get("version") or self.m.get("built"):
+            sub += "   ·   " + "  ".join(x for x in (f"الإصدار {self.m['version']}" if self.m.get("version") else "",
+                                                     self.m.get("built", "")) if x)
         ttk.Label(f, text=sub, style="S.TLabel", anchor="e").pack(fill="x", pady=(2, 14))
         if self.m.get("notes"):
             ttk.Label(f, text=self.m["notes"], anchor="e", justify="right", wraplength=570).pack(fill="x", pady=(0, 10))
@@ -238,6 +257,8 @@ class App(tk.Tk):
         self.b_install.pack(side="right")
         self.b_remove = ttk.Button(btns, text="إلغاء التثبيت", command=lambda: self.run(uninstall))
         self.b_remove.pack(side="right", padx=8)
+        if parse_credits(self.m):
+            ttk.Button(btns, text="شكر وتقدير", command=self.show_credits).pack(side="left")
         self.refresh_state()
 
     def browse(self):
@@ -248,8 +269,26 @@ class App(tk.Tk):
 
     def refresh_state(self):
         g = Path(self.path.get()) if self.path.get() else None
-        if g and (g / BACKUP_DIR / STATE).exists():
+        st = installed_state(g, self.m) if g and g.is_dir() else ""
+        if st == "ok":
             self.status.config(text="التعريب مثبت في هذه اللعبة.")
+        elif st == "updated":
+            self.status.config(text="تحدّثت اللعبة (أو أصلح Steam ملفاتها) بعد تثبيت التعريب، فبعضه لم يعد يعمل. "
+                                    "ألغِ التثبيت ثم ثبّت نسخة التعريب التي تناسب إصدار اللعبة الجديد.")
+
+    def show_credits(self):
+        w = tk.Toplevel(self)
+        w.title("شكر وتقدير")
+        w.configure(bg="#14161c")
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=22)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="شكر وتقدير", style="H.TLabel", anchor="center").pack(fill="x", pady=(0, 12))
+        for role, names in parse_credits(self.m):
+            if role:
+                ttk.Label(f, text=role, style="S.TLabel", anchor="center").pack(fill="x", pady=(8, 0))
+            ttk.Label(f, text=names, anchor="center", justify="center", wraplength=460).pack(fill="x")
+        ttk.Button(f, text="إغلاق", command=w.destroy).pack(pady=(16, 0))
 
     def log(self, text: str):
         self.after(0, lambda: self.status.config(text=text))
@@ -279,6 +318,8 @@ class App(tk.Tk):
                 if err:
                     self.status.config(text="")
                     msg(self.title(), err, True)
+                elif fn is install and parse_credits(self.m):
+                    self.show_credits()  # thanks to the team once it is installed
             self.after(0, finish)
         threading.Thread(target=work, daemon=True).start()
 
