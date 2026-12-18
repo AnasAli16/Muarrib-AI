@@ -50,7 +50,7 @@ class TextFiles(unittest.TestCase):
 class Methods(unittest.TestCase):
     def test_each_engine_has_a_working_method(self):
         for eng in ("unreal", "klei", "langfolder", "celeste", "rpgmaker_mvmz", "rpgmaker_old", "renpy", "tyrano",
-                    "gettext", "godot", "unity_mono", "unknown"):
+                    "gettext", "godot", "switch", "unity_mono", "unknown"):
             ms = {m["id"]: m for m in methods.for_engine(eng)}
             self.assertTrue(ms["inject"]["works"] or ms["replace"]["works"], eng)
             self.assertTrue(all(m["desc"] for m in ms.values()), eng)

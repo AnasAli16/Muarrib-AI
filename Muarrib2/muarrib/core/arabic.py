@@ -67,6 +67,10 @@ def _classify(tok: str) -> tuple[bool, str] | None:
     m = _BRACE_OPEN_RE.match(tok)
     if m:
         return False, "{" + (m.group(1) or m.group(2)).lower()
+    # MSBT (Nintendo) tags: {E:group.type:params} opens, {F:group.type} closes the same tag
+    m = re.fullmatch(r"\{([EF]):(\d+\.\d+)(?::[0-9a-f]*)?\}", tok)
+    if m:
+        return m.group(1) == "F", "{msbt:" + m.group(2)
     # RPG Maker text colour: \C[n] starts a colour, \C[0] goes back to normal
     m = re.fullmatch(r"\\[Cc]\[(\d+)\]", tok)
     if m:

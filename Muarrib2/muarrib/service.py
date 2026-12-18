@@ -302,6 +302,7 @@ class Service:
                 info["integrity"] = integrity.check(Path(d.root))
             except Exception:  # noqa: BLE001
                 pass
+        if d.engine in ("unity_mono", "unity_il2cpp"):
             info["unity_kind"] = unity_setup.detect(Path(d.root)).label
             if info["unity_pretranslate"]:
                 info["method"] = ("ترجمة مسبقة لكل نصوص اللعبة داخل ملفاتها، مع حروف عربية تُضاف لخطوط اللعبة "
@@ -1777,7 +1778,7 @@ class Service:
         work = self._work()
         game_font = self._game_font()
         # the font chosen for this game (one file), else the fonts folder (Changa by weight)
-        font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else None)
+        font_dir = game_font or (Path(c["font_dir"]) if c.get("font_dir") else FONTS_DIR)  # default: Changa
         if game_font:
             self.log(f"خط هذه اللعبة: {game_font.stem}")
         size = self._font_size() / 100  # the Arabic text size chosen for this game (1.0 = default)
@@ -2724,7 +2725,7 @@ class Service:
                 "target_lang": self._tlang(), "modes": list(display.TEXT_MODES),
                 "applies": {"text": engine != "renpy", "font": engine in FONT_ENGINES,
                             "size": engine in FONT_SIZE_ENGINES, "guess": bool(mod and hasattr(mod, "display_mode")),
-                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono") or engine in LOOSE_FONT_ENGINES,
+                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono", "switch") or engine in LOOSE_FONT_ENGINES,
                             "metrics": engine in FONT_ENGINES and engine != "renpy",
                             "direction": engine == "unity_mono"},
                 "game_fonts": self._game_font_files(), **self.font_list(),
