@@ -684,7 +684,26 @@ def added_paths(root: Path) -> list[Path]:
     return [g / "tl" / LANG, g / SETUP_FILE, g / (SETUP_FILE + "c"), g / FONT_FILE, g / OLD_FONT_FILE]
 
 
+LIVE_FILE = "muarrib_live.rpy"  # live editing: developer mode, so Shift+R reloads the translation
+
+
+def set_live(root: Path, on: bool) -> None:
+    """Live editing on: Ren'Py's developer mode (Shift+R reloads the scripts and translations while
+    playing). Never shipped to players: not among added_paths, and removed when live editing ends."""
+    g = game_dir(Path(root))
+    f = g / LIVE_FILE
+    if on:
+        f.write_text("# Muarrib: live editing. Shift+R reloads the translation. Muarrib removes this file when\n"
+                     "# live editing is turned off or the Arabization is removed.\n"
+                     "init 1600 python:\n    config.developer = True\n", encoding="utf-8")
+    else:
+        for p in (f, g / (LIVE_FILE + "c")):
+            if p.is_file():
+                p.unlink()
+
+
 def remove(root: Path, log=print) -> None:
+    set_live(root, False)
     for p in added_paths(root):
         if p.is_dir():
             shutil.rmtree(p)

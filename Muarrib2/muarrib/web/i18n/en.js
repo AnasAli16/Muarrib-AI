@@ -1247,5 +1247,12 @@ window.I18N.en = {
   "sv.open": "Open the copy",
   "upd.title": "The game's texts changed",
   "upd.text": "Since the last extraction: {added} new or changed texts, and {removed} texts no longer in the game.\n{changed} changed a little and got their old translation as a suggestion, now «needs review» with a note holding the old text.\n{fresh} texts are entirely new, without a translation.\nTranslations of unchanged lines stay as they were.",
-  "upd.review": "Show what needs review"
+  "upd.review": "Show what needs review",
+  "live.start": "Live editing",
+  "live.stop": "Stop live editing",
+  "live.tip": "Each translation you change is written into the game at once while you play",
+  "live.onRenpy": "Live editing on: after a change press Shift+R in the game (developer mode on for now)",
+  "live.onUnity": "Live editing on: after a change press Alt+R in the game so XUnity reloads the translation",
+  "live.off": "Live editing off",
+  "live.written": "Written into the game: press {key} there"
 };

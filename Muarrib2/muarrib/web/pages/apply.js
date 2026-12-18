@@ -42,6 +42,11 @@ Pages.apply = {
     };
     $("#apClear").onclick = () => this.dataDialog();
     $("#apSavesOpen").onclick = () => call("saves_open");
+    $("#apLive").onclick = async () => {
+      const r = await call("live_set", !this.live?.on);
+      if (r?.ok) { this.live = r; this.renderLive(); toast(t(r.on ? (r.engine === "renpy" ? "live.onRenpy" : "live.onUnity") : "live.off"), "ok"); }
+    };
+    on("live", (e) => toast(t("live.written", { key: e.key }), "ok"));
     $("#apPseudo").onclick = async () => {
       if (App.busy) return toast(t("status.busyNow"), "err");
       const yes = await ask({ title: t("ps.title"), text: t("ps.text"), yes: t("ps.yes"), icon: "ruler" });
@@ -76,6 +81,7 @@ Pages.apply = {
     $("#apFilesCard").classList.toggle("hidden", r.known);
     this.renderMethods();
     this.renderGame();
+    quiet("live_state").then((r) => { this.live = r; this.renderLive(); });
     const g = App.game || {};
     $("#apAnticheat").classList.toggle("hidden", !(g.anticheat || []).length);
     $("#apAnticheatText").textContent = t("ac.warn", { names: (g.anticheat || []).join("، ") });
@@ -105,6 +111,12 @@ Pages.apply = {
       html += `<div class="alert warn" style="margin-top:8px">${icon("triangle-alert")}<div>${esc(t("apply.restored"))}</div></div>`;
     }
     $("#apGameInfo").innerHTML = html;
+  },
+  renderLive() {
+    const r = this.live || {};
+    $("#apLive").classList.toggle("hidden", !r.supported);
+    $("#apLive").classList.toggle("primary", !!r.on);
+    $("#apLiveLbl").textContent = t(r.on ? "live.stop" : "live.start");
   },
   // Unity games translated while they run (no text table): the game asks Muarrib's server for each text
   server: false,

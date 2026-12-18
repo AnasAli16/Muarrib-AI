@@ -39,3 +39,17 @@ class Safety(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Live(unittest.TestCase):
+    def test_renpy_live_file(self):
+        from muarrib.adapters import renpy
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "game").mkdir()
+            renpy.set_live(root, True)
+            f = root / "game" / renpy.LIVE_FILE
+            self.assertIn("config.developer = True", f.read_text(encoding="utf-8"))
+            self.assertNotIn(f, renpy.added_paths(root))  # never shipped to players
+            renpy.remove(root, log=lambda *_: None)
+            self.assertFalse(f.exists())

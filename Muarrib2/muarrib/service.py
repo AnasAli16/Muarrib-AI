@@ -831,7 +831,65 @@ class Service:
             st = tc.status(src)
         finally:
             tc.close()
+        self._live_kick()
         return {**self._changed(n), "status": st}
+
+    # ------------------------------------------------------------------ live editing
+    LIVE_ENGINES = ("renpy", "unity_mono", "unity_il2cpp")
+
+    def live_state(self) -> dict:
+        d = self.detection
+        return {"ok": True, "on": bool(self._pset("live")) if self.project else False,
+                "supported": bool(d and d.engine in self.LIVE_ENGINES), "engine": d.engine if d else ""}
+
+    def live_set(self, on: bool) -> dict:
+        """Live editing: each translation the user changes is written into the game straight away
+        (Ren'Py: Shift+R in the game reloads it; Unity/XUnity: Alt+R)."""
+        d = self.detection
+        if not self.project or not d or d.engine not in self.LIVE_ENGINES:
+            return {"ok": False, "error": "التعديل الحي متاح لألعاب Ren'Py و Unity فقط"}
+        self._pset_save(live=bool(on))
+        if d.engine == "renpy":
+            renpy.set_live(Path(d.root), bool(on))
+        if on:
+            self._live_kick(0)
+        return self.live_state()
+
+    def _live_kick(self, delay: float = 1.5) -> None:
+        """Write the translations into the game a moment after the last change (edits in a row
+        make one write)."""
+        import threading
+        if not (self.project and self._pset("live") and self.detection and self.detection.engine in self.LIVE_ENGINES):
+            return
+        old = getattr(self, "_live_timer", None)
+        if old:
+            old.cancel()
+        self._live_timer = threading.Timer(delay, self._live_push)
+        self._live_timer.daemon = True
+        self._live_timer.start()
+
+    def _live_push(self) -> None:
+        import threading
+        lock = self.__dict__.setdefault("_live_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return self._live_kick()  # one write at a time: try again after this one
+        try:
+            d = self.detection
+            root = Path(d.root)
+            o = self._display_sync()
+            if d.engine == "renpy":
+                renpy.run(root, self._translator(), "none", lambda *_: None, lambda *_: None, lambda: False, True,
+                          self._game_font(), glossary_file=None, text_scale=self._font_size() / 100)
+                self.emit("live", {"engine": d.engine, "key": "Shift+R"})
+            elif (root / "BepInEx").is_dir():
+                tr = dict(TranslationCache(self._game_name()).all())
+                mode = (o.get("text_mode") or "rtl") if langs.rtl(self._tlang()) else "none"
+                unity.write_translations(root, tr, mode, log=lambda *_: None)
+                self.emit("live", {"engine": d.engine, "key": "Alt+R"})
+        except Exception as e:  # noqa: BLE001 - live writing never disturbs editing
+            self.log(f"التعديل الحي: تعذّرت الكتابة في اللعبة ({e}). إن كانت اللعبة تقفل ملفاتها فطبّق بعد إغلاقها.")
+        finally:
+            lock.release()
 
     def set_status(self, srcs: list[str], status: str) -> dict:
         from .core.editor import STATUSES
