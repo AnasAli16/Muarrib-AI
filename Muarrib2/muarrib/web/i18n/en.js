@@ -1244,5 +1244,8 @@ window.I18N.en = {
   "ac.warn": "This game has an anti-cheat system ({names}). Changing its files may stop it running or get your online account banned. Arabize it for offline play only, at your own risk.",
   "sv.done": "The saves were copied before the first Arabization to: {path}",
   "sv.none": "No saves found for this game before the first Arabization.",
-  "sv.open": "Open the copy"
+  "sv.open": "Open the copy",
+  "upd.title": "The game's texts changed",
+  "upd.text": "Since the last extraction: {added} new or changed texts, and {removed} texts no longer in the game.\n{changed} changed a little and got their old translation as a suggestion, now «needs review» with a note holding the old text.\n{fresh} texts are entirely new, without a translation.\nTranslations of unchanged lines stay as they were.",
+  "upd.review": "Show what needs review"
 };

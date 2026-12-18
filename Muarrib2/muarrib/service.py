@@ -297,8 +297,7 @@ class Service:
                 "font_engines": d.engine in FONT_ENGINES,
                 "player_gender": self._player_gender(),
                 **self._size_tag_info()}
-        if d.engine.startswith("unity"):
-            # Steam's "verify files" or a game update puts back files Muarrib edited in place
+        if True:  # every engine: Steam's "verify files" or a game update puts back files Muarrib edited in place
             try:
                 info["integrity"] = integrity.check(Path(d.root))
             except Exception:  # noqa: BLE001
@@ -585,9 +584,14 @@ class Service:
             self.log("أبحث عن نصوص اللعبة…")
             texts, found = self._source_texts()
             tc = TranslationCache(path=projects.db_path(self.project["id"]))
+            report = None
             try:
                 before = tc.counts()
-                tc.register(list(dict.fromkeys(texts)))
+                was = {l[0] for l in tc.lines() if l[5] is not None}  # the game's lines at the last extraction
+                uniq = list(dict.fromkeys(texts))
+                tc.register(uniq)
+                if was and uniq:
+                    report = self._game_update(tc, was, uniq)
                 after = tc.counts()
             finally:
                 tc.close()
@@ -606,8 +610,33 @@ class Service:
                      "لم أجد نصوصاً لهذه اللعبة بعد.")
             if d.engine.startswith("unity") and not texts:
                 self.log("ألعاب Unity بلا جدول نصوص تُترجم أثناء اللعب: طبّق التعريب ثم شغّل «خادم الترجمة».")
-            return {"project": self._project_info()}
+            return {"project": self._project_info(), "update": report}
         return self._bg("scan", job)
+
+    def _game_update(self, tc, was: set, now: list) -> dict | None:
+        """The game's texts changed since the last extraction (an update): new lines that are a small
+        change of a removed one get its translation as a suggestion («needs review», with a note)."""
+        import datetime
+        from .core import gameupdate
+        now_set = set(now)
+        added = [t for t in now if t not in was]
+        removed = [t for t in was if t not in now_set]
+        if not added and not removed:
+            return None
+        have = tc.get_many(added)
+        fresh = [t for t in added if not (have.get(t) or "").strip()]
+        old_tr = {k: v for k, v in tc.get_many(removed).items() if (v or "").strip()}
+        pairs = gameupdate.match(fresh, old_tr)
+        if pairs:
+            tc.set_lines({new: tr for new, (_old, tr) in pairs.items()}, source="update", status="needs_review")
+            for new, (old, _tr) in pairs.items():
+                tc.set_note(new, gameupdate.note(old))
+        report = {"at": datetime.datetime.now().isoformat(timespec="minutes"), "added": len(added),
+                  "removed": len(removed), "changed": len(pairs), "new": len(added) - len(pairs)}
+        self._pset_save(last_update=report)
+        self.log(f"تحديث اللعبة: {len(added)} نص جديد أو متغيّر، و{len(removed)} نص لم يعد فيها. "
+                 f"{len(pairs)} منها تغيّر قليلاً فأخذ ترجمته القديمة اقتراحاً («يحتاج مراجعة»، مع ملاحظة).")
+        return report
 
     def _unreal_extract(self) -> None:
         d = self.detection

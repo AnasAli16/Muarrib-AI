@@ -89,6 +89,28 @@ class Flow(unittest.TestCase):
                 self.assertTrue(e["ok"], e.get("error"))
                 return e
 
+    def test_game_update(self):
+        """A game update: unchanged lines keep their translation, a slightly changed one gets the old
+        translation as a suggestion (needs review, with a note), a new one stays untranslated."""
+        pid = self.s.project_create(str(self.game), extract=False)["project"]["id"]
+        self.s.text_files_set(["data/strings.json"])
+        self.s.project_scan()
+        self.wait()
+        TranslationCache("x").set_lines({"Start Game": "ابدأ اللعبة", "Sword": "سيف"})
+        upd = dict(LINES, title="Start the Game", items=["Sword", "Shield", "Bow"])
+        (self.game / "data" / "strings.json").write_text(json.dumps(upd), encoding="utf-8")
+        self.s.project_scan()
+        e = self.wait()
+        u = e["result"]["update"]
+        self.assertEqual((u["added"], u["removed"], u["changed"], u["new"]), (2, 1, 1, 1))
+        tc = TranslationCache("x")
+        self.assertEqual(tc.get("Start the Game"), "ابدأ اللعبة")
+        self.assertEqual(tc.status("Start the Game"), "needs_review")
+        self.assertIn("Start Game", dict((l[0], l[3]) for l in tc.lines())["Start the Game"])
+        self.assertEqual(tc.get("Sword"), "سيف")
+        self.assertIsNone(tc.get("Bow"))
+        self.assertEqual(projects.load(pid)["settings"]["last_update"]["changed"], 1)
+
     def test_shared_memory(self):
         """A linked project's translations of the same lines are taken before any provider is asked."""
         a = self.s.project_create(str(self.game), name="A", extract=False)["project"]["id"]

@@ -112,7 +112,16 @@ Pages.translate = {
       else if (e.key === "Enter" && this.cur) { e.preventDefault(); this.edit(this.cur); }
     });
     on("done:translate", () => this.reload(true));
-    on("done:scan", async () => { await refreshProject(); if (App.page === "translate") this.show(); else this.reload(); });
+    on("done:scan", async (e) => {
+      await refreshProject();
+      if (App.page === "translate") this.show(); else this.reload();
+      const u = e.ok && e.result?.update;
+      if (u) {  // the game updated: what changed, and where to look
+        const go = await ask({ title: t("upd.title"), text: t("upd.text", { added: fmt(u.added), removed: fmt(u.removed), changed: fmt(u.changed), fresh: fmt(u.new) }),
+          yes: t("upd.review"), no: t("common.close"), icon: "refresh-cw" });
+        if (go) { this.status = "needs_review"; this.renderChips?.(); this.reload(); }
+      }
+    });
     FindReplace.init();
   },
   show() {
