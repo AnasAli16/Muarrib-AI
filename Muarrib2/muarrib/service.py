@@ -3487,10 +3487,11 @@ class Service:
             tc = self._tc()
             try:
                 groups: dict = {}
-                for src, v in out["pull"].items():
-                    groups.setdefault(v["status"] if v["status"] in ("reviewed", "needs_review") else "", {})[src] = v["ar"]
-                for st, pairs in groups.items():
-                    tc.set_lines(pairs, source="sheets", force=True, status=st or None)
+                for src, v in out["pull"].items():  # kept by who wrote it in the sheet, for the team report
+                    key = (v["status"] if v["status"] in ("reviewed", "needs_review") else "", (v.get("by") or "").strip())
+                    groups.setdefault(key, {})[src] = v["ar"]
+                for (st, by), pairs in groups.items():
+                    tc.set_lines(pairs, source=f"sheets:{by}" if by else "sheets", force=True, status=st or None)
                 for src, v in out["pull"].items():
                     if v["note"]:
                         tc.set_note(src, v["note"])
@@ -3510,6 +3511,53 @@ class Service:
         return self._bg("sheets", self._sheets_job(job))
 
     # reservations: who works on which line numbers (core/gsheets.py, the sheet's «Claims» tab)
+    def team_report(self) -> dict:
+        """Who did what: per person (the user, each team member from the shared sheet) and per kind of
+        writer (engines, tools, memory): their lines by status; each reservation's progress; what is
+        still open (needs review, untranslated, with notes)."""
+        if err := self._need_project():
+            return err
+        me = (self._sheets_me() if self._sheets_linked() else "") or ""
+        tc = self._tc()
+        try:
+            raw = tc.by_author()
+        finally:
+            tc.close()
+        people: dict[str, dict] = {}
+        for by, sts in raw.items():
+            if by == "user":
+                key, kind = me or "أنت", "person"
+            elif by.startswith("sheets:"):
+                key, kind = by[7:], "person"
+            else:
+                key, kind = by or "", "tool"
+            p = people.setdefault(key, {"name": key, "kind": kind, "me": key == (me or "أنت"), "statuses": {}})
+            for st, n in sts.items():
+                p["statuses"][st] = p["statuses"].get(st, 0) + n
+        for p in people.values():
+            s = p["statuses"]
+            p["done"] = s.get("translated", 0) + s.get("reviewed", 0) + s.get("copied", 0)
+            p["reviewed"] = s.get("reviewed", 0)
+            p["needs_review"] = s.get("needs_review", 0)
+        lines = self._lines()
+        claims = []
+        for c in self._claims():
+            part = lines[max(0, int(c.get("from", 1)) - 1):int(c.get("to", 0))]
+            st = {}
+            for l in part:
+                st[l[2]] = st.get(l[2], 0) + 1
+            total = len(part)
+            done = st.get("translated", 0) + st.get("reviewed", 0) + st.get("copied", 0)
+            claims.append({"name": c.get("name", ""), "from": c.get("from"), "to": c.get("to"), "color": c.get("color", ""),
+                           "locked": bool(c.get("locked")), "total": total, "done": done,
+                           "reviewed": st.get("reviewed", 0), "needs_review": st.get("needs_review", 0),
+                           "pct": round(done * 100 / total) if total else 0})
+        counts = projects.stats(self.project["id"])
+        notes = sum(1 for l in lines if (l[3] or "").strip())
+        return {"ok": True, "people": sorted(people.values(), key=lambda p: (p["kind"] != "person", -p["done"])),
+                "claims": claims, "counts": counts, "notes": notes,
+                "last_sync": self._shared().get("last_sync", ""), "linked": self._sheets_linked()}
+
     def _claims(self) -> list:
         return list(self._shared().get("claims") or []) if self.project else []
 

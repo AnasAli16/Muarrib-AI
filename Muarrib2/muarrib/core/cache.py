@@ -241,6 +241,15 @@ class TranslationCache:
                 "LEFT JOIN translations t ON t.original_text = a.original_text "
                 "LEFT JOIN line_status s ON s.original_text = a.original_text")
 
+    def by_author(self) -> dict[str, dict[str, int]]:
+        """{who last wrote a line: {status: lines}} (who: "user", "sheets:<name>", "translator"...)."""
+        out: dict[str, dict[str, int]] = {}
+        with self._lock:
+            for by, st, n in self._db.execute(
+                    f"SELECT COALESCE(s.by, ''), {self._STATUS_SQL}, COUNT(*) FROM {self._ALL_SQL} GROUP BY 1, 2"):
+                out.setdefault(by or "", {})[st] = n
+        return out
+
     def confirmed(self) -> set[str]:
         """Lines the user set to «translated» or «copied» themself: their warnings are dismissed."""
         with self._lock:

@@ -89,6 +89,23 @@ class Flow(unittest.TestCase):
                 self.assertTrue(e["ok"], e.get("error"))
                 return e
 
+    def test_team_report(self):
+        pid = self.s.project_create(str(self.game), extract=False)["project"]["id"]
+        self.s.text_files_set(["data/strings.json"])
+        self.s.project_scan()
+        self.wait()
+        tc = TranslationCache("x")
+        tc.set_lines({"Start Game": "ابدأ اللعبة"}, source="user")
+        tc.set_lines({"Sword": "سيف"}, source="sheets:سارة", status="reviewed")
+        tc.set_lines({"Shield": "درع"}, source="translator")
+        r = self.s.team_report()
+        people = {p["name"]: p for p in r["people"]}
+        self.assertEqual(people["أنت"]["done"], 1)
+        self.assertEqual((people["سارة"]["kind"], people["سارة"]["reviewed"]), ("person", 1))
+        self.assertEqual(people["translator"]["kind"], "tool")
+        self.assertEqual(r["people"][-1]["kind"], "tool")  # people first
+        del pid
+
     def test_game_update(self):
         """A game update: unchanged lines keep their translation, a slightly changed one gets the old
         translation as a suggestion (needs review, with a note), a new one stays untranslated."""

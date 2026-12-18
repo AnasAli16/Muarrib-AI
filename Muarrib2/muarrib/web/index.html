@@ -81,6 +81,7 @@
         <button class="btn" id="btnImportTr"><i data-icon="download"></i><span data-i18n="ed.import"></span></button>
         <button class="btn" id="btnSheets" data-i18n-title="sh.title"><i data-icon="share-2"></i><span data-i18n="sh.share"></span></button>
         <button class="btn hidden" id="btnClaims" data-i18n-title="cl.title"><i data-icon="users"></i><span data-i18n="cl.short"></span></button>
+        <button class="btn" id="btnTeam" data-i18n-title="tr.title"><i data-icon="list-checks"></i><span data-i18n="tr.short"></span></button>
         <button class="btn hidden" id="btnSync" data-i18n-title="sh.sync"><i data-icon="refresh-ccw"></i><span data-i18n="sh.syncShort"></span></button>
         <div class="split">
           <button class="btn primary" id="btnTranslate"><i data-icon="sparkles"></i><span data-i18n="ed.translateUntranslated"></span></button>
@@ -1178,6 +1179,12 @@
     <button class="btn primary" id="clNew"><i data-icon="bookmark" class="sm"></i><span data-i18n="cl.new"></span></button></div>
 </dialog>
 
+<dialog class="modal wide" id="dlgTeam">
+  <div class="modal-head"><i data-icon="list-checks"></i><h2 data-i18n="tr.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
+  <div class="modal-body col gap-3" id="teamBody"></div>
+  <div class="modal-foot"><span class="small muted grow" id="teamSync"></span><button class="btn" id="teamCopy"><i data-icon="copy" class="sm"></i><span data-i18n="tr.copy"></span></button>
+    <button class="btn" data-close data-i18n="common.close"></button></div>
+</dialog>
 <dialog class="modal wide" id="dlgEstimate">
   <div class="modal-head"><i data-icon="gauge"></i><h2 data-i18n="est.title"></h2><button class="btn ghost icon sm" data-close><i data-icon="x" class="sm"></i></button></div>
   <div class="modal-body col gap-3">

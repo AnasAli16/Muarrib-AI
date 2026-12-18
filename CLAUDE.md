@@ -49,6 +49,10 @@
   الأرشيف ويسجّل في `muarrib_images.json`، GodotSource تُكتب داخل `godot.run`، UnitySource بأسماء `ملف~id~اسم.png`)؛ `_images_module`
   يلفّها بواجهة Tyrano. الخطوط السائبة `core/loosefonts.py` (`LOOSE_FONT_ENGINES`)، كتالوج Unity `core/unitycatalog.py`، `locres.merge`،
   و`core/safety.py` (نسخ الحفظ مرة لكل مشروع `settings.saves_backup`، ومضاد الغش في معلومات اللعبة).
+- **المرحلة 17:** `_game_update` في `project_scan` (`core/gameupdate.py`، تقرير `settings.last_update`)، التعديل الحي `live_set`/`_live_push`
+  (Ren'Py `renpy.set_live` يكتب `muarrib_live.rpy` بوضع المطوّر، لا يُشحن ويُحذف قبل بناء المُثبّت؛ Unity `unity.write_translations`)،
+  المُثبّت (`version`, `built`, `credits` في manifest، و`installed_state` في `installer/setup_app.py`؛ القالب يُبنى بـ `tools/build_installer.bat`)،
+  وتقرير الفريق `team_report` (`cache.by_author`؛ مزامنة الجدول تكتب المصدر `sheets:<الاسم>`).
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`

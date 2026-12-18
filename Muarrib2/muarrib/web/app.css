@@ -752,6 +752,10 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .est-row.head { font-weight: 700; color: var(--text-2); font-size: 12px; }
 .est-row.cur { background: var(--accent-soft); }
 .est-row input { width: 70px; }
+.tr-row { grid-template-columns: 2fr 1fr 1fr 1fr; }
+.tr-claim { grid-template-columns: 1.4fr 0.8fr 1.4fr 1.2fr; }
+.tr-bar { height: 8px; border-radius: 99px; background: var(--bg-hover); overflow: hidden; }
+.tr-bar i { display: block; height: 100%; background: var(--st-reviewed); }
 .dp-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 .dp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--sp-4); }
 .dp-two .card { min-height: 220px; }

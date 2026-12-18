@@ -554,6 +554,49 @@ const Estimate = {
 };
 document.addEventListener("DOMContentLoaded", () => Estimate.init());
 
+// ------------------------------------------------------------------ team report
+const TeamReport = {
+  init() {
+    $("#btnTeam").onclick = () => this.open();
+    $("#teamCopy").onclick = () => { navigator.clipboard.writeText(this.text || ""); toast(t("dp.copied"), "ok"); };
+  },
+  who(p) {
+    if (p.kind === "person") return p.name;
+    const k = "ed.by." + (p.name || "other");
+    const s = t(k);
+    return s === k ? p.name : s;
+  },
+  async open() {
+    const r = await call("team_report");
+    if (!r?.ok) return;
+    const c = r.counts || {};
+    const bar = (pct) => `<div class="tr-bar"><i style="width:${pct}%"></i></div>`;
+    const lines = [];
+    let html = `<div class="lg-chips">${["translated", "reviewed", "needs_review", "untranslated"].map((s) =>
+      `<span class="badge neutral">${esc(t("st." + s))}: ${fmt(c[s] || 0)}</span>`).join("")}<span class="badge neutral">${esc(t("tr.notes", { n: fmt(r.notes) }))}</span></div>`;
+    html += `<div class="bold">${esc(t("tr.people"))}</div><div class="est-table">`
+      + `<div class="est-row head tr-row"><span>${esc(t("tr.who"))}</span><span>${esc(t("tr.done"))}</span><span>${esc(t("st.reviewed"))}</span><span>${esc(t("st.needs_review"))}</span></div>`
+      + r.people.filter((p) => p.done || p.needs_review || p.me).map((p) => {
+        lines.push(`${this.who(p)}: ${p.done} / ${p.reviewed} / ${p.needs_review}`);
+        return `<div class="est-row tr-row${p.me ? " cur" : ""}"><span>${p.kind === "person" ? icon("user", "sm") : icon("cpu", "sm")} ${esc(this.who(p))}</span>
+          <span>${fmt(p.done)}</span><span>${fmt(p.reviewed)}</span><span>${fmt(p.needs_review)}</span></div>`;
+      }).join("") + `</div>`;
+    if (r.claims.length) {
+      html += `<div class="bold">${esc(t("tr.claims"))}</div><div class="est-table">` + r.claims.map((x) => {
+        lines.push(`${x.name} (${x.from}-${x.to}): ${x.pct}%`);
+        return `<div class="est-row tr-claim"><span><span class="dot" style="background:${esc(x.color || "var(--accent)")}"></span> ${esc(x.name)} ${x.locked ? icon("lock", "sm") : ""}</span>
+          <span class="mono small" dir="ltr">${fmt(x.from)}–${fmt(x.to)}</span><span>${bar(x.pct)}</span><span class="small">${esc(t("tr.claimDone", { done: fmt(x.done), total: fmt(x.total), pct: x.pct }))}</span></div>`;
+      }).join("") + `</div>`;
+    } else if (r.linked) html += `<p class="muted small">${esc(t("tr.noClaims"))}</p>`;
+    if (!r.linked) html += `<p class="hint">${esc(t("tr.solo"))}</p>`;
+    $("#teamBody").innerHTML = html;
+    $("#teamSync").textContent = r.last_sync ? t("tr.lastSync", { at: r.last_sync }) : "";
+    this.text = `${App.project?.name || ""}\n` + lines.join("\n");
+    $("#dlgTeam").showModal();
+  },
+};
+document.addEventListener("DOMContentLoaded", () => TeamReport.init());
+
 // A word-by-word difference between two versions of a translation: removed words struck, added marked
 function wordDiff(a, b) {
   const x = (a || "").split(/(\s+)/), y = (b || "").split(/(\s+)/);
@@ -572,6 +615,7 @@ function wordDiff(a, b) {
   return out || `<span class="muted">${esc(t("ed.histEmpty"))}</span>`;
 }
 function histBy(by) {
+  if ((by || "").startsWith("sheets:")) return by.slice(7);  // a team member, from the shared sheet
   const k = "ed.by." + (by || "other");
   const s = t(k);
   return s === k ? by : s;

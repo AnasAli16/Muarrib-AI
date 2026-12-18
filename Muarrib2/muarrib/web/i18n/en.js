@@ -1258,5 +1258,19 @@ window.I18N.en = {
   "in.version": "Translation version",
   "in.credits": "Credits (shown to the player after installing)",
   "in.creditsPh": "Translation: name, name\nReview: name\nFonts and images: name",
-  "in.creditsHint": "One line per role: «role: names». The installer shows the version and build date, refuses a different game version, and warns the player if the game updated after installing."
+  "in.creditsHint": "One line per role: «role: names». The installer shows the version and build date, refuses a different game version, and warns the player if the game updated after installing.",
+  "tr.title": "Team report",
+  "tr.short": "Report",
+  "tr.copy": "Copy as text",
+  "tr.notes": "With notes: {n}",
+  "tr.people": "Who did what",
+  "tr.who": "Writer",
+  "tr.done": "Done",
+  "tr.claims": "Reservations",
+  "tr.claimDone": "{done} of {total} ({pct}%)",
+  "tr.noClaims": "No reservations yet.",
+  "tr.solo": "The project isn't linked to a shared sheet: the report shows what you and the engines and tools wrote. Link it to a sheet to see each member by name.",
+  "tr.lastSync": "Last sync: {at}",
+  "ed.by.update": "Game update",
+  "ed.by.": "Unknown"
 };
