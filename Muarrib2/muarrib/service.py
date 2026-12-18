@@ -2725,7 +2725,7 @@ class Service:
                 "target_lang": self._tlang(), "modes": list(display.TEXT_MODES),
                 "applies": {"text": engine != "renpy", "font": engine in FONT_ENGINES,
                             "size": engine in FONT_SIZE_ENGINES, "guess": bool(mod and hasattr(mod, "display_mode")),
-                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono", "switch") or engine in LOOSE_FONT_ENGINES,
+                            "merge": engine in ("unreal", "gettext", "godot", "rpgmaker_old", "unity_mono", "switch", "nds") or engine in LOOSE_FONT_ENGINES,
                             "metrics": engine in FONT_ENGINES and engine != "renpy",
                             "direction": engine == "unity_mono"},
                 "game_fonts": self._game_font_files(), **self.font_list(),

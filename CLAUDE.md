@@ -56,6 +56,9 @@
 - **المرحلة 18 (السويتش):** `adapters/switch.py` على romfs مستخرج (لا فك تشفير): MSBT (`core/msbt.py`) داخل SARC/Yaz0/zstd
   (`core/nintendo.py`، قواميس `ZsDic.pack.zs`)، العربية مكان نصوص USen/EUen بوضع `full`، وخطوط BFFNT (`core/bffnt.py`، من أداة
   المستخدم `bffnt_arabic.py`). الإخراج مود `muarrib_mod/romfs` ويُنسخ لـ `%APPDATA%/Ryujinx/mods/contents/<id>` و`<yuzu…>/load/<id>`.
+  بقية نينتندو بنفس الأساس (`core/ninwalk.py` + `adapters/layeredfs.py`): `n3ds` و`wiiu` (مود/حزمة Cemu)، `wii` (Wii/GC: القرص المستخرج
+  يُعدَّل في مكانه)، `nds` (نسخة «(Arabic).nds» + باتش BPS، والـ ROM الأصلي لا يُمس؛ المُثبّت يشحن الباتش فقط، لا اللعبة).
+  نسخ الملفات لمجلدات المحاكيات ملفاً ملفاً، والإزالة تحذف ما نسخه فقط.
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
