@@ -545,6 +545,27 @@
               <div class="tb-list" id="tbPtrs"></div>
             </div>
             <div class="card">
+              <div class="card-title"><i data-icon="type" class="sm"></i><span data-i18n="tb.font"></span><span class="grow"></span>
+                <button class="btn sm" id="tbImgBtn"><i data-icon="image" class="sm"></i><span data-i18n="tb.findImages"></span></button></div>
+              <p class="small muted" data-i18n="tb.fontHint"></p>
+              <div class="tb-list" id="tbImages"></div>
+              <div class="tb-fontgrid small" dir="ltr">
+                <label>pix <input class="input sm mono" id="tbFPix"></label>
+                <label>W <input class="input sm" id="tbFW" type="number"></label>
+                <label>H <input class="input sm" id="tbFH" type="number"></label>
+                <label>bpp <select class="input sm" id="tbFBpp"><option>4</option><option>8</option></select></label>
+                <label><span data-i18n="tb.cell"></span> <input class="input sm" id="tbFCW" type="number" value="16"> × <input class="input sm" id="tbFCH" type="number" value="16"></label>
+                <label><span data-i18n="tb.first"></span> <input class="input sm mono" id="tbFFirst" value="20"></label>
+                <label><span data-i18n="tb.cols"></span> <input class="input sm" id="tbFCols" type="number" value="0"></label>
+              </div>
+              <div class="row gap-2" style="margin-top:8px"><input class="input sm grow" id="tbFSample" dir="rtl" data-i18n-ph="tb.samplePh">
+                <button class="btn sm" id="tbFPrev" data-i18n="tb.preview"></button>
+                <button class="btn sm primary" id="tbFAdd" data-i18n="tb.addFont"></button></div>
+              <div class="small muted" id="tbFInfo"></div>
+              <div class="tb-fontprev" id="tbFView"></div>
+              <div class="col gap-2" id="tbFonts" style="margin-top:8px"></div>
+            </div>
+            <div class="card">
               <div class="card-title"><i data-icon="layers" class="sm"></i><span data-i18n="tb.blocks"></span><span class="grow"></span>
                 <button class="btn primary sm" id="tbSave"><i data-icon="save" class="sm"></i><span data-i18n="tb.save"></span></button></div>
               <div id="tbBlocks" class="col gap-2"></div>

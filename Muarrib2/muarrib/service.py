@@ -338,6 +338,10 @@ class Service:
             self._lc = None
         self.project = p
         self._assistant = None
+        old = getattr(self, "_tbl_im", (None, None))[1]
+        if old:  # the tables page's open disc image (a lock on the old game's file)
+            old.close()
+        self._tbl_im, self._tbl_cache = (None, None), (None, b"")
         langs.set_current((p or {}).get("target_lang") or "ar")
         self._display_sync()
         if p:
@@ -2967,7 +2971,7 @@ class Service:
         def go():
             root = self._tables_root()
             cfg = self._pset("tables") or {}
-            return {"tbl": cfg.get("tbl", ""), "free": cfg.get("free", ""), "blocks": cfg.get("blocks", []),
+            return {"tbl": cfg.get("tbl", ""), "free": cfg.get("free", ""), "blocks": cfg.get("blocks", []), "fonts": cfg.get("fonts", []),
                     "files": disc.list_files(root, self._work())}
         return self._tables_try(go)
 
@@ -3053,6 +3057,52 @@ class Service:
             for f in found:
                 f["spec"] = f"{name}#{f['kind']}@{f['offset']}"
             return {"streams": found, "end": hi}
+        return self._tables_try(go)
+
+    def tables_images(self, path: str, start: int = 0) -> dict:
+        """TIM / TIM2 images in a file (64MB from `start`): the game's fonts are among them."""
+        def go():
+            from .core import bitfont
+            size = self._tables_size(path)
+            lo = max(0, int(start))
+            data, _ = self._tables_window(path, lo, min(size, lo + (64 << 20)))
+            found = bitfont.find_images(data, lo)
+            name, st = self._tables_spec(path)
+            for f in found:
+                f["file"] = name
+                if st:
+                    f["stream"] = st
+            return {"images": found, "end": min(size, lo + (64 << 20))}
+        return self._tables_try(go)
+
+    def _font_for_tables(self) -> Path:
+        g = self._game_font()
+        if g and g.is_file():
+            return g
+        d = Path(self.cfg.get("font_dir") or FONTS_DIR)
+        f = d / "Changa_Bold.ttf" if d.is_dir() else d
+        if not f.is_file():
+            raise RuntimeError("لم أجد خطاً عربياً (Changa_Bold.ttf في مجلد الخطوط)")
+        return f
+
+    def tables_font_preview(self, font: dict, table: str = "", free: str = "", sample: str = "") -> dict:
+        """The game's font image with its grid, before and after drawing the Arabic shapes a sample text
+        needs (the codes they take with this table and its free codes)."""
+        def go():
+            from .core import bitfont
+            g = bitfont.clean(font)
+            spec = g["file"] + (f"#{g['stream']['kind']}@{g['stream']['offset']}" if g.get("stream") else "")
+            lo, hi = bitfont.span(g)
+            buf, lo = self._tables_window(spec, lo, hi)
+            t = tbl.Table.parse(table or "ascii", free)
+            text = arabic.prepare(sample or "بسم الله الرحمن الرحيم (نص تجريبي)", "full")
+            missing: set[str] = set()
+            t.encode(text, missing)
+            after = bitfont.draw(buf, g, t.assigned, self._font_for_tables(), lo, self.log) if t.assigned else buf
+            marks = list(t.assigned.values())
+            return {"before": bitfont.preview_png(buf, g, lo, marks), "after": bitfont.preview_png(after, g, lo, marks),
+                    "assigned": len(t.assigned), "missing": "".join(sorted(missing))[:80],
+                    "outside": sum(1 for c in marks if not bitfont.cell_of(g, c))}
         return self._tables_try(go)
 
     def tables_test(self, block: dict, table: str, free: str = "") -> dict:

@@ -14,14 +14,14 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from ..core import arabic, bps, cso, iso9660, tbl
+from ..core import arabic, bitfont, bps, cso, iso9660, tbl
 from . import textfiles
 
 KEY = "disc"
 NAME = "PlayStation / PSP (صورة قرص)"
 METHOD = "نسخة معرّبة من صورة القرص بجانبها وباتش BPS للمشاركة: ملفات النصوص المقروءة داخل القرص بالعربية؛ الصورة الأصلية لا تُمس"
 MODE = "full"
-FONT = False
+FONT = True
 SIZE = False
 SUFFIX = " (Arabic)"
 IMAGE_EXTS = (".bin", ".iso", ".img", ".cso")
@@ -181,7 +181,35 @@ def _diff_runs(old: bytes, new: bytes, at: int) -> list[tuple[int, bytes]]:
     return [(at + int(g[0]), bytes(new[int(g[0]):int(g[-1]) + 1])) for g in np.split(d, cuts)]
 
 
-def _write_tables(im: iso9660.Image, tr: dict, mode: str, log) -> tuple[dict, tbl.Table]:
+def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -> None:
+    """The Arabic shapes drawn in the game's font images, at the codes they took."""
+    if not font:
+        log("لا خط عربي لرسم الأشكال (اختر خطاً للمشروع)")
+        return
+    for g in tbl.fonts():
+        path = g["file"].upper().lstrip("/")
+        if path not in im.entries:
+            raise RuntimeError(f"ملف الخط {g['file']} غير موجود في القرص")
+        st = g.get("stream")
+        if st:
+            buf = im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096)
+            data, csize, kind = tbl.unpack_stream(buf, st["kind"])
+            new = bitfont.draw(data, g, table.assigned, font, 0, log)
+            # a font in a part that texts also changed: drawn on the texts' result
+            prev = [x for x in patches.get(path, []) if x[0] == st["offset"]]
+            if prev:
+                data = tbl.unpack_stream(prev[0][1], kind)[0]
+                new = bitfont.draw(data, g, table.assigned, font, 0, log)
+                patches[path].remove(prev[0])
+            patches.setdefault(path, []).append((st["offset"], tbl.pack_stream(new, kind, csize)))
+        else:
+            lo, hi = bitfont.span(g)
+            data = im.read_range(path, lo, hi - lo)
+            patches.setdefault(path, []).extend(_diff_runs(data, bitfont.draw(data, g, table.assigned, font, lo, log), lo))
+    log(f"رُسمت {len(table.assigned)} شكلاً عربياً في {len(tbl.fonts())} صورة خط.")
+
+
+def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tuple[dict, tbl.Table]:
     table = tbl.table()
     missing: set[str] = set()
     patches: dict[str, list[tuple[int, bytes]]] = {}
@@ -203,6 +231,10 @@ def _write_tables(im: iso9660.Image, tr: dict, mode: str, log) -> tuple[dict, tb
                 patches.setdefault(path, []).append((at, tbl.pack_stream(new, ck, csize)))
             else:
                 patches.setdefault(path, []).extend(_diff_runs(data, new, where))
+    if table.assigned and tbl.fonts():
+        _draw_fonts(im, table, patches, font, log)
+    elif table.assigned:
+        log("لم تُحدَّد صورة خط اللعبة في صفحة «الجداول»: الأشكال العربية أخذت رموزاً لكنها لن تُرسم")
     if missing:
         log("حروف ليست في الجدول ولا مكان لها (أضف رموزاً فارغة في «رموز للعربية»): " + " ".join(sorted(missing)[:60]))
     return patches, table
@@ -256,7 +288,7 @@ def run(root: Path, ctx) -> int:
                     after = p.read_bytes()
                     if after != before:
                         changes[path] = after
-            patches, table = _write_tables(im, tr, mode, ctx.log)
+            patches, table = _write_tables(im, tr, mode, ctx.log, ctx.font_file)
             codes = codes_file(root)
             if table.assigned:
                 codes.write_text("; أشكال الحروف العربية ورموزها: ارسم كل شكل في خط اللعبة عند رمزه\n" + table.assigned_tbl(),

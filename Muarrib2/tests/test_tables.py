@@ -4,10 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from muarrib.adapters import disc, engines  # noqa: E402
-from muarrib.core import arabic, bps, iso9660, tbl  # noqa: E402
+from muarrib.core import arabic, bitfont, bps, iso9660, tbl  # noqa: E402
+
+FONT = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
 
 CNF_PS1 = b"BOOT = cdrom:\\SLUS_007.07;1\r\nTCB = 4\r\n"
 
@@ -231,6 +235,123 @@ class DiscTables(unittest.TestCase):
                     good = bytes(sec)
                     iso9660.fix_sector(sec)
                     self.assertEqual(bytes(sec), good)
+
+
+class BitmapFonts(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_find_tim_and_draw_arabic_in_cells(self):
+        tim = bitfont.new_tim(128, 64, [(1, 1), (2, 2), (17, 3)])  # a little ink in cells 0 and 1
+        data = b"\0" * 100 + tim + b"\0" * 50
+        found = bitfont.find_images(data)
+        self.assertEqual([(f["kind"], f["width"], f["height"], f["bpp"]) for f in found], [("TIM", 128, 64, 4)])
+        g = bitfont.clean(dict(found[0], file="FONT.TIM", cell_w=16, cell_h=16, first=0x50))
+        before = bitfont.pixels(data, g)
+        t = tbl.Table.parse("ascii", "60-6F")
+        text = arabic.prepare("سلام", "full")
+        t.encode(text)
+        new = bitfont.draw(data, g, t.assigned, FONT)
+        after = bitfont.pixels(new, g)
+        self.assertEqual(len(new), len(data))
+        for ch, code in t.assigned.items():
+            x, y = bitfont.cell_of(g, code)
+            cell = after[y:y + 16, x:x + 16]
+            self.assertGreater(int((cell != 0).sum()), 8, ch)  # drawn in the palette's shades
+            self.assertTrue(set(np.unique(cell).tolist()) <= set(range(16)))
+        drawn = np.zeros_like(after, bool)
+        for code in t.assigned.values():
+            x, y = bitfont.cell_of(g, code)
+            drawn[y:y + 16, x:x + 16] = True
+        self.assertTrue((after[~drawn] == before[~drawn]).all())  # the other letters untouched
+        self.assertTrue(bitfont.preview_png(new, g, 0, list(t.assigned.values())).startswith("data:image/png;base64,"))
+        medial = next((c for c in t.assigned if bitfont._form(c) == "medial"), None)
+        if medial:  # a medial shape fills its cell side to side so the word stays joined
+            x, y = bitfont.cell_of(g, t.assigned[medial])
+            cols = (after[y:y + 16, x:x + 16] != 0).any(0)
+            self.assertTrue(cols[0] and cols[-1])
+
+    def test_tim2_header(self):
+        import struct
+        w, h = 32, 16
+        pix = bytes(w * h // 2)
+        clut = bytes(16 * 4)
+        pic = struct.pack("<3I2H4B2H", 48 + len(pix) + len(clut), len(clut), len(pix), 48, 16, 0, 1, 3, 4, w, h) + bytes(24)
+        data = b"TIM2" + bytes([4, 0]) + struct.pack("<H", 1) + bytes(8) + pic + pix + clut
+        f = bitfont.find_images(data)
+        self.assertEqual([(x["kind"], x["width"], x["height"], x["bpp"], x["pal"]["kind"]) for x in f], [("TIM2", 32, 16, 4, "rgba32")])
+
+    def test_disc_draws_the_shapes_in_the_game_font(self):
+        data, ptr_at, text_at, offs, size = game_file()
+        tim = bitfont.new_tim(256, 128)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image({"SYSTEM.CNF": CNF_PS1, "TEXT.BIN": data, "FONT.TIM": tim}, raw=True))
+            g = dict(bitfont.find_images(tim)[0], file="FONT.TIM", cell_w=16, cell_h=16, first=0xC0)
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "fonts": [g], "blocks": [
+                {"file": "TEXT.BIN", "start": text_at, "end": size,
+                 "ptr": {"start": ptr_at, "count": 4, "size": 4, "endian": "little", "base": 0x80000000}}]}))
+            logs = []
+            disc.run(root, engines.Ctx(Tr(), "full", log=logs.append, font=FONT))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            new = im.read("FONT.TIM")
+            im.close()
+            codes = tbl.Table.parse((root / "Game (Arabic codes).tbl").read_text(encoding="utf-8")).chars
+            px = bitfont.pixels(new, tbl.current()["fonts"][0])
+            for code in codes:
+                x, y = bitfont.cell_of(tbl.current()["fonts"][0], code)
+                if not codes[code].isspace():
+                    self.assertTrue((px[y:y + 16, x:x + 16] != 0).any(), codes[code])
+            self.assertTrue(any("رُسمت" in m for m in logs))
+
+
+class TablesPage(unittest.TestCase):
+    """The «tables» page through the service, on a disc project."""
+
+    def test_service_flow(self):
+        import gc
+        from unittest import mock
+        from muarrib import service as svc
+        from muarrib.core import cache as cache_mod, projects
+        data, ptr_at, text_at, offs, size = game_file()
+        tim = bitfont.new_tim(256, 128)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            base = Path(d)
+            game = base / "Disc"
+            game.mkdir()
+            (game / "Game.bin").write_bytes(iso9660.new_image({"SYSTEM.CNF": CNF_PS1, "TEXT.BIN": data, "FONT.TIM": tim}, raw=True))
+            with mock.patch.object(svc, "SETTINGS_FILE", base / "settings.json"), \
+                    mock.patch.object(svc, "OUTPUT_DIR", base / "output"), \
+                    mock.patch.object(projects, "PROJECTS_DIR", base / "projects"), \
+                    mock.patch.object(svc.Service, "steam_games", lambda self: []):
+                s = svc.Service()
+                try:
+                    self.assertTrue(s.project_create(str(game), extract=False)["ok"])
+                    g = s.tables_get()
+                    self.assertEqual({f["path"] for f in g["files"]}, {"SYSTEM.CNF", "TEXT.BIN", "FONT.TIM"})
+                    rel = s.tables_relative("TEXT.BIN", "Door")
+                    self.assertTrue(rel["ok"] and rel["found"])
+                    sc = s.tables_scan("TEXT.BIN", TBL, "", 0, 0, 3)
+                    self.assertEqual([x["offset"] for x in sc["strings"]], offs)
+                    ptr = s.tables_pointers("TEXT.BIN", offs)["found"][0]
+                    self.assertEqual((ptr["start"], ptr["base"]), (ptr_at, 0x80000000))
+                    block = {"file": "TEXT.BIN", "start": text_at, "end": size, "ptr": ptr}
+                    self.assertEqual(s.tables_test(block, TBL)["count"], 4)
+                    img = s.tables_images("FONT.TIM")["images"][0]
+                    font = dict(img, cell_w=16, cell_h=16, first=0xC0)
+                    pv = s.tables_font_preview(font, TBL, "C0-EF")
+                    self.assertTrue(pv["ok"] and pv["assigned"] and pv["after"].startswith("data:image/png"))
+                    self.assertTrue(s.tables_save({"tbl": TBL, "free": "C0-EF", "blocks": [block], "fonts": [font]})["ok"])
+                    self.assertEqual(len(s.tables_get()["fonts"]), 1)
+                    self.assertFalse(s.tables_save({"tbl": "zz"})["ok"])  # refused, said
+                finally:
+                    tbl.set_current({})
+                    cache_mod.set_resolver(None)
+                    if getattr(s, "_tbl_im", (None, None))[1]:
+                        s._tbl_im[1].close()
+                    del s
+                    gc.collect()
 
 
 if __name__ == "__main__":

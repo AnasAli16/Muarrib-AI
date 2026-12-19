@@ -556,6 +556,10 @@ def active() -> bool:
     return bool(_current.get("blocks"))
 
 
+def fonts() -> list[dict]:
+    return list(_current.get("fonts") or [])
+
+
 def table(cfg: dict | None = None) -> Table:
     cfg = _current if cfg is None else cfg
     return Table.parse(cfg.get("tbl") or "ascii", cfg.get("free", ""))
@@ -584,4 +588,6 @@ def clean(cfg: dict) -> dict:
                 nb["ptr"]["at"] = [int(a) for a in p["at"][:50000]]
                 nb["ptr"]["count"] = len(nb["ptr"]["at"])
         blocks.append(nb)
-    return {"tbl": tbl, "free": free, "blocks": blocks}
+    from . import bitfont
+    fonts = [bitfont.clean(g) for g in (cfg.get("fonts") or [])[:50]]
+    return {"tbl": tbl, "free": free, "blocks": blocks, "fonts": fonts}

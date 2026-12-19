@@ -36,6 +36,8 @@
     tables_relative: () => ok({ found: [{ offset: 0x1234, shift: -49, table: "10=A\n11=B\n" }, { offset: 0x9a00, shift: -49, table: "10=A\n" }] }),
     tables_scan: () => ok({ size: 76 << 20, strings: [{ offset: 0x1200, length: 10, text: "Open Door" }, { offset: 0x120a, length: 12, text: "Hello\nThere[wait]" }, { offset: 0x1216, length: 4, text: "Bye" }, { offset: 0x121a, length: 9, text: "Inventory" }] }),
     tables_streams: () => ok({ end: 0x4000000, streams: [{ offset: 0x1234, csize: 900, size: 4096, kind: "zlib", taste: "Open Door | Hello There", spec: "SILENT#zlib@4660" }] }),
+    tables_images: () => ok({ end: 0x4000000, images: [{ kind: "TIM", offset: 0x800, pix: 0x82c, width: 256, height: 128, bpp: 4, file: "SILENT", pal: { offset: 0x814, count: 16, kind: "ps1" } }] }),
+    tables_font_preview: () => ok({ assigned: 11, outside: 0, missing: "", before: "", after: "" }),
     tables_pointers: () => ok({ found: [{ start: 0x1000, count: 128, size: 4, endian: "little", base: 0x80010000 }] }),
     tables_test: () => ok({ count: 128, used: 9800, room: 17408, strings: [{ offset: 0x1200, length: 10, text: "Open Door" }, { offset: 0x120a, length: 12, text: "Hello There[wait]" }] }),
     state: () => Promise.resolve({ settings: { onboarded: false }, project, game: project ? { path: project.game_path, engine_name: project.engine_name, installed: false } : null,

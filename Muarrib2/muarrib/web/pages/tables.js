@@ -5,7 +5,7 @@
 "use strict";
 
 Pages.tables = {
-  files: [], blocks: [], file: "", strings: [], ptrs: [],
+  files: [], blocks: [], fonts: [], file: "", strings: [], ptrs: [], pal: null,
   init() {
     const hex = (id) => { const v = $(id).value.trim().replace(/^0x/i, ""); return v ? parseInt(v, 16) || 0 : 0; };
     this.hex = hex;
@@ -71,12 +71,37 @@ Pages.tables = {
       else if (b.ptr) b.ptr[f.dataset.k] = f.dataset.k === "count" ? parseInt(f.value, 10) || 1 : v;
     };
     $("#tbSave").onclick = () => this.save();
+    $("#tbImgBtn").onclick = () => this.images();
+    $("#tbImages").onclick = (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b) return;
+      const x = this.imgs[+b.dataset.i];
+      $("#tbFPix").value = x.pix.toString(16).toUpperCase();
+      $("#tbFW").value = x.width; $("#tbFH").value = x.height; $("#tbFBpp").value = String(x.bpp);
+      this.pal = x.pal || null;
+      this.fontFile = x.stream ? `${x.file}#${x.stream.kind}@${x.stream.offset}` : x.file;
+      this.fontPreview();
+    };
+    $("#tbFPrev").onclick = () => this.fontPreview();
+    $("#tbFAdd").onclick = () => {
+      const g = this.fontDef();
+      if (!g) return;
+      this.fonts.push(g);
+      this.paintFonts();
+      toast(t("tb.fontAdded"), "ok");
+    };
+    $("#tbFonts").onclick = (e) => {
+      const del = e.target.closest("[data-fdel]");
+      if (del) { this.fonts.splice(+del.dataset.fdel, 1); this.paintFonts(); }
+    };
   },
   async show() {
     const r = await call("tables_get");
     if (!r?.ok) return;
     this.files = r.files || [];
     this.blocks = r.blocks || [];
+    this.fonts = r.fonts || [];
+    this.paintFonts();
     $("#tbText").value = r.tbl || "ascii";
     $("#tbFree").value = r.free || "";
     $("#tbFile").innerHTML = this.files.map((f) => `<option value="${esc(f.path)}">${esc(f.path)} · ${fmt(Math.ceil(f.size / 1024))} KB</option>`).join("");
@@ -185,9 +210,43 @@ Pages.tables = {
     $("#tbTest" + i).innerHTML = esc(t("tb.testResult", { n: fmt(r.count), used: fmt(r.used), room: fmt(r.room) }))
       + r.strings.slice(0, 8).map((s) => `<div class="truncate" dir="auto">· ${esc(s.text)}</div>`).join("");
   },
+  async images() {
+    const name = this.file;
+    $("#tbImages").innerHTML = `<p class="muted small">${esc(t("tb.searching"))}</p>`;
+    const r = await call("tables_images", name, this.hex("#tbOffset"));
+    this.imgs = r?.ok ? r.images : [];
+    $("#tbImages").innerHTML = this.imgs.map((x, i) => `<button class="tb-row tb-pick" data-i="${i}"><span class="mono">${x.kind} @${x.offset.toString(16).toUpperCase()}</span>
+        <span class="badge neutral">${x.width}×${x.height} · ${x.bpp}bpp</span><span class="grow"></span><span class="small">${esc(t("tb.use"))}</span></button>`).join("")
+      || `<p class="muted small">${esc(t("tb.noImages", { end: (r?.end || 0).toString(16).toUpperCase() }))}</p>`;
+  },
+  fontDef() {
+    const spec = this.fontFile || this.file;
+    const g = { ...this.split(spec), pix: parseInt($("#tbFPix").value, 16) || 0, width: +$("#tbFW").value, height: +$("#tbFH").value,
+      bpp: +$("#tbFBpp").value, cell_w: +$("#tbFCW").value, cell_h: +$("#tbFCH").value,
+      first: parseInt($("#tbFFirst").value, 16) || 0, cols: +$("#tbFCols").value || 0 };
+    if (this.pal) g.pal = this.pal;
+    if (!g.width || !g.height || !g.cell_w || !g.cell_h) { toast(t("tb.fontNeeds"), "err"); return null; }
+    return g;
+  },
+  async fontPreview() {
+    const g = this.fontDef();
+    if (!g) return;
+    const [tb, free] = this.table();
+    const r = await call("tables_font_preview", g, tb, free, $("#tbFSample").value.trim());
+    if (!r?.ok) return;
+    $("#tbFInfo").textContent = t("tb.fontInfo", { n: r.assigned, out: r.outside }) + (r.missing ? " · " + t("tb.fontMissing", { m: r.missing }) : "");
+    $("#tbFView").innerHTML = `<span class="small muted">${esc(t("tb.before"))}</span><img src="${r.before}"><span class="small muted">${esc(t("tb.after"))}</span><img src="${r.after}">`;
+  },
+  paintFonts() {
+    const h = (n) => Number(n || 0).toString(16).toUpperCase();
+    $("#tbFonts").innerHTML = this.fonts.map((g, i) => `<div class="tb-block"><div class="row gap-2"><b class="mono">${esc(g.file)}${g.stream ? ` · ${esc(g.stream.kind)} @${h(g.stream.offset)}` : ""}</b>
+        <span class="badge neutral">@${h(g.pix)} · ${g.width}×${g.height} · ${g.bpp}bpp · ${g.cell_w}×${g.cell_h} · ${esc(t("tb.first"))} ${h(g.first)}</span><span class="grow"></span>
+        <button class="btn ghost sm" data-fdel="${i}" title="${esc(t("tb.del"))}">${icon("trash-2", "sm")}</button></div></div>`).join("")
+      || `<p class="muted small">${esc(t("tb.noFonts"))}</p>`;
+  },
   async save() {
     const [tb, free] = this.table();
-    const r = await call("tables_save", { tbl: tb, free, blocks: this.blocks });
+    const r = await call("tables_save", { tbl: tb, free, blocks: this.blocks, fonts: this.fonts });
     if (r?.ok) toast(t("tb.saved"), "ok");
   },
 };
