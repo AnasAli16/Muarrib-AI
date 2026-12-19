@@ -136,9 +136,13 @@ class ScrambledFonts(unittest.TestCase):
         new = changes["Font/Font.bfarc.zs"][("scft/Main.bfotf",)]
         font, key = bfttf.decode(new)
         self.assertEqual(key, 0xA6018502)
-        cmap = TTFont(io.BytesIO(font)).getBestCmap()
+        merged = TTFont(io.BytesIO(font))
+        cmap = merged.getBestCmap()
         self.assertIn(0xFE8D, cmap)
         self.assertIn(0x41, cmap)
+        # no composite glyphs: the final yeh keeps its dots in every text style
+        self.assertFalse(merged["glyf"][cmap[0xFEF2]].isComposite())
+        self.assertFalse(any(merged["glyf"][g].isComposite() for g in merged.getGlyphOrder()))
 
 
 @unittest.skipUnless(FONT.is_file(), "Changa font missing")

@@ -40,6 +40,35 @@ def encode(font: bytes, key: int) -> bytes:
     return struct.pack(">II", MAGIC ^ key, len(font) ^ key) + _xor(font, key)
 
 
+def _flatten(font_bytes: bytes) -> bytes:
+    """Composite glyphs (Changa's final yeh is the dotless yeh plus its dots as components) as plain
+    outlines: the game's renderer dropped the components in some text styles (Tears of the Kingdom's
+    titles showed «ى»)."""
+    import io
+    from fontTools.pens.recordingPen import DecomposingRecordingPen
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib import TTFont
+    f = TTFont(io.BytesIO(font_bytes))
+    if "glyf" not in f:
+        return font_bytes
+    glyf, gs = f["glyf"], f.getGlyphSet()
+    n = 0
+    for name in f.getGlyphOrder():
+        g = glyf[name]
+        if g.isComposite():
+            rec = DecomposingRecordingPen(gs)
+            gs[name].draw(rec)
+            pen = TTGlyphPen(gs)
+            rec.replay(pen)
+            glyf[name] = pen.glyph()
+            n += 1
+    if not n:
+        return font_bytes
+    buf = io.BytesIO()
+    f.save(buf)
+    return buf.getvalue()
+
+
 def draws_text(data: bytes) -> bool:
     """A font that draws letters (a title font may hold only the capitals), not one of icons or button
     symbols."""
@@ -70,7 +99,7 @@ def add_arabic(data: bytes, ttf: Path, extra: set[int] | None = None, scale: flo
         fontmerge.add_presentation_forms(Path(ttf), pf)
         out = d / "out.ttf"
         fontmerge.merge_arabic(base, pf, out, scale=scale or 1.0, name=name or base.name)
-        new = out.read_bytes()
+        new = _flatten(out.read_bytes())
     log(f"خط {name or 'BFTTF'}: دُمجت الحروف العربية")
     return encode(new, key)
 
