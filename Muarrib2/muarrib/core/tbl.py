@@ -527,10 +527,38 @@ def _is_zlib(b: bytes) -> bool:
     return len(b) >= 2 and b[0] & 0x0F == 8 and b[0] >> 4 <= 7 and (b[0] * 256 + b[1]) % 31 == 0
 
 
-def unpack_stream(buf: bytes, kind: str = "") -> tuple[bytes, int, str]:
-    """The data of a zlib or gzip stream at the start of `buf`: (data, compressed size, kind)."""
+def xor32(data: bytes, add: int, mul: int) -> bytes:
+    """A part hidden with a running 32-bit key (key = (key + add) * mul, each word XOR the key): the
+    same call hides and shows it. Games that hide their code or tables this way (Silent Hill's 1ST
+    files: add 0x01309125, mul 0x03A452F7) document it in their decompilations."""
+    n = len(data) // 4 * 4
+    words = np.frombuffer(bytes(data[:n]), "<u4")
+    keys = np.empty(len(words), np.uint32)
+    seed = 0
+    for i in range(len(words)):
+        seed = ((seed + add) * mul) & 0xFFFFFFFF
+        keys[i] = seed
+    return (words ^ keys).tobytes() + bytes(data[n:])
+
+
+def _stream_kind(kind) -> tuple[str, dict]:
+    if isinstance(kind, dict):
+        return kind.get("kind", ""), kind
+    return kind or "", {}
+
+
+def unpack_stream(buf: bytes, kind="") -> tuple[bytes, int, object]:
+    """The data of a part at the start of `buf`: zlib or gzip (kind "zlib"/"gzip" or found by its
+    header), or a hidden part (kind {"kind": "xor32", "size", "add", "mul"}): (data, its size in the
+    file, kind)."""
     import zlib
-    kind = kind or ("gzip" if bytes(buf[:3]) == b"\x1f\x8b\x08" else "zlib" if _is_zlib(bytes(buf[:2])) else "")
+    name, st = _stream_kind(kind)
+    if name == "xor32":
+        size = int(st["size"])
+        if len(buf) < size:
+            raise ValueError("الجزء المموّه أطول من الملف")
+        return xor32(buf[:size], int(st["add"]), int(st["mul"])), size, st
+    kind = name or ("gzip" if bytes(buf[:3]) == b"\x1f\x8b\x08" else "zlib" if _is_zlib(bytes(buf[:2])) else "")
     if not kind:
         raise ValueError("لا يوجد جزء مضغوط (zlib/gzip) في هذا المكان")
     z = zlib.decompressobj(31 if kind == "gzip" else 15)
@@ -540,9 +568,15 @@ def unpack_stream(buf: bytes, kind: str = "") -> tuple[bytes, int, str]:
     return data, len(buf) - len(z.unused_data), kind
 
 
-def pack_stream(data: bytes, kind: str, room: int) -> bytes:
-    """`data` compressed the same way, padded to the old stream's size (the game reads it in place)."""
+def pack_stream(data: bytes, kind, room: int) -> bytes:
+    """`data` compressed (or hidden) the same way, padded to the old part's size (the game reads it in place)."""
     import zlib
+    name, st = _stream_kind(kind)
+    if name == "xor32":
+        if len(data) != room:
+            raise RuntimeError("الجزء المموّه تغيّر حجمه")
+        return xor32(data, int(st["add"]), int(st["mul"]))
+    kind = name
     best = None
     for level in (9, 6, 1):
         z = zlib.compressobj(level, zlib.DEFLATED, 31 if kind == "gzip" else 15, 9)
@@ -576,6 +610,36 @@ def find_streams(data: bytes, base: int = 0, limit: int = 300) -> list[dict]:
         if len(out) >= limit:
             break
     return out
+
+
+def clean_stream(st: dict) -> dict:
+    """A part as the page sends it: zlib/gzip at an offset, or xor32 with its size and key steps."""
+    kind = st.get("kind")
+    if kind == "xor32":
+        return {"kind": "xor32", "offset": int(st["offset"]), "size": int(st["size"]),
+                "add": int(st["add"]) & 0xFFFFFFFF, "mul": int(st["mul"]) & 0xFFFFFFFF}
+    return {"kind": "gzip" if kind == "gzip" else "zlib", "offset": int(st["offset"])}
+
+
+def stream_spec(name: str, st: dict | None) -> str:
+    """'NAME', 'NAME#zlib@offset' or 'NAME#xor32@offset:size:add:mul' (hex)."""
+    if not st:
+        return name
+    if st.get("kind") == "xor32":
+        return f"{name}#xor32@{st['offset']}:{st['size']}:{st['add']:x}:{st['mul']:x}"
+    return f"{name}#{st['kind']}@{st['offset']}"
+
+
+def parse_spec(spec: str) -> tuple[str, dict | None]:
+    path, _, part = str(spec or "").partition("#")
+    path = path.upper().lstrip("/")
+    if not part:
+        return path, None
+    kind, _, rest = part.partition("@")
+    if kind == "xor32":
+        off, size, add, mul = rest.split(":")
+        return path, {"kind": "xor32", "offset": int(off), "size": int(size), "add": int(add, 16), "mul": int(mul, 16)}
+    return path, {"kind": kind, "offset": int(rest)}
 
 
 # -------------------------------------------------------------------- the project's tables
@@ -618,7 +682,7 @@ def clean(cfg: dict) -> dict:
         p = b.get("ptr")
         st = b.get("stream")
         if st:
-            nb["stream"] = {"kind": "gzip" if st.get("kind") == "gzip" else "zlib", "offset": int(st["offset"])}
+            nb["stream"] = clean_stream(st)
         if b.get("align"):
             nb["align"] = max(1, min(16, int(b["align"])))
         if p:

@@ -98,6 +98,11 @@
   لم تتسع فبقيت إنجليزية؛ 8 أشكال في خانات A-H من الخط بـ `compact`. 878 قطاعاً بـ ECC صحيح، والباتش يطابق. **بانتظار تجربة المستخدم.**
   مؤشر بنافذة (`ptr.window`): الكتلة تجمع كل مؤشر في النافذة يصل بداية نص فيها (`_window_slots`)، لا المؤشرات للنصوص المعطاة فقط.
   الكتلة التي لا تتسع تبقى بلغتها ويُسجَّل مكانها، والباقي يُكتب.
+  **من كود اللعبة المفكوك** (github.com/shdecompilations/silent-hill-decomp: `src/bodyprog/text/text_draw.c`، `include/main/file_table.USA.inc`،
+  `tools/silentassets/extract.py`): الخط `1ST/FONT16.TIM` (84 حرفاً من `'` إلى `z`، 4 صفحات × 21 خانة 12px: `page_w=256`)، والأعراض
+  `FONT_12X16_GLYPH_WIDTHS` في `1ST/BODYPROG.BIN` (في `SILENT` عند `(0xCF-0x40)*2048`، حجمه `2635*256`) عند `0x120C` بعد فك تمويه
+  ملفات 1ST (`xor32`: المفتاح = (المفتاح + 0x01309125) × 0x03A452F7). الرموز فوق `z` لا تُرسم، و`_` مسافة 6px. موقع الملف في `SILENT`
+  = (LBA − 0x40) × 2048. الأجزاء المموّهة عامة: `stream {kind: "xor32", offset, size, add, mul}`، و«جزء مموّه» في الصفحة.
   **المساعد** لمشاريع الأقراص: `TABLE_TOOLS` + `TABLE_RULES` في `core/assistant.py`، والخدمة `_assistant_tables` (إجابات مختصرة، والمؤشرات
   والصور بمعرّفات p1/i1)، واقتراح واحد `tables` يُضاف لصفحة «الجداول» عند القبول.
 - **Strata** (`core/providers/strata.py`، محلي): عنوانه من سجل Strata (`%LOCALAPPDATA%/Strata/runtime/*.server.log`، «ready: …/v1»)،

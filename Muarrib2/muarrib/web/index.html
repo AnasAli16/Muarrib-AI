@@ -503,6 +503,14 @@
               <button class="btn sm" id="tbStreamBtn" style="margin-top:8px"><i data-icon="package" class="sm"></i><span data-i18n="tb.streams"></span></button>
               <p class="small muted" data-i18n="tb.streamsHint"></p>
               <div class="tb-list" id="tbStreams"></div>
+              <details class="small" style="margin-top:8px"><summary data-i18n="tb.xor"></summary>
+                <p class="muted" data-i18n="tb.xorHint"></p>
+                <div class="tb-fontgrid" dir="ltr">
+                  <label>@ <input class="input sm mono" id="tbXorOff" placeholder="47800"></label>
+                  <label>size <input class="input sm mono" id="tbXorSize" placeholder="A4B00"></label>
+                  <label>+ <input class="input sm mono" id="tbXorAdd" placeholder="1309125"></label>
+                  <label>× <input class="input sm mono" id="tbXorMul" placeholder="3A452F7"></label>
+                  <button class="btn sm" id="tbXorUse" data-i18n="tb.use"></button></div></details>
             </div>
             <div class="card">
               <div class="card-title"><i data-icon="search" class="sm"></i><span data-i18n="tb.rel"></span></div>
@@ -557,6 +565,7 @@
                 <label><span data-i18n="tb.cell"></span> <input class="input sm" id="tbFCW" type="number" value="16"> × <input class="input sm" id="tbFCH" type="number" value="16"></label>
                 <label><span data-i18n="tb.first"></span> <input class="input sm mono" id="tbFFirst" value="20"></label>
                 <label><span data-i18n="tb.cols"></span> <input class="input sm" id="tbFCols" type="number" value="0"></label>
+                <label><span data-i18n="tb.pageW"></span> <input class="input sm" id="tbFPage" type="number" value="0"></label>
                 <label><span data-i18n="tb.layout"></span> <select class="input sm" id="tbFLayout" style="width:auto">
                   <option value="fixed" data-i18n="tb.layoutFixed"></option><option value="compact" data-i18n="tb.layoutCompact"></option></select></label>
               </div>

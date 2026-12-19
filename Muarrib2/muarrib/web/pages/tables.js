@@ -20,6 +20,15 @@ Pages.tables = {
       this.view();
     };
     $("#tbPartOff").onclick = () => { this.file = $("#tbFile").value; this.paintPart(); this.view(); };
+    $("#tbXorUse").onclick = () => {
+      const hx = (id) => parseInt($(id).value.trim().replace(/^0x/i, ""), 16) || 0;
+      const off = hx("#tbXorOff"), size = hx("#tbXorSize"), add = hx("#tbXorAdd"), mul = hx("#tbXorMul");
+      if (!size || !mul) return toast(t("tb.xorNeeds"), "err");
+      this.file = `${$("#tbFile").value}#xor32@${off}:${size}:${add.toString(16)}:${mul.toString(16)}`;
+      $("#tbOffset").value = "0";
+      this.paintPart();
+      this.view();
+    };
     $("#tbView").onclick = () => this.view();
     $("#tbPrev").onclick = () => { $("#tbOffset").value = Math.max(0, hex("#tbOffset") - 512).toString(16).toUpperCase(); this.view(); };
     $("#tbNext").onclick = () => { $("#tbOffset").value = (hex("#tbOffset") + 512).toString(16).toUpperCase(); this.view(); };
@@ -175,13 +184,18 @@ Pages.tables = {
   split(spec) {
     const [file, part] = spec.split("#");
     if (!part) return { file };
-    const [kind, off] = part.split("@");
-    return { file, stream: { kind, offset: +off } };
+    const [kind, rest] = part.split("@");
+    if (kind === "xor32") {
+      const [off, size, add, mul] = rest.split(":");
+      return { file, stream: { kind, offset: +off, size: +size, add: parseInt(add, 16), mul: parseInt(mul, 16) } };
+    }
+    return { file, stream: { kind, offset: +rest } };
   },
   paintPart() {
     const part = this.file.includes("#") ? this.file.split("#")[1] : "";
     $("#tbPart").classList.toggle("hidden", !part);
-    const [kind, off] = part.split("@");
+    const [kind, rest] = part.split("@");
+    const off = (rest || "").split(":")[0];
     $("#tbPartName").textContent = part ? t("tb.inPart", { p: `${kind} @${(+off).toString(16).toUpperCase()}` }) : "";
   },
   async streams() {
@@ -234,7 +248,8 @@ Pages.tables = {
     const spec = this.fontFile || this.file;
     const g = { ...this.split(spec), pix: parseInt($("#tbFPix").value, 16) || 0, width: +$("#tbFW").value, height: +$("#tbFH").value,
       bpp: +$("#tbFBpp").value, cell_w: +$("#tbFCW").value, cell_h: +$("#tbFCH").value,
-      first: parseInt($("#tbFFirst").value, 16) || 0, cols: +$("#tbFCols").value || 0, layout: $("#tbFLayout").value };
+      first: parseInt($("#tbFFirst").value, 16) || 0, cols: +$("#tbFCols").value || 0, page_w: +$("#tbFPage").value || 0,
+      layout: $("#tbFLayout").value };
     if (this.pal) g.pal = this.pal;
     if (this.widths) g.widths = this.widths;
     if (!g.width || !g.height || !g.cell_w || !g.cell_h) { toast(t("tb.fontNeeds"), "err"); return null; }

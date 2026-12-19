@@ -148,10 +148,14 @@ def list_files(root: Path, work: Path | None = None) -> list[dict]:
         im.close()
 
 
+def _part_len(st: dict) -> int:
+    return int(st["size"]) if st.get("kind") == "xor32" else tbl.STREAM_MAX + 4096
+
+
 def _parts(im: iso9660.Image, path: str, soff, bs: list[dict]):
     """(block, bytes, where they go) for each block: a window of the file, or the unpacked stream."""
     if soff is not None:
-        data, csize, kind = tbl.unpack_stream(im.read_range(path, soff, tbl.STREAM_MAX + 4096), bs[0]["stream"]["kind"])
+        data, csize, kind = tbl.unpack_stream(im.read_range(path, soff, _part_len(bs[0]["stream"])), bs[0]["stream"])
         return [("stream", data, (soff, csize, kind), bs)]
     out = []
     for b in bs:
@@ -195,8 +199,8 @@ def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -
         st = g.get("stream")
         widths: dict = {}
         if st:
-            buf = im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096)
-            data, csize, kind = tbl.unpack_stream(buf, st["kind"])
+            buf = im.read_range(path, st["offset"], _part_len(st))
+            data, csize, kind = tbl.unpack_stream(buf, st)
             new = bitfont.draw(data, g, table.assigned, font, 0, log, widths)
             # a font in a part that texts also changed: drawn on the texts' result
             prev = [x for x in patches.get(path, []) if x[0] == st["offset"]]
@@ -223,8 +227,8 @@ def _write_width_table(im: iso9660.Image, wt: dict, widths: dict, patches: dict,
     if wt.get("stream"):
         st = wt["stream"]
         prev = [x for x in patches.get(path, []) if x[0] == st["offset"]]
-        buf = prev[0][1] if prev else im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096)
-        data, csize, kind = tbl.unpack_stream(buf, st["kind"])
+        buf = prev[0][1] if prev else im.read_range(path, st["offset"], _part_len(st))
+        data, csize, kind = tbl.unpack_stream(buf, st)
         new = bytearray(data)
         outside = bitfont.write_widths(new, wt, widths)
         if prev:

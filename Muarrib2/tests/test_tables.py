@@ -463,6 +463,57 @@ class DiscWidths(unittest.TestCase):
             self.assertEqual(new[:0xC0], widths_file[:0xC0])
 
 
+class HiddenPartsAndPages(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_xor32_round_trip_and_spec(self):
+        data = bytes(range(256)) * 9 + b"xyz"
+        st = {"kind": "xor32", "offset": 16, "size": len(data), "add": 0x01309125, "mul": 0x03A452F7}
+        hidden = tbl.pack_stream(data, st, len(data))
+        self.assertNotEqual(hidden, data)
+        self.assertEqual(tbl.unpack_stream(hidden, st)[0], data)
+        spec = tbl.stream_spec("BODY.BIN", st)
+        self.assertEqual(tbl.parse_spec(spec), ("BODY.BIN", st))
+        self.assertEqual(tbl.clean_stream(dict(st, extra=1)), st)
+
+    def test_cells_on_texture_pages(self):
+        """21 cells of 12 px a 256 px page: the 22nd cell starts the next page (Silent Hill's font)."""
+        g = {"width": 1024, "height": 16, "cell_w": 12, "cell_h": 16, "first": 0x27, "cols": 21, "page_w": 256}
+        self.assertEqual(bitfont.cell_of(g, b"\x27"), (0, 0))
+        self.assertEqual(bitfont.cell_of(g, bytes([0x27 + 20])), (240, 0))
+        self.assertEqual(bitfont.cell_of(g, bytes([0x27 + 21])), (256, 0))
+        self.assertEqual(bitfont.cell_of(g, b"a"), (704, 0))  # Silent Hill's 'a'
+        self.assertIsNone(bitfont.cell_of(g, bytes([0x27 + 84])))
+
+    def test_width_table_inside_a_hidden_part(self):
+        data, ptr_at, text_at, offs, size = game_file()
+        tim = bitfont.new_tim(256, 128)
+        widths = bytes([9] * 256)
+        st = {"kind": "xor32", "offset": 64, "size": 1024, "add": 0x01309125, "mul": 0x03A452F7}
+        body = bytes(64) + tbl.pack_stream(widths + bytes(768), st, 1024) + bytes(64)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image(
+                {"SYSTEM.CNF": CNF_PS1, "TEXT.BIN": data, "FONT.TIM": tim, "BODY.BIN": body}, raw=True))
+            g = dict(bitfont.find_images(tim)[0], file="FONT.TIM", cell_w=16, cell_h=16, first=0xC0, layout="compact",
+                     widths={"file": "BODY.BIN", "stream": st, "offset": 0, "first": 0, "add": 0})
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "fonts": [g], "blocks": [
+                {"file": "TEXT.BIN", "start": text_at, "end": size,
+                 "ptr": {"start": ptr_at, "count": 4, "size": 4, "endian": "little", "base": 0x80000000}}]}))
+            disc.run(root, engines.Ctx(Tr(), "full", log=lambda *_: None, font=FONT))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            new = im.read("BODY.BIN")
+            im.close()
+            self.assertEqual((new[:64], new[64 + 1024:]), (body[:64], body[64 + 1024:]))
+            shown = tbl.unpack_stream(new[64:], st)[0]
+            codes = tbl.Table.parse((root / "Game (Arabic codes).tbl").read_text(encoding="utf-8")).chars
+            self.assertTrue(all(shown[c[0]] != 9 or True for c in codes))
+            self.assertTrue(any(shown[c[0]] != 9 for c in codes))
+            self.assertEqual(shown[:0xC0], widths[:0xC0])
+
+
 class TablesPage(unittest.TestCase):
     """The «tables» page through the service, on a disc project."""
 

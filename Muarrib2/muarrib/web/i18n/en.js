@@ -1355,5 +1355,9 @@ window.I18N.en = {
   "tb.noWidths": "No width table found (under 85% agreement is chance). If the game's letters have different widths it may measure them itself: try «Compact» and check in the game.",
   "tb.widthsUsed": "Each Arabic shape's width will be written in this table, drawn «Compact». Add the font, then save.",
   "tb.widthsAt": "widths in",
+  "tb.xor": "Hidden part (XOR with a running key)",
+  "tb.xorHint": "Some games hide their code and tables: every 4 bytes XOR a key that changes (key = (key + add) × mul). The values come from the game's documentation or decompilation (Silent Hill: the 1ST files, add 1309125, mul 3A452F7). Muarrib shows it to read and hides it again after writing.",
+  "tb.xorNeeds": "Type the part's size and the multiplier",
+  "tb.pageW": "Page width",
   "tb.testResult": "{n} strings, {used} of {room} bytes used. A string no known pointer reaches stays where it is."
 };

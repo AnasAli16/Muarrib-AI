@@ -176,11 +176,21 @@ def _cols(g: dict) -> int:
     return int(g.get("cols") or 0) or max(1, int(g["width"]) // int(g["cell_w"]))
 
 
+def _cell_xy(g: dict, k: int) -> tuple[int, int]:
+    """Cell k's top-left pixel. With page_w, `cols` cells fill each page (a texture page of the console,
+    e.g. 21 cells of 12 px in 256 px) and the next cell starts the next page."""
+    cw, chh, cols = int(g["cell_w"]), int(g["cell_h"]), _cols(g)
+    pw = int(g.get("page_w") or 0)
+    if pw:
+        px = (k // cols) * pw
+        return px % int(g["width"]) + (k % cols) * cw, (px // int(g["width"])) * chh
+    return (k % cols) * cw, (k // cols) * chh
+
+
 def cell_of(g: dict, code: bytes) -> tuple[int, int] | None:
     """Top-left pixel of a code's cell, or None outside the image."""
     k = int.from_bytes(code, "big") - int(g.get("first", 0))
-    cols = _cols(g)
-    x, y = (k % cols) * int(g["cell_w"]), (k // cols) * int(g["cell_h"])
+    x, y = _cell_xy(g, k)
     if k < 0 or y + int(g["cell_h"]) > int(g["height"]) or x + int(g["cell_w"]) > int(g["width"]):
         return None
     return x, y
@@ -328,9 +338,13 @@ def measure(buf: bytes, g: dict, lo: int = 0) -> list[tuple[int, int, bool]]:
     bg = int(np.argmax(np.bincount(arr.reshape(-1), minlength=256)))
     ink = arr != bg
     cw, chh, cols = int(g["cell_w"]), int(g["cell_h"]), _cols(g)
+    pw = int(g.get("page_w") or 0)
+    per_row = (int(g["width"]) // pw) * cols if pw else cols
     out = []
-    for k in range((int(g["height"]) // chh) * cols):
-        x, y = (k % cols) * cw, (k // cols) * chh
+    for k in range((int(g["height"]) // chh) * per_row):
+        x, y = _cell_xy(g, k)
+        if x + cw > int(g["width"]) or y + chh > int(g["height"]):
+            continue
         c = ink[y:y + chh, x:x + cw].any(0)
         xs = np.flatnonzero(c)
         if not len(xs):
@@ -414,10 +428,14 @@ def preview_png(buf: bytes, g: dict, lo: int = 0, mark: list[bytes] | None = Non
     d = ImageDraw.Draw(img)
     if g.get("cell_w") and g.get("cell_h"):
         cw, chh = int(g["cell_w"]) * zoom, int(g["cell_h"]) * zoom
-        for x in range(0, img.width, cw):
-            d.line([(x, 0), (x, img.height)], fill=(60, 90, 160))
-        for y in range(0, img.height, chh):
-            d.line([(0, y), (img.width, y)], fill=(60, 90, 160))
+        k = 0
+        while k < 65536:  # every cell where the game reads it (pages included)
+            x, y = _cell_xy(g, k)
+            if y + int(g["cell_h"]) > int(g["height"]):
+                break
+            if x + int(g["cell_w"]) <= int(g["width"]):
+                d.rectangle([x * zoom, y * zoom, x * zoom + cw - 1, y * zoom + chh - 1], outline=(60, 90, 160))
+            k += 1
         for code in mark or []:
             pos = cell_of(g, code)
             if pos:
@@ -429,11 +447,13 @@ def preview_png(buf: bytes, g: dict, lo: int = 0, mark: list[bytes] | None = Non
 
 def clean(g: dict) -> dict:
     n = {k: int(g[k]) for k in ("pix", "width", "height", "cell_w", "cell_h")}
-    n.update(file=str(g["file"]), bpp=8 if int(g.get("bpp", 4)) == 8 else 4, first=int(g.get("first", 0)), cols=int(g.get("cols") or 0))
+    n.update(file=str(g["file"]), bpp=8 if int(g.get("bpp", 4)) == 8 else 4, first=int(g.get("first", 0)), cols=int(g.get("cols") or 0),
+             page_w=max(0, int(g.get("page_w") or 0)))
     if min(n["width"], n["height"], n["cell_w"], n["cell_h"]) <= 0 or n["width"] * n["height"] > 4096 * 4096:
         raise ValueError("أبعاد الخط غير صحيحة")
     if g.get("stream"):
-        n["stream"] = {"kind": "gzip" if g["stream"].get("kind") == "gzip" else "zlib", "offset": int(g["stream"]["offset"])}
+        from .tbl import clean_stream
+        n["stream"] = clean_stream(g["stream"])
     n["layout"] = "compact" if g.get("layout") == "compact" else "fixed"
     wt = g.get("widths")
     if wt:
@@ -441,7 +461,8 @@ def clean(g: dict) -> dict:
                        "stride": int(wt.get("stride", 1)) if int(wt.get("stride", 1)) in (1, 2, 4) else 1,
                        "add": int(wt.get("add", 0)), "count": max(1, min(65536, int(wt.get("count", 256))))}
         if wt.get("stream"):
-            n["widths"]["stream"] = {"kind": "gzip" if wt["stream"].get("kind") == "gzip" else "zlib", "offset": int(wt["stream"]["offset"])}
+            from .tbl import clean_stream
+            n["widths"]["stream"] = clean_stream(wt["stream"])
     pal = g.get("pal")
     if pal:
         kind = pal.get("kind") if pal.get("kind") in ("ps1", "rgba16", "rgb24", "rgba32") else "ps1"

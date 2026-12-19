@@ -2911,11 +2911,7 @@ class Service:
     @staticmethod
     def _tables_spec(spec: str) -> tuple[str, dict | None]:
         """'NAME' or 'NAME#zlib@offset': a file of the disc, or a compressed part inside it."""
-        path, _, part = str(spec or "").partition("#")
-        if part:
-            kind, _, off = part.partition("@")
-            return path.upper().lstrip("/"), {"kind": kind, "offset": int(off)}
-        return path.upper().lstrip("/"), None
+        return tbl.parse_spec(spec)
 
     def _tables_image(self):
         from .adapters import disc
@@ -2941,7 +2937,8 @@ class Service:
         if getattr(self, "_tbl_cache", (None,))[0] == spec:
             return self._tbl_cache[1]
         if st:
-            data = tbl.unpack_stream(im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096), st["kind"])[0]
+            n = int(st["size"]) if st.get("kind") == "xor32" else tbl.STREAM_MAX + 4096
+            data = tbl.unpack_stream(im.read_range(path, st["offset"], n), st)[0]
         elif im.entries[path].size <= self.BIG_FILE:
             data = im.read(path)
         else:
@@ -3057,7 +3054,7 @@ class Service:
             found = [f for f in tbl.find_streams(data, lo) if f["offset"] < hi]
             name = self._tables_spec(path)[0]
             for f in found:
-                f["spec"] = f"{name}#{f['kind']}@{f['offset']}"
+                f["spec"] = tbl.stream_spec(name, {"kind": f["kind"], "offset": f["offset"]})
             return {"streams": found, "end": hi}
         return self._tables_try(go)
 
@@ -3094,7 +3091,7 @@ class Service:
         def go():
             from .core import bitfont
             g = bitfont.clean(font)
-            spec = g["file"] + (f"#{g['stream']['kind']}@{g['stream']['offset']}" if g.get("stream") else "")
+            spec = tbl.stream_spec(g["file"], g.get("stream"))
             lo, hi = bitfont.span(g)
             buf, lo = self._tables_window(spec, lo, hi)
             measured = bitfont.measure(buf, g, lo)
@@ -3138,7 +3135,7 @@ class Service:
         def go():
             from .core import bitfont
             g = bitfont.clean(font)
-            spec = g["file"] + (f"#{g['stream']['kind']}@{g['stream']['offset']}" if g.get("stream") else "")
+            spec = tbl.stream_spec(g["file"], g.get("stream"))
             lo, hi = bitfont.span(g)
             buf, lo = self._tables_window(spec, lo, hi)
             t = tbl.Table.parse(table or "ascii", free)
@@ -3156,7 +3153,7 @@ class Service:
         """The strings a block gives with this table, and the room it has."""
         def go():
             b = tbl.clean({"tbl": table, "free": free, "blocks": [block]})["blocks"][0]
-            spec = b["file"] + (f"#{b['stream']['kind']}@{b['stream']['offset']}" if b.get("stream") else "")
+            spec = tbl.stream_spec(b["file"], b.get("stream"))
             lo, hi = tbl.block_window(b)
             data, lo = self._tables_window(spec, lo, hi)
             t = tbl.Table.parse(table or "ascii", free)
