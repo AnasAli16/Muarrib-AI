@@ -160,18 +160,27 @@ TABLE_TOOLS = [
          "reason": {"type": "string", "description": "short, in Arabic: what was found"}}}},
 ]
 TABLE_RULES = """
-This game is a disc image: its texts are inside the game's own files. Find them with the table tools:
+This game is a disc image: its texts are inside the game's own files. Find them with the table tools,
+step by step, and end with ONE propose_tables call (you have enough steps for the whole job):
 1. disc_files: the big files are usually the archives; the executable (SLUS_/SCUS_/SLES_...) has some too.
 2. find_word with an English word the user sees in the game (ask for one if you have none). Shift 0 means
-   plain ASCII. Then view_bytes around the hit to learn the space, end (often 00) and new line codes and
-   the control codes (e.g. ~E, [01]). Write the table: "ascii" and lines that change it ("5F= " when the
-   game writes spaces as _), or one line a code ("41=A", "/00" end, "*0A" new line, "F0=[wait]" control).
-3. read_strings around the hit: where the sentences start and end is the block (start, end).
-4. find_pointers with 3+ string offsets; prefer the result with the most hits. test_block with it.
-5. Free codes for Arabic: codes the table and the game don't use (often 80-FF in an ASCII game).
-6. find_font_images, then check_font with the cell size the letters use (8, 12 or 16) and first = the
-   code of the first cell (often 20 for a font that starts with space).
-7. propose_tables with what you found, and tell the user to look at the preview on the «tables» page.
+   plain ASCII: start the table with the line "ascii". view_bytes around the hit shows the bytes between
+   words (a space, or "_" = 5F: add the line "5F= "), the end of a sentence (usually one 00 byte: ascii
+   already ends at 00, do not add more ends) and control codes (~E, ~N, [01]...). Tabs and new lines are
+   part of the text in ascii.
+3. read_strings from a little before the hit: real sentences, each one string. Hundreds of tiny pieces
+   mean the table is wrong: fix it before going on. The block is from the first sentence's offset to
+   just after the last one.
+4. find_pointers with 4-10 offsets of consecutive whole sentences from read_strings (not all of them).
+   Take the result with the most hits; hits under half of "of" means those offsets were not sentences.
+   test_block with that pointer id: a block with pointers lets Arabic be longer than the English, so
+   keep the pointers whenever one result covers most strings.
+5. Free codes for Arabic: codes the table and the game don't use (80-FF in an ASCII game).
+6. find_font_images from start 0 (it searches the whole file, the most font-like first: font_like near
+   1). check_font with the cell size of its letters (8, 12 or 16) and first = the code of the first cell
+   (often 20, a font that starts with space). If no image is font-like, say so and propose without fonts.
+7. propose_tables with the table, free codes, the block and the font, and tell the user to look at
+   the font preview on the «tables» page before applying.
 Report numbers as they came; never claim a block works before test_block showed its strings."""
 
 # Only when the user turns on internet search (the page's toggle)
@@ -590,7 +599,8 @@ class Assistant:
         self.messages.append({"role": "user", "content": content})
         answer = ""
         seen: set[str] = set()
-        for _ in range(MAX_STEPS):
+        # finding a disc game's texts and font takes a dozen looks before the one proposal
+        for _ in range(MAX_STEPS * 4 if self.ctx.tables else MAX_STEPS):
             msg = self._call(self._history())
             calls = msg.get("tool_calls") or []
             entry = {"role": "assistant", "content": msg.get("content") or ""}

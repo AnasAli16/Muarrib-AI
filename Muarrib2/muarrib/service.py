@@ -3060,19 +3060,30 @@ class Service:
         return self._tables_try(go)
 
     def tables_images(self, path: str, start: int = 0) -> dict:
-        """TIM / TIM2 images in a file (64MB from `start`): the game's fonts are among them."""
+        """TIM / TIM2 images in a file from `start` (512MB at most, 64MB at a time), the most font-like
+        first ("font_like" 0..1: one background, letters as islands): the game's fonts are among them."""
         def go():
             from .core import bitfont
             size = self._tables_size(path)
             lo = max(0, int(start))
-            data, _ = self._tables_window(path, lo, min(size, lo + (64 << 20)))
-            found = bitfont.find_images(data, lo)
+            hi = min(size, lo + (512 << 20))
+            step, found, seen = 64 << 20, [], set()
+            for a in range(lo, hi, step):
+                data, _ = self._tables_window(path, a, min(size, a + step + (1 << 20)))
+                for f in bitfont.find_images(data, a, limit=5000):
+                    if f["offset"] not in seen and f["offset"] < a + step:
+                        seen.add(f["offset"])
+                        x0, x1 = bitfont.span(f)
+                        buf, _ = self._tables_window(path, x0, x1)
+                        f["font_like"] = bitfont.font_score(buf, f, x0)
+                        found.append(f)
+            found.sort(key=lambda f: (-f["font_like"], f["offset"]))
             name, st = self._tables_spec(path)
             for f in found:
                 f["file"] = name
                 if st:
                     f["stream"] = st
-            return {"images": found, "end": min(size, lo + (64 << 20))}
+            return {"images": found[:80], "total": len(found), "end": hi}
         return self._tables_try(go)
 
     def _font_for_tables(self) -> Path:
@@ -4418,10 +4429,10 @@ class Service:
             r = self.tables_images(file, num(start))
             if not r.get("ok"):
                 return r
-            return {"searched_to": r["end"], "images": [{"id": keep("i", x), "kind": x["kind"], "offset": x["offset"],
-                                                        "width": x["width"], "height": x["height"], "bpp": x["bpp"]}
-                                                       for x in r["images"][:20]],
-                    "use": "font = {image: id, cell_w, cell_h, first}"}
+            return {"searched_to": r["end"], "images_found": r["total"],
+                    "images": [{"id": keep("i", x), "kind": x["kind"], "offset": x["offset"], "width": x["width"],
+                                "height": x["height"], "bpp": x["bpp"], "font_like": x["font_like"]} for x in r["images"][:20]],
+                    "use": "the most font-like first; font = {image: id, cell_w, cell_h, first}"}
 
         def check_font(font, table, free):
             r = self.tables_font_preview(resolve_font(font), table, free)

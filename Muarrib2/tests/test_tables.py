@@ -271,6 +271,25 @@ class BitmapFonts(unittest.TestCase):
             cols = (after[y:y + 16, x:x + 16] != 0).any(0)
             self.assertTrue(cols[0] and cols[-1])
 
+    def test_font_sheets_rank_above_pictures(self):
+        """Letters (thin strokes, rows of them) look like a font; a filled block does not."""
+        from PIL import Image, ImageDraw, ImageFont
+        img = Image.new("L", (256, 64), 0)
+        f = ImageFont.truetype(str(FONT), 12)
+        for r, line in enumerate(["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,:;!?()"]):
+            ImageDraw.Draw(img).text((2, 2 + r * 18), line, font=f, fill=255)
+        letters = (np.asarray(img) > 128).astype(np.uint8) * 15
+        block = np.zeros((64, 256), np.uint8)
+        block[8:56, 16:200] = np.random.default_rng(1).integers(1, 16, (48, 184))
+        scores = []
+        for arr in (letters, block):
+            tim = bytearray(bitfont.new_tim(256, 64))
+            g = bitfont.find_images(bytes(tim))[0]
+            bitfont.put_pixels(tim, g, arr)
+            scores.append(bitfont.font_score(bytes(tim), g))
+        self.assertGreater(scores[0], 0.8)
+        self.assertLess(scores[1], 0.6)
+
     def test_tim2_header(self):
         import struct
         w, h = 32, 16

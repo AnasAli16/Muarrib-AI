@@ -88,6 +88,34 @@ def _tim2(mv, i: int, base: int) -> list[dict]:
     return out
 
 
+def font_score(buf: bytes, img: dict, lo: int = 0) -> float:
+    """How much an image looks like a font sheet (0..1): one background colour, and ink drawn as thin
+    strokes (short runs) of medium density with empty lines between the rows of letters. Photos,
+    textures and walls score low even with empty space around them."""
+    try:
+        arr = pixels(buf, img, lo)
+    except (ValueError, TypeError):
+        return 0.0
+    if arr.size == 0:
+        return 0.0
+    bg = int(np.argmax(np.bincount(arr.reshape(-1), minlength=256)))
+    ink = arr != bg
+    n = int(ink.sum())
+    if n < 40:
+        return 0.0
+    rows, cols = np.flatnonzero(ink.any(1)), np.flatnonzero(ink.any(0))
+    box = ink[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    density = n / box.size
+    starts = int((box[:, 1:] & ~box[:, :-1]).sum() + box[:, 0].sum())
+    run = n / max(1, starts)  # mean width of a stroke along a row
+    empty_rows = float((~box.any(1)).mean())
+    score = 0.2 * (img.get("bpp") == 4)
+    score += 0.25 * (0.08 <= density <= 0.55)
+    score += 0.35 * max(0.0, min(1.0, (7 - run) / 4))  # strokes of 1-3 px: a font; long runs: a picture
+    score += 0.2 * (0.04 <= empty_rows <= 0.7 or box.shape[0] <= 24)
+    return round(score, 2)
+
+
 # ------------------------------------------------------------------------ pixels and palette
 def span(g: dict) -> tuple[int, int]:
     """The file's bytes a font needs (pixels and palette)."""
