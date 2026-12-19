@@ -119,6 +119,10 @@ class Tables(unittest.TestCase):
         data = b"H" * text_at + bytes(body) + b"\x07\x00\x00\x00" + ptrs + b"\0" * 8
         found = tbl.find_pointers(data, offs)
         self.assertTrue(found and found[0]["base"] == 0x80100000 and len(found[0]["at"]) == 4)
+        # found from 3 of the strings only: the block still takes every pointer to its strings
+        few = tbl.find_pointers(data, [offs[0], offs[1], offs[4]])
+        blk = tbl.clean({"tbl": TBL, "blocks": [{"file": "X", "start": text_at, "end": text_at + len(body), "ptr": few[0]}]})["blocks"][0]
+        self.assertEqual(sorted(tbl.block_texts(data, t, blk)), sorted(["Alpha one", "Bravo two", "Delta four", "Echo five"]))
         block = tbl.clean({"tbl": TBL, "blocks": [{"file": "X", "start": text_at, "end": text_at + len(body), "ptr": found[0]}]})["blocks"][0]
         new, rep = tbl.write_block(data, t, block, {"Alpha one": "A much longer first text", "Echo five": "E"})
         self.assertEqual(rep["written"], 2)
@@ -364,6 +368,30 @@ class BitmapFonts(unittest.TestCase):
                 if not codes[code].isspace():
                     self.assertTrue((px[y:y + 16, x:x + 16] != 0).any(), codes[code])
             self.assertTrue(any("رُسمت" in m for m in logs))
+
+
+class DiscBlockTooSmall(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_a_block_that_cannot_fit_stays_english_and_the_rest_goes_on(self):
+        data, ptr_at, text_at, offs, size = game_file()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image({"SYSTEM.CNF": CNF_PS1, "A.BIN": data, "B.BIN": data}, raw=True))
+            ptr = {"start": ptr_at, "count": 4, "size": 4, "endian": "little", "base": 0x80000000}
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "blocks": [
+                {"file": "A.BIN", "start": text_at, "end": text_at + 6, "ptr": ptr},  # far too small for the Arabic
+                {"file": "B.BIN", "start": text_at, "end": size, "ptr": ptr}]}))
+            logs = []
+            disc.run(root, engines.Ctx(Tr(), "full", log=logs.append))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            a, b = im.read("A.BIN"), im.read("B.BIN")
+            im.close()
+            self.assertEqual(a, data)
+            self.assertNotEqual(b, data)
+            self.assertTrue(any("كتلة لم تُكتب" in m and "A.BIN" in m for m in logs))
 
 
 class DiscWidths(unittest.TestCase):

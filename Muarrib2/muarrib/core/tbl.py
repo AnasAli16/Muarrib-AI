@@ -335,8 +335,11 @@ def find_pointers(data: bytes, offsets: list[int], size: int = 4, endian: str = 
             at = np.flatnonzero(np.isin(wide - base, offs))
             hits = len(set((wide[at] - base).tolist()))
             if hits >= 3:
+                # the window: a block with this pointer takes every pointer in it that reaches one of its
+                # strings, not only the ones to the strings given here
                 out.append({"at": [lo + phase + int(a) * size for a in at[:50000]], "start": lo + phase + int(at[0]) * size,
-                            "count": len(at), "size": size, "endian": endian, "base": base, "hits": hits, "of": len(offsets)})
+                            "count": len(at), "size": size, "endian": endian, "base": base, "hits": hits, "of": len(offsets),
+                            "window": [lo + phase, hi]})
         if out:
             break
     out.sort(key=lambda x: -x["hits"])
@@ -344,16 +347,39 @@ def find_pointers(data: bytes, offsets: list[int], size: int = 4, endian: str = 
 
 
 # -------------------------------------------------------------------- blocks
-def _slots(p: dict) -> list[int]:
+def _slots(p: dict, data: bytes | None = None, block: dict | None = None, table: "Table | None" = None) -> list[int]:
     size = int(p.get("size", 4))
+    if p.get("window") and data is not None and block is not None:
+        return _window_slots(data, p, block, table)
     if p.get("at"):
         return [int(a) for a in p["at"]]
     return [int(p["start"]) + k * size for k in range(int(p["count"]))]
 
 
-def _ptr_values(data: bytes, p: dict) -> list[int]:
+def _window_slots(data: bytes, p: dict, block: dict, table: "Table | None") -> list[int]:
+    """Every pointer in the window (with the found base) that reaches the start of a string of the block:
+    the block's start, or a place right after an end code or padding."""
+    size, endian, base = int(p.get("size", 4)), p.get("endian", "little"), int(p.get("base", 0))
+    wlo, whi = int(p["window"][0]), min(int(p["window"][1]), len(data))
+    start, end = int(block["start"]), min(int(block["end"]), len(data))
+    if whi - wlo < size:
+        return []
+    w = _words(data, wlo, whi, size, endian)
+    t = w - base
+    idx = np.flatnonzero((t >= start) & (t < end))
+    stops = {e[-1] for e in (table.ends if table else [b"\0"])} | {0}
+    out = []
+    for i in idx:
+        target = int(t[i])
+        if target == start or data[target - 1] in stops:
+            out.append(wlo + int(i) * size)
+    return out
+
+
+def _ptr_values(data: bytes, p: dict, block: dict | None = None, table: "Table | None" = None,
+                slots: list[int] | None = None) -> list[int]:
     size, order = int(p.get("size", 4)), p.get("endian", "little")
-    return [int.from_bytes(data[s:s + size], order) for s in _slots(p)]
+    return [int.from_bytes(data[s:s + size], order) for s in (slots if slots is not None else _slots(p, data, block, table))]
 
 
 def _sequential(data: bytes, table: Table, start: int, end: int) -> list[tuple[int, int, str]]:
@@ -377,7 +403,7 @@ def block_strings(data: bytes, table: Table, block: dict) -> list[tuple[int, int
         return _sequential(data, table, start, end)
     base = int(p.get("base", 0))
     out: dict[int, tuple[int, int, str]] = {}
-    for v in _ptr_values(data, p):
+    for v in _ptr_values(data, p, block, table):
         off = v - base
         if start <= off < end and off not in out:
             text, after = table.decode(data, off, end)
@@ -414,6 +440,7 @@ def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=
     # pointers: the strings are laid again in the block's room and the pointers follow them. Strings
     # no found pointer reaches (the game's code may point at them) stay where they are.
     base, size, order = int(p.get("base", 0)), int(p.get("size", 4)), p.get("endian", "little")
+    slots = _slots(p, data, block, table)
     pointed = {off: n for off, n, _ in strings}
     align = int(block.get("align") or 0) or (4 if all(o % 4 == 0 for o in pointed) else 2 if all(o % 2 == 0 for o in pointed) else 1)
     kept = [(o, o + n) for o, n, _ in _sequential(data, table, start, end)
@@ -448,9 +475,9 @@ def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=
         else:
             over += len(enc)
     if over:
-        raise RuntimeError(f"النصوص الجديدة أطول من مكانها في {block.get('file', '')} بنحو {over} بايت "
+        raise RuntimeError(f"النصوص الجديدة أطول من مكانها في {block.get('file', '')} (الكتلة {start:X}-{end:X}) بنحو {over} بايت "
                            f"(المكان {end - start} بايت): قصّر الترجمات أو وسّع نهاية الكتلة إن كان بعدها فراغ")
-    for slot, v in zip(_slots(p), _ptr_values(data, p)):
+    for slot, v in zip(slots, _ptr_values(data, p, slots=slots)):
         new_off = placed.get(v - base)
         if new_off is not None:
             buf[slot:slot + size] = (new_off + base).to_bytes(size, order)
@@ -462,7 +489,9 @@ def block_window(block: dict) -> tuple[int, int]:
     """The bytes of its file a block needs (its strings and its pointers)."""
     lo, hi = int(block["start"]), int(block["end"])
     p = block.get("ptr")
-    if p:
+    if p and p.get("window"):
+        lo, hi = min(lo, int(p["window"][0])), max(hi, int(p["window"][1]))
+    elif p:
         slots, size = _slots(p), int(p.get("size", 4))
         lo, hi = min(lo, min(slots)), max(hi, max(slots) + size)
     return lo, hi
@@ -476,6 +505,8 @@ def shift_block(block: dict, lo: int) -> dict:
         b["ptr"] = dict(p, start=int(p["start"]) - lo, base=int(p.get("base", 0)) + lo)
         if p.get("at"):
             b["ptr"]["at"] = [int(a) - lo for a in p["at"]]
+        if p.get("window"):
+            b["ptr"]["window"] = [int(p["window"][0]) - lo, int(p["window"][1]) - lo]
     return b
 
 
@@ -584,7 +615,10 @@ def clean(cfg: dict) -> dict:
         if p:
             nb["ptr"] = {"start": int(p["start"]), "count": max(1, int(p["count"])), "size": 2 if int(p.get("size", 4)) == 2 else 4,
                          "endian": "big" if p.get("endian") == "big" else "little", "base": int(p.get("base", 0))}
-            if p.get("at"):
+            if p.get("window"):  # pointers gathered from the window each time (the at list is not kept)
+                nb["ptr"]["window"] = [int(p["window"][0]), int(p["window"][1])]
+                nb["ptr"]["count"] = int(p.get("count") or 1)
+            elif p.get("at"):
                 nb["ptr"]["at"] = [int(a) for a in p["at"][:50000]]
                 nb["ptr"]["count"] = len(nb["ptr"]["at"])
         blocks.append(nb)

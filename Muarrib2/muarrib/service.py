@@ -3042,6 +3042,8 @@ class Service:
                 f["base"] -= lo
                 if f.get("at"):
                     f["at"] = [a + lo for a in f["at"]]
+                if f.get("window"):
+                    f["window"] = [f["window"][0] + lo, f["window"][1] + lo]
             return {"found": found}
         return self._tables_try(go)
 

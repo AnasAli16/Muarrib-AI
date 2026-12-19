@@ -248,7 +248,11 @@ def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tup
             for b in blocks:
                 texts_b = tbl.block_texts(new, table, b)
                 ready = {s: arabic.prepare(tr[s], mode) for s in texts_b if tr.get(s)}
-                new, rep = tbl.write_block(new, table, b, ready, log)
+                try:
+                    new, rep = tbl.write_block(new, table, b, ready, log)
+                except RuntimeError as e:  # this block stays in the original language; the others go on
+                    log(f"كتلة لم تُكتب ({path}، تبدأ عند {b['start'] + (where if kind == 'window' else 0):X}): {e}")
+                    continue
                 missing |= rep["missing"]
                 if rep["too_long"]:
                     log(f"{path} @{b['start']:X}: {rep['too_long']} ترجمة أطول من مكانها تُركت بالأصل "
@@ -320,9 +324,12 @@ def run(root: Path, ctx) -> int:
             patches, table = _write_tables(im, tr, mode, ctx.log, ctx.font_file)
             codes = codes_file(root)
             if table.assigned:
-                codes.write_text("; أشكال الحروف العربية ورموزها: ارسم كل شكل في خط اللعبة عند رمزه\n" + table.assigned_tbl(),
+                drawn = bool(tbl.fonts())
+                codes.write_text(("; أشكال الحروف العربية ورموزها (رُسمت في خط اللعبة)\n" if drawn else
+                                  "; أشكال الحروف العربية ورموزها: ارسم كل شكل في خط اللعبة عند رمزه\n") + table.assigned_tbl(),
                                  encoding="utf-8")
-                ctx.log(f"أخذت {len(table.assigned)} شكلاً عربياً رموزاً فارغة؛ القائمة في {codes.name} (ارسمها في خط اللعبة).")
+                ctx.log(f"أخذت {len(table.assigned)} شكلاً عربياً رموزاً فارغة؛ القائمة في {codes.name}"
+                        + ("." if drawn else " (ارسمها في خط اللعبة)."))
             else:
                 codes.unlink(missing_ok=True)
             ctx.log(f"نسخ صورة القرص ({src.stat().st_size // (1 << 20)}MB)…")
