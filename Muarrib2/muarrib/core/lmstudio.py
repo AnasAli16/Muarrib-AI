@@ -100,7 +100,7 @@ ROLES = {
     "assistant": {"label": "المساعد", "context": 32768, "parallel": 1, "temperature": 0.3,
                   "hint": "سياق طويل للمحادثة واللقطات، والسرعة أقل أهمية"},
 }
-CONTEXT_CHOICES = [4096, 8192, 16384, 32768, 65536]
+CONTEXT_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072, 204800, 262144, 393216, 524288]  # 4K … 512K
 
 
 def profile(cfg: dict, role: str) -> dict:

@@ -48,7 +48,8 @@ const Model = {
     $("#mdTitle").textContent = t("model.for." + role);
     $("#mdModel").innerHTML = opts.join("");
     $("#mdModel").value = v.model || "";
-    $("#mdContext").innerHTML = (App.S.lm_contexts || []).map((c) => `<option value="${c}">${fmt(c)}</option>`).join("");
+    const ctxs = [...new Set([...(App.S.lm_contexts || []), +v.context].filter(Boolean))].sort((a, b) => a - b);
+    $("#mdContext").innerHTML = ctxs.map((c) => `<option value="${c}">${Math.round(c / 1024)}K</option>`).join("");
     $("#mdContext").value = String(v.context);
     $("#mdParallel").value = v.parallel;
     $("#mdTemp").value = v.temperature;
