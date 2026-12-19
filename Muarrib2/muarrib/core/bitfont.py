@@ -309,8 +309,20 @@ def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 
         a = np.asarray(cell, dtype=np.float32) / 255.0
         ink_cols = np.flatnonzero(a.max(0) > 0.3)
         if len(ink_cols) and compact:
-            # the joining strokes reach the shape's own edges; one empty column after a side that doesn't join
-            adv = int(ink_cols[-1]) + 1 + (0 if form in ("final", "medial") else 1)
+            # the joining stroke drawn solid to the shape's joining edge (soft edge shades read as a gap on
+            # screen), and a joined right side overlaps the next shape by one column so they always touch;
+            # one empty column after a side that doesn't join
+            rows = stroke[:, 0] >= 0.5
+            on_row = np.flatnonzero(a[rows].max(0) >= 0.5) if rows.any() else np.array([], int)
+            last = int(ink_cols[-1])
+            if form in ("initial", "medial") and len(on_row):  # joins on its left: from column 0
+                a[:, :int(on_row[0]) + 1] = np.maximum(a[:, :int(on_row[0]) + 1], np.where(rows[:, None], 1.0, 0.0))
+            if form in ("final", "medial") and len(on_row):  # joins on its right
+                end = max(int(on_row[-1]), last)
+                a[:, int(on_row[-1]):end + 1] = np.maximum(a[:, int(on_row[-1]):end + 1], np.where(rows[:, None], 1.0, 0.0))
+                adv = max(1, end)  # one column under the next shape's first
+            else:
+                adv = last + 2
             if widths is not None:
                 widths[code] = min(cw, adv)
         elif len(ink_cols):
