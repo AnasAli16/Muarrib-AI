@@ -18,6 +18,7 @@ const Model = {
   },
   label(role) {
     const v = this.values(role);
+    if (v.server === "strata") return "Strata" + (v.model ? ` · ${v.model}` : "");
     return v.model || App.S.settings?.local_model || t("model.main");
   },
   // <button data-model="assistant"> anywhere in the page gets the current model and opens the dialog
@@ -27,12 +28,21 @@ const Model = {
       b.title = t("model.for." + b.dataset.model);
     });
   },
-  async open(role) {
+  async open(role, server) {
     this.role = role;
     const def = App.S.lm_roles?.[role] || {}, v = this.values(role);
-    const models = await this.models();
-    const main = App.S.settings?.local_model;
-    const opts = [`<option value="">${esc(t("model.main"))}${main ? ` (${esc(main)})` : ""}</option>`]
+    // the assistant may run on Strata (a model the Strata app serves) instead of LM Studio
+    this.server = role === "assistant" ? (server || v.server || "lmstudio") : "lmstudio";
+    $("#mdServerRow").classList.toggle("hidden", role !== "assistant");
+    $$("#mdServer button").forEach((b) => b.classList.toggle("active", b.dataset.v === this.server));
+    let models, main = App.S.settings?.local_model, err = "";
+    if (this.server === "strata") {
+      const r = await quiet("lm_models", "strata");
+      models = r?.models || [];
+      err = r?.ok ? "" : r?.error || "";
+      main = "";
+    } else models = await this.models();
+    const opts = [`<option value="">${esc(t(this.server === "strata" ? "model.strataRunning" : "model.main"))}${main ? ` (${esc(main)})` : ""}</option>`]
       .concat(models.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`));
     if (v.model && !models.includes(v.model)) opts.push(`<option value="${esc(v.model)}">${esc(v.model)}</option>`);
     $("#mdTitle").textContent = t("model.for." + role);
@@ -42,8 +52,8 @@ const Model = {
     $("#mdContext").value = String(v.context);
     $("#mdParallel").value = v.parallel;
     $("#mdTemp").value = v.temperature;
-    $("#mdHint").textContent = t("model.hint." + role);
-    $("#mdNone").classList.toggle("hidden", models.length > 0);
+    $("#mdHint").textContent = this.server === "strata" ? (err || t("model.hint.strata")) : t("model.hint." + role);
+    $("#mdNone").classList.toggle("hidden", models.length > 0 || this.server === "strata");
     this.defaults = def;
     $("#dlgModel").showModal();
   },
@@ -51,6 +61,7 @@ const Model = {
     const v = { model: $("#mdModel").value, context: parseInt($("#mdContext").value, 10),
       parallel: Math.max(1, Math.min(8, parseInt($("#mdParallel").value, 10) || 1)),
       temperature: Math.max(0, Math.min(1, parseFloat($("#mdTemp").value) || 0)) };
+    if (this.role === "assistant" && this.server === "strata") v.server = "strata";
     const r = await call("save_lm_profile", this.role, v);
     if (!r?.ok) return;
     App.S.settings = App.S.settings || {};
@@ -66,6 +77,10 @@ const Model = {
       if (b) this.open(b.dataset.model);
     });
     $("#mdSave").onclick = () => this.save();
+    $("#mdServer").onclick = (e) => {
+      const b = e.target.closest("button");
+      if (b && b.dataset.v !== this.server) this.open(this.role, b.dataset.v);
+    };
     $("#mdReset").onclick = () => {
       const d = this.defaults;
       $("#mdModel").value = ""; $("#mdContext").value = String(d.context);

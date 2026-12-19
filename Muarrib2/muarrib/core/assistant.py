@@ -347,6 +347,7 @@ class Assistant:
         self.ctx = ctx
         self.base = base_url.rstrip("/")
         self.model = model
+        self.key = ""  # a local server that asks for a key (Strata)
         self.log = log
         self.messages: list[dict] = []
         self.temperature = 0.3
@@ -538,14 +539,17 @@ class Assistant:
         return f"أُنشئ الاقتراح رقم {p.id}. لن يُطبّق حتى يوافق عليه المستخدم في التطبيق."
 
     # ------------------------------------------------------------------ chat
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.key}"} if self.key else {}
+
     def _call(self, messages: list[dict]) -> dict:
-        r = requests.post(f"{self.base}/chat/completions", json={
+        r = requests.post(f"{self.base}/chat/completions", headers=self._headers(), json={
             "model": self.model, "temperature": self.temperature, "max_tokens": 2048,
             "reasoning_effort": "none", "messages": messages,
             "tools": [{"type": "function", "function": t} for t in TOOLS + self._web_tools() + (TABLE_TOOLS if self.ctx.tables else [])],
         }, timeout=600)
         if not r.ok:
-            raise RuntimeError(f"LM Studio: {r.status_code} {r.text[:300]}")
+            raise RuntimeError(f"{'Strata' if self.key or ':18500' in self.base else 'LM Studio'}: {r.status_code} {r.text[:300]}")
         return r.json()["choices"][0]["message"]
 
     def _history(self) -> list[dict]:
@@ -620,7 +624,7 @@ class Assistant:
         else:
             # out of steps: ask for an answer with what it found, without more tool calls
             self.messages.append({"role": "user", "content": "توقف عن استخدام الأدوات الآن. لخّص ما وجدته وما اقترحته."})
-            r = requests.post(f"{self.base}/chat/completions", json={
+            r = requests.post(f"{self.base}/chat/completions", headers=self._headers(), json={
                 "model": self.model, "temperature": 0.2, "max_tokens": 1024, "reasoning_effort": "none",
                 "messages": self._history()}, timeout=600)
             answer = r.json()["choices"][0]["message"].get("content") or "" if r.ok else ""

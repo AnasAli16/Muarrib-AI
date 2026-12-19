@@ -8,8 +8,9 @@ from .cohere_p import CohereProvider
 from .local import LocalLLMProvider
 from .mt import ALL as MT
 from .openai_compat import PRESETS
+from .strata import StrataProvider
 
-ALL: dict[str, type[Provider]] = {p.id: p for p in [LocalLLMProvider, *MT, AnthropicProvider, CohereProvider, *PRESETS]}
+ALL: dict[str, type[Provider]] = {p.id: p for p in [LocalLLMProvider, StrataProvider, *MT, AnthropicProvider, CohereProvider, *PRESETS]}
 GROUPS = ("local", "ai", "mt")
 
 

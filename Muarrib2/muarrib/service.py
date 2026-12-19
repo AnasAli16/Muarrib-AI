@@ -1139,7 +1139,7 @@ class Service:
             ready = cls.needs_key is not True or bool(secrets.get(pid))
             if not ready and pid != cur:
                 continue
-            group = "local" if pid == "local" else ("mt" if getattr(cls, "group", "") == "mt" else "ai")
+            group = "local" if getattr(cls, "group", "") == "local" or pid == "local" else ("mt" if getattr(cls, "group", "") == "mt" else "ai")
             bs = int((saved.get(pid) or {}).get("batch_size") or (cls.defaults or {}).get("batch_size") or 20)
             e = estimate.estimate(texts, group, bs, price=prices.get(pid), speed=speeds.get(pid))
             out.append({"id": pid, "name": cls.name, "group": group, "current": pid == cur,
@@ -3398,8 +3398,16 @@ class Service:
         return self._bg("textfile", job)
 
     # ------------------------------------------------------------------ LM Studio
-    def lm_models(self) -> dict:
-        """Downloaded models, for the model pickers (reads the list only, loads nothing)."""
+    def lm_models(self, server: str = "") -> dict:
+        """Downloaded models, for the model pickers (reads the list only, loads nothing); Strata: the
+        models its server lists."""
+        if server == "strata":
+            from .core.providers import registry
+            try:
+                p = registry.create("strata", self.cfg)
+                return {"ok": True, "models": p.models(), "url": p.base}
+            except Exception as e:  # noqa: BLE001 - not running, or no key
+                return {"ok": False, "models": [], "error": f"Strata: {e}"}
         try:
             return {"ok": True, "models": [m["key"] for m in lmstudio.downloaded()]}
         except Exception as e:
@@ -3413,6 +3421,8 @@ class Service:
         prof = {"model": str(v.get("model") or ""), "context": int(v.get("context") or lmstudio.ROLES[role]["context"]),
                 "parallel": max(1, min(8, int(v.get("parallel") or 1))),
                 "temperature": max(0.0, min(1.0, float(v.get("temperature") or 0)))}
+        if role == "assistant" and v.get("server") == "strata":
+            prof["server"] = "strata"
         profiles = dict(self.cfg.get("lm_profiles") or {})
         profiles[role] = prof
         self.save_settings({"lm_profiles": profiles})
@@ -4594,8 +4604,7 @@ class Service:
                  "ask_google_ai": "يسأل وضع الذكاء الاصطناعي في جوجل…"}
 
         def job():
-            prof = self._lm_prepare("assistant")
-            a.model = os.environ.get("MUARRIB_LOCAL_MODEL", "")
+            prof = self._assistant_server(a)
             a.temperature = prof["temperature"]
             a.context = prof["context"]
             a.web = self._get_browser() if web else None
@@ -4612,6 +4621,24 @@ class Service:
             return {"answer": answer, "proposals": [p.as_dict() for p in a.proposals.values()],
                     "chat": {"id": a.chat_id, "title": a.title}}
         return self._bg("assistant", job)
+
+    def _assistant_server(self, a) -> dict:
+        """The assistant's model: LM Studio (loaded for it) or Strata (already running, the user's
+        choice in the model dialog)."""
+        prof = lmstudio.profile(self.cfg, "assistant")
+        if (self.cfg.get("lm_profiles") or {}).get("assistant", {}).get("server") != "strata":
+            prof = self._lm_prepare("assistant")
+            a.base = (self.cfg.get("local_url") or "http://localhost:1234/v1").rstrip("/")
+            a.model, a.key = os.environ.get("MUARRIB_LOCAL_MODEL", ""), ""
+            return prof
+        from .core.providers import registry
+        p = registry.create("strata", self.cfg)
+        chosen = (self.cfg.get("lm_profiles") or {}).get("assistant", {}).get("model")  # a Strata model, not LM Studio's
+        if chosen:
+            p.model = chosen
+        a.base, a.key, a.model = p.base, p.key, p.ensure_model()
+        self.log(f"المساعد على Strata: {a.model} ({a.base})")
+        return prof
 
     def assistant_proposals(self) -> dict:
         a = getattr(self, "_assistant", None)
