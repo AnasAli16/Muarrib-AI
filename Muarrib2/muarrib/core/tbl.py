@@ -466,12 +466,20 @@ def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=
     placed: dict[int, int] = {}
     seen: dict[bytes, int] = {}
     over = 0
+    items = []
     for off, length, text in strings:
         new = tr.get(text) or text
-        enc = table.encode(new, missing) if new != text else bytes(data[off:off + length])
+        items.append((off, table.encode(new, missing) if new != text else bytes(data[off:off + length]), new != text))
+    # the longest first: a text that is the end of a longer one is pointed into it (the game's own
+    # trick for messages that share their end), so it takes no room of its own
+    for off, enc, changed in sorted(items, key=lambda it: -len(it[1])):
+        report["written"] += changed
         if enc in seen:
             placed[off] = seen[enc]
-            report["written"] += new != text
+            continue
+        host = next((at + len(h) - len(enc) for h, at in seen.items() if len(h) > len(enc) and h.endswith(enc)), None)
+        if host is not None:
+            placed[off] = seen[enc] = host
             continue
         for g in gaps:
             at = -(-g[0] // align) * align
@@ -479,7 +487,6 @@ def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=
                 buf[at:at + len(enc)] = enc
                 placed[off] = seen[enc] = at
                 g[0] = at + len(enc)
-                report["written"] += new != text
                 break
         else:
             over += len(enc)
@@ -697,4 +704,17 @@ def clean(cfg: dict) -> dict:
         blocks.append(nb)
     from . import bitfont
     fonts = [bitfont.clean(g) for g in (cfg.get("fonts") or [])[:50]]
-    return {"tbl": tbl, "free": free, "blocks": blocks, "fonts": fonts}
+    out = {"tbl": tbl, "free": free, "blocks": blocks, "fonts": fonts}
+    if cfg.get("codes"):  # the game's control codes in its texts (a pattern), kept in place by the Arabic shaping
+        import re as _re
+        _re.compile(str(cfg["codes"]))
+        out["codes"] = str(cfg["codes"])[:300]
+    al = cfg.get("align") or {}
+    if al.get("right"):
+        import re as _re
+        out["align"] = {"right": True, "space": str(al.get("space") or "_")[:1], "space_w": max(1, int(al.get("space_w") or 6))}
+        for k in ("newline", "zero"):
+            if al.get(k):
+                _re.compile(str(al[k]))  # refuses a broken pattern here, not while writing
+                out["align"][k] = str(al[k])[:200]
+    return out

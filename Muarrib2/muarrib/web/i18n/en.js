@@ -1359,5 +1359,11 @@ window.I18N.en = {
   "tb.xorHint": "Some games hide their code and tables: every 4 bytes XOR a key that changes (key = (key + add) × mul). The values come from the game's documentation or decompilation (Silent Hill: the 1ST files, add 1309125, mul 3A452F7). Muarrib shows it to read and hides it again after writing.",
   "tb.xorNeeds": "Type the part's size and the multiplier",
   "tb.pageW": "Page width",
+  "tb.codes": "Control codes in the texts",
+  "tb.codesHint": "A pattern (regex) of the game's codes inside its texts, such as ~N for a new line and ~E for a message's end. They stay where they are in each line and don't turn with the Arabic.",
+  "tb.align": "Right-align (padding with spaces)",
+  "tb.alignSpace": "Space character",
+  "tb.alignNewline": "Line code",
+  "tb.alignHint": "For a game that draws from the left and lines a message's lines up on the longest: each shorter line starts with spaces up to its width, the rest with an empty 1 px glyph. Needs the font's width table.",
   "tb.testResult": "{n} strings, {used} of {room} bytes used. A string no known pointer reaches stays where it is."
 };

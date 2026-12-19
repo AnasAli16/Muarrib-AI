@@ -293,7 +293,7 @@ def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 
         if ch.isspace():
             arr[y:y + chh, x:x + cw] = bg
             if widths is not None:
-                widths[code] = max(2, cw // 3)
+                widths[code] = 1 if ch == "\u200a" else max(2, cw // 3)  # the hair space: right alignment's last pixels
             continue
         box = f.getbbox(ch)
         gw = max(1, box[2] - box[0])

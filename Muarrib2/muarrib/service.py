@@ -2969,6 +2969,7 @@ class Service:
             root = self._tables_root()
             cfg = self._pset("tables") or {}
             return {"tbl": cfg.get("tbl", ""), "free": cfg.get("free", ""), "blocks": cfg.get("blocks", []), "fonts": cfg.get("fonts", []),
+                    "codes": cfg.get("codes", ""), "align": cfg.get("align", {}),
                     "files": disc.list_files(root, self._work())}
         return self._tables_try(go)
 
@@ -4490,12 +4491,14 @@ class Service:
             try:
                 cur = self._pset("tables") or {}
                 d = {"tbl": data.get("table", cur.get("tbl", "")), "free": data.get("free", cur.get("free", "")),
+                     "codes": data.get("codes", cur.get("codes", "")), "align": data.get("align", cur.get("align", {})),
                      "blocks": [resolve_block(b) for b in data.get("blocks") or []],
                      "fonts": [resolve_font(g) for g in data.get("fonts") or []]}
                 c = tbl.clean(d)
             except (ValueError, KeyError, TypeError) as e:
                 return {"ok": False, "error": str(e)}
             out = {k: v for k, v in (("table", c["tbl"] if "table" in data else None), ("free", c["free"] if "free" in data else None),
+                                     ("codes", c.get("codes") if "codes" in data else None), ("align", c.get("align") if "align" in data else None),
                                      ("blocks", c["blocks"]), ("fonts", c["fonts"])) if v}
             return {"ok": True, "data": out}
 
@@ -4757,6 +4760,7 @@ class Service:
         elif p.kind == "tables":
             cur = self._pset("tables") or {}
             new = {"tbl": p.data.get("table", cur.get("tbl", "")), "free": p.data.get("free", cur.get("free", "")),
+                   "codes": p.data.get("codes", cur.get("codes", "")), "align": p.data.get("align", cur.get("align", {})),
                    "blocks": cur.get("blocks", []) + [b for b in p.data.get("blocks", []) if b not in cur.get("blocks", [])],
                    "fonts": cur.get("fonts", []) + [g for g in p.data.get("fonts", []) if g not in cur.get("fonts", [])]}
             r = self.tables_save(new)

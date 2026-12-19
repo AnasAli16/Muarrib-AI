@@ -187,11 +187,13 @@ def _diff_runs(old: bytes, new: bytes, at: int) -> list[tuple[int, bytes]]:
     return [(at + int(g[0]), bytes(new[int(g[0]):int(g[-1]) + 1])) for g in np.split(d, cuts)]
 
 
-def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -> None:
-    """The Arabic shapes drawn in the game's font images, at the codes they took."""
+def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -> dict:
+    """The Arabic shapes drawn in the game's font images, at the codes they took. Returns the first
+    font's advances {code: pixels}."""
+    first_widths: dict | None = None
     if not font:
         log("لا خط عربي لرسم الأشكال (اختر خطاً للمشروع)")
-        return
+        return {}
     for g in tbl.fonts():
         path = g["file"].upper().lstrip("/")
         if path not in im.entries:
@@ -215,7 +217,10 @@ def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -
             patches.setdefault(path, []).extend(_diff_runs(data, bitfont.draw(data, g, table.assigned, font, lo, log, widths), lo))
         if g.get("widths"):
             _write_width_table(im, g["widths"], widths, patches, log)
+        if first_widths is None:
+            first_widths = widths
     log(f"رُسمت {len(table.assigned)} شكلاً عربياً في {len(tbl.fonts())} صورة خط.")
+    return first_widths or {}
 
 
 def _write_width_table(im: iso9660.Image, wt: dict, widths: dict, patches: dict, log) -> None:
@@ -244,18 +249,101 @@ def _write_width_table(im: iso9660.Image, wt: dict, widths: dict, patches: dict,
         log(f"{outside} شكلاً رموزها خارج جدول الأعراض ({count} رمزاً من {int(wt['first']):X}): اختر «رموزاً للعربية» داخله")
 
 
+def _game_widths(im: iso9660.Image, g: dict) -> dict[int, int]:
+    """The game's advance for each code, from the font's width table (value - add)."""
+    wt = g.get("widths")
+    if not wt:
+        return {}
+    path = wt["file"].upper().lstrip("/")
+    count, stride, add, first = int(wt.get("count", 256)), int(wt.get("stride", 1)), int(wt.get("add", 0)), int(wt.get("first", 0))
+    if wt.get("stream"):
+        data = tbl.unpack_stream(im.read_range(path, wt["stream"]["offset"], _part_len(wt["stream"])), wt["stream"])[0]
+        raw = data[int(wt["offset"]):int(wt["offset"]) + count * stride]
+    else:
+        raw = im.read_range(path, int(wt["offset"]), count * stride)
+    return {first + k: raw[k * stride] - add for k in range(len(raw) // stride)}
+
+
+def _fit_texts(im: iso9660.Image, table: tbl.Table, ready: dict[str, str], font, log) -> tuple[dict[str, str], dict]:
+    """The Arabic made to fit the game's font before it is written: fewer shapes when the free codes are
+    too few, the shapes' codes taken, drawn (their widths known), then every message right-aligned
+    when the project asks («align»). Returns the texts and the fonts' patches."""
+    from ..core import glyphfit
+    cfg = tbl.current()
+    align = cfg.get("align") or {}
+    fonts = tbl.fonts()
+    slots = len(table.free) - (1 if align.get("right") else 0)
+    if fonts and slots > 0:
+        mapping, need = glyphfit.reduce_forms(list(ready.values()), slots)
+        if mapping:
+            log(f"الأشكال العربية أكثر من الرموز الفارغة ({slots}): {len(mapping)} شكلاً يُرسم بشكل قريب منه "
+                f"(المنفصل كالنهائي ثم الأول كالوسطي)؛ صارت {need}")
+            ready = {k: glyphfit.apply(v, mapping) for k, v in ready.items()}
+    if align.get("right"):
+        table.encode(glyphfit.HAIR)  # the 1 px empty glyph takes the first free code
+    for v in ready.values():  # every shape takes its code before drawing (the same order as writing)
+        table.encode(v)
+    patches: dict = {}
+    widths: dict = {}
+    if table.assigned and fonts:
+        widths = _draw_fonts(im, table, patches, font, log) or {}
+    elif table.assigned:
+        log("لم تُحدَّد صورة خط اللعبة في صفحة «الجداول»: الأشكال العربية أخذت رموزاً لكنها لن تُرسم")
+    if align.get("right") and fonts:
+        game = _game_widths(im, fonts[0])
+        cell = int(fonts[0]["cell_w"])
+        space, space_w = align.get("space", "_"), int(align.get("space_w", 6))
+
+        def code_of(ch: str) -> bytes:
+            enc = table.encode(ch, set())
+            return enc[:-len(table.ends[0])] if table.ends and enc.endswith(table.ends[0]) else enc
+        space_code = code_of(space)
+
+        def width_of(ch: str) -> int:
+            code = table.assigned.get(ch)
+            if code is not None:
+                return widths.get(code, cell)
+            enc = code_of(ch)
+            if enc == space_code:  # the game's own space (Silent Hill: "_" 6 px)
+                return space_w
+            return game.get(int.from_bytes(enc, "big"), cell) if enc else 0
+        kw = {k: align[k] for k in ("newline", "zero") if align.get(k)}
+        if "zero" not in kw and cfg.get("codes"):
+            kw["zero"] = f"{cfg['codes']}|[\\t\\n]"
+        ready = {k: glyphfit.align_right(v, width_of, space=space, space_w=space_w, **kw) for k, v in ready.items()}
+    return ready, patches
+
+
+def _prepare(text: str, mode: str) -> str:
+    """The Arabic shaped for the game, its control codes (the project's «codes») kept in place."""
+    from ..core import glyphfit
+    cfg = tbl.current()
+    if cfg.get("codes"):
+        return glyphfit.prepare_lines(text, mode, cfg["codes"], (cfg.get("align") or {}).get("newline", ""))
+    return arabic.prepare(text, mode)
+
+
 def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tuple[dict, tbl.Table]:
     table = tbl.table()
     missing: set[str] = set()
-    patches: dict[str, list[tuple[int, bytes]]] = {}
-    for (path, soff), bs in _blocks(im).items():
-        for kind, data, where, blocks in _parts(im, path, soff, bs):
+    groups = list(_blocks(im).items())
+    parts = {(path, soff): _parts(im, path, soff, bs) for (path, soff), bs in groups}
+    ready = {}
+    for key, ps in parts.items():
+        for _kind, data, _where, blocks in ps:
+            for b in blocks:
+                for s_ in tbl.block_texts(data, table, b):
+                    if tr.get(s_) and s_ not in ready:
+                        ready[s_] = _prepare(tr[s_], mode)
+    ready, patches = _fit_texts(im, table, ready, font, log)
+    for (path, soff), ps in parts.items():
+        for kind, data, where, blocks in ps:
             new = data
             for b in blocks:
                 texts_b = tbl.block_texts(new, table, b)
-                ready = {s: arabic.prepare(tr[s], mode) for s in texts_b if tr.get(s)}
+                mine = {s_: ready[s_] for s_ in texts_b if s_ in ready}
                 try:
-                    new, rep = tbl.write_block(new, table, b, ready, log)
+                    new, rep = tbl.write_block(new, table, b, mine, log)
                 except RuntimeError as e:  # this block stays in the original language; the others go on
                     log(f"كتلة لم تُكتب ({path}، تبدأ عند {b['start'] + (where if kind == 'window' else 0):X}): {e}")
                     continue
@@ -267,13 +355,17 @@ def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tup
                 continue
             if kind == "stream":
                 at, csize, ck = where
+                prev = [x for x in patches.get(path, []) if x[0] == at]  # a font in the same part: drawn on top
+                if prev:
+                    drawn = tbl.unpack_stream(prev[0][1], ck)[0]
+                    if len(drawn) == len(new):
+                        import numpy as np
+                        a_new, a_old = np.frombuffer(new, np.uint8), np.frombuffer(data, np.uint8)
+                        new = np.where(a_new != a_old, a_new, np.frombuffer(drawn, np.uint8)).tobytes()
+                    patches[path].remove(prev[0])
                 patches.setdefault(path, []).append((at, tbl.pack_stream(new, ck, csize)))
             else:
                 patches.setdefault(path, []).extend(_diff_runs(data, new, where))
-    if table.assigned and tbl.fonts():
-        _draw_fonts(im, table, patches, font, log)
-    elif table.assigned:
-        log("لم تُحدَّد صورة خط اللعبة في صفحة «الجداول»: الأشكال العربية أخذت رموزاً لكنها لن تُرسم")
     if missing:
         log("حروف ليست في الجدول ولا مكان لها (أضف رموزاً فارغة في «رموز للعربية»): " + " ".join(sorted(missing)[:60]))
     return patches, table

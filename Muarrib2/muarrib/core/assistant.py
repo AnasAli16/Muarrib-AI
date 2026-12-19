@@ -161,6 +161,8 @@ TABLE_TOOLS = [
      "parameters": {"type": "object", "properties": {
          "table": {"type": "string"}, "free": {"type": "string"},
          "blocks": {"type": "array", "items": {"type": "object"}}, "fonts": {"type": "array", "items": {"type": "object"}},
+         "codes": {"type": "string", "description": "a regex of the game's control codes in its texts (e.g. ~N ~E), kept in place"},
+         "align": {"type": "object", "description": "{right: true, space: '_', space_w: 6, newline: '~N'} to right-align messages"},
          "reason": {"type": "string", "description": "short, in Arabic: what was found"}}}},
 ]
 TABLE_RULES = """
@@ -525,7 +527,7 @@ class Assistant:
         if not t:
             return "أدوات الجداول لصور أقراص PlayStation و PSP فقط."
         if name == "propose_tables":
-            data = {k: args[k] for k in ("table", "free", "blocks", "fonts") if args.get(k)}
+            data = {k: args[k] for k in ("table", "free", "blocks", "fonts", "codes", "align") if args.get(k)}
             if not data:
                 return "لا شيء للاقتراح: أعطِ الجدول أو الرموز أو الكتل أو الخطوط."
             r = t["check"](data)

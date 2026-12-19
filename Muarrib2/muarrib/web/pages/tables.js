@@ -124,6 +124,10 @@ Pages.tables = {
     this.paintFonts();
     $("#tbText").value = r.tbl || "ascii";
     $("#tbFree").value = r.free || "";
+    $("#tbCodes").value = r.codes || "";
+    const al = r.align || {};
+    $("#tbAlign").checked = !!al.right;
+    $("#tbAlSpace").value = al.space || "_"; $("#tbAlSpaceW").value = al.space_w || 6; $("#tbAlNl").value = al.newline || "";
     $("#tbFile").innerHTML = this.files.map((f) => `<option value="${esc(f.path)}">${esc(f.path)} · ${fmt(Math.ceil(f.size / 1024))} KB</option>`).join("");
     const big = [...this.files].sort((a, b) => b.size - a.size)[0];
     this.file = this.file && this.files.some((f) => f.path === this.file) ? this.file : big?.path || "";
@@ -287,7 +291,9 @@ Pages.tables = {
   },
   async save() {
     const [tb, free] = this.table();
-    const r = await call("tables_save", { tbl: tb, free, blocks: this.blocks, fonts: this.fonts });
+    const align = $("#tbAlign").checked ? { right: true, space: $("#tbAlSpace").value || "_", space_w: +$("#tbAlSpaceW").value || 6,
+      newline: $("#tbAlNl").value.trim() } : {};
+    const r = await call("tables_save", { tbl: tb, free, blocks: this.blocks, fonts: this.fonts, codes: $("#tbCodes").value.trim(), align });
     if (r?.ok) toast(t("tb.saved"), "ok");
   },
 };

@@ -525,6 +525,15 @@
                   <option value="ascii">ASCII</option><option value="shift_jis">Shift-JIS</option><option value="latin-1">Latin-1</option><option value="utf-8">UTF-8</option></select></div>
               <textarea class="input mono" id="tbText" rows="12" dir="ltr" spellcheck="false"></textarea>
               <p class="small muted" data-i18n="tb.tableHint"></p>
+              <label class="small" data-i18n="tb.codes"></label>
+              <input class="input sm mono" id="tbCodes" dir="ltr" placeholder="~J\d\([\d.]+\)|~[A-Z]\d?">
+              <p class="small muted" data-i18n="tb.codesHint"></p>
+              <label class="row gap-2 small"><input type="checkbox" id="tbAlign"><span data-i18n="tb.align"></span></label>
+              <div class="tb-fontgrid small" dir="ltr">
+                <label><span data-i18n="tb.alignSpace"></span> <input class="input sm mono" id="tbAlSpace" value="_" maxlength="1"></label>
+                <label>px <input class="input sm" id="tbAlSpaceW" type="number" value="6"></label>
+                <label><span data-i18n="tb.alignNewline"></span> <input class="input sm mono" id="tbAlNl" placeholder="~N"></label></div>
+              <p class="small muted" data-i18n="tb.alignHint"></p>
               <label class="small" data-i18n="tb.free"></label>
               <input class="input sm mono" id="tbFree" dir="ltr" placeholder="E0-FF">
               <p class="small muted" data-i18n="tb.freeHint"></p>

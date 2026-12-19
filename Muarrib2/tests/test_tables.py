@@ -97,7 +97,7 @@ class Tables(unittest.TestCase):
         new, rep = tbl.write_block(data, t, block, {"Bye": "Goodbye my friend", "Open Door": "Open"})
         self.assertEqual(len(new), len(data))
         self.assertEqual(rep["written"], 3)  # both copies of "Open Door" and "Bye"
-        self.assertEqual(tbl.block_texts(new, t, block), ["Open", "Hello\nThere[wait]", "Goodbye my friend"])
+        self.assertEqual(sorted(tbl.block_texts(new, t, block)), sorted(["Open", "Hello\nThere[wait]", "Goodbye my friend"]))
         p = [int.from_bytes(new[ptr_at + 4 * k:ptr_at + 4 * k + 4], "little") for k in range(4)]
         self.assertEqual(p[0], p[2])  # the same text once, both pointers to it
         with self.assertRaises(RuntimeError):  # more than the block holds: said, not cut
@@ -129,6 +129,22 @@ class Tables(unittest.TestCase):
         self.assertEqual(new[offs[2]:offs[2] + len(strings[2])], strings[2])  # kept byte for byte
         self.assertEqual(sorted(tbl.block_texts(new, t, block)), sorted(["A much longer first text", "Bravo two", "Delta four", "E"]))
         self.assertEqual(len(new), len(data))
+
+    def test_a_text_that_ends_another_shares_its_bytes(self):
+        """Pointers into the middle of a message (Silent Hill's door messages): a translation that is the
+        end of another one is pointed into it and takes no room of its own."""
+        t = tbl.Table.parse(TBL)
+        whole = enc("Hello There")
+        data = bytearray(256)
+        data[32:32 + len(whole)] = whole
+        ptrs = [(32 + 0x80000000).to_bytes(4, "little"), (32 + 6 + 0x80000000).to_bytes(4, "little")]  # "There" inside
+        data[200:208] = b"".join(ptrs)
+        block = {"file": "X", "start": 32, "end": 32 + len(whole),  # no room but the original
+                 "ptr": {"start": 200, "count": 2, "size": 4, "endian": "little", "base": 0x80000000}}
+        self.assertEqual(tbl.block_texts(bytes(data), t, block), ["Hello There", "There"])
+        new, rep = tbl.write_block(bytes(data), t, block, {"Hello There": "Bye Now", "There": "Now"})
+        a, b = (int.from_bytes(new[200 + 4 * k:204 + 4 * k], "little") - 0x80000000 for k in range(2))
+        self.assertEqual((t.decode(new, a)[0], t.decode(new, b)[0], b - a), ("Bye Now", "Now", 4))
 
     def test_fixed_block_keeps_lengths(self):
         data, ptr_at, text_at, offs, size = game_file()
@@ -512,6 +528,85 @@ class HiddenPartsAndPages(unittest.TestCase):
             self.assertTrue(all(shown[c[0]] != 9 or True for c in codes))
             self.assertTrue(any(shown[c[0]] != 9 for c in codes))
             self.assertEqual(shown[:0xC0], widths[:0xC0])
+
+
+class GlyphFit(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_reduce_forms_only_as_far_as_needed(self):
+        from muarrib.core import glyphfit
+        texts = [arabic.prepare(t, "full") for t in ("بسم الله الرحمن الرحيم", "باب بيت نور")]
+        need = glyphfit.shapes(texts)
+        same, n = glyphfit.reduce_forms(texts, len(need))
+        self.assertEqual((same, n), ({}, len(need)))  # room enough: nothing changes
+        mapping, n2 = glyphfit.reduce_forms(texts, len(need) - 1)
+        self.assertTrue(mapping and n2 < len(need))
+        self.assertTrue(all("ISOLATED" in __import__("unicodedata").name(k) for k in mapping))  # the first step only
+        many = [arabic.prepare(t, "full") for t in ("بب ب نبن ن", "لل ل")]  # every form of a few letters
+        mapping, n3 = glyphfit.reduce_forms(many, 3)
+        self.assertLess(n3, len(glyphfit.shapes(many)))
+        self.assertTrue(any("INITIAL" in __import__("unicodedata").name(k) for k in mapping))
+        self.assertTrue(all(v in glyphfit.shapes(many) for v in mapping.values()))  # merged into shapes already there
+
+    def test_codes_stay_at_the_line_ends(self):
+        from muarrib.core import glyphfit
+        C = r"~J\d\([\d.]+\)|~[A-Z]\d?"
+        out = glyphfit.prepare_lines("~J0(2.5)\tسلام عليكم ~N\n\tنور ~E ", "full", C, "~N")
+        self.assertTrue(out.startswith("~J0(2.5)\t") and " ~N\n\t" in out and out.endswith(" ~E "))
+        self.assertEqual(out.split(" ~N\n\t")[0][len("~J0(2.5)\t"):], arabic.prepare("سلام عليكم", "full"))
+        self.assertIn("~C7", glyphfit.prepare_lines("~C6مرحبا يا~C7 صديقي~E", "full", C))  # a code inside stays whole
+
+    def test_align_right_pads_each_line_to_the_longest(self):
+        from muarrib.core import glyphfit
+        w = {"a": 10, "b": 7, " ": 6}
+        out = glyphfit.align_right("~J0(1.5)\taaa~N\n\tb~E ", lambda c: w.get(c, 0),
+                                   zero=r"~E[\s\S]*|~[A-Z]\d?|~J\d\([\d.]+\)|[\t\n]")
+        first, second = out.split("~N")
+        self.assertEqual(first, "~J0(1.5)\taaa")
+        self.assertEqual(second, "\n\t" + "_" * 3 + glyphfit.HAIR * 5 + "b~E ")  # 30 - 7 = 23 = 3 x 6 + 5
+
+    def test_disc_right_aligns_with_the_game_widths(self):
+        from muarrib.core import glyphfit
+        two = enc("Hello there\nBye")[:-1].replace(b"\xFE", b"~N") + b"~E\xFF"
+        data = bytearray(512)
+        data[64:64 + len(two)] = two
+        ptrs = (64 + 0x80000000).to_bytes(4, "little")
+        data[400:404] = ptrs
+        tim = bitfont.new_tim(256, 128)
+        widths = bytes([8] * 256)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image(
+                {"SYSTEM.CNF": CNF_PS1, "T.BIN": bytes(data), "FONT.TIM": tim, "W.BIN": widths}, raw=True))
+            g = dict(bitfont.find_images(tim)[0], file="FONT.TIM", cell_w=16, cell_h=16, first=0xC0, layout="compact",
+                     widths={"file": "W.BIN", "offset": 0, "first": 0, "add": 0})
+
+            class TwoLines:
+                def translate_all(self, texts, *a):
+                    return {t: "سلام عليكم[N]\nنور[E]" for t in texts}
+            tbl.set_current(tbl.clean({"tbl": TBL + "\nF1=[N]\nF2=[E]\n5F=_", "free": "C0-EF", "fonts": [g],
+                                       "codes": r"\[[NE]\]",
+                                       "align": {"right": True, "space": "_", "space_w": 6, "newline": r"\[N\]",
+                                                 "zero": r"\[E\][\s\S]*|[\t\n]"},
+                                       "blocks": [{"file": "T.BIN", "start": 64, "end": 380,
+                                                   "ptr": {"start": 400, "count": 1, "size": 4, "endian": "little", "base": 0x80000000}}]}))
+            disc.run(root, engines.Ctx(TwoLines(), "full", log=lambda *_: None, font=FONT))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            new, wnew = im.read("T.BIN"), im.read("W.BIN")
+            im.close()
+            codes = tbl.Table.parse((root / "Game (Arabic codes).tbl").read_text(encoding="utf-8")).chars
+            hair = [c for c, ch in codes.items() if ch == glyphfit.HAIR]
+            self.assertTrue(hair and wnew[hair[0][0]] == 1)  # the hair space: 1 px
+            at = int.from_bytes(new[400:404], "little") - 0x80000000
+            raw = new[at:new.index(b"\xFF", at)]
+            l1, l2 = raw.split(b"\xF1")
+            self.assertTrue(raw.endswith(b"\xF2") and l1.endswith(b"") and not l1.startswith(b"\xF1"))  # codes kept at the line ends
+            l2 = l2.lstrip(b"\xFE")  # the new line after [N]
+            width = lambda bs: sum(6 if c == 0x5F else wnew[c] for c in bs if c != 0xF2)
+            self.assertEqual(width(l1), width(l2))  # both lines end at the same right edge
+            self.assertTrue(l2.startswith(b"_") or l2[:1] == hair[0])
 
 
 class TablesPage(unittest.TestCase):
