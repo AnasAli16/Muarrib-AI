@@ -40,6 +40,19 @@ def encode(font: bytes, key: int) -> bytes:
     return struct.pack(">II", MAGIC ^ key, len(font) ^ key) + _xor(font, key)
 
 
+def draws_text(data: bytes) -> bool:
+    """A font that draws letters (a title font may hold only the capitals), not one of icons or button
+    symbols."""
+    import io
+    from fontTools.ttLib import TTFont
+    try:
+        cmap = TTFont(io.BytesIO(decode(data)[0])).getBestCmap() or {}
+    except Exception:  # noqa: BLE001
+        return False
+    letters = sum(1 for c in list(range(0x41, 0x5B)) + list(range(0x61, 0x7B)) if c in cmap)
+    return letters >= 20
+
+
 def add_arabic(data: bytes, ttf: Path, extra: set[int] | None = None, scale: float = 1.0, log=print,
                name: str = "") -> bytes:
     from fontTools.ttLib import TTFont

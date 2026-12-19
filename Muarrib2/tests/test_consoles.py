@@ -126,7 +126,7 @@ class ScrambledFonts(unittest.TestCase):
         s.subset(latin)
         buf = io.BytesIO()
         latin.save(buf)
-        game_font = bfttf.encode(buf.getvalue() + b"\0" * 200_000, 0xA6018502)  # big enough to be a text font
+        game_font = bfttf.encode(buf.getvalue(), 0xA6018502)  # a small font that draws letters is a text font
         arc = nintendo.zstd_compress(nintendo.new_sarc({"scft/Main.bfotf": game_font, "fcpx/Normal_00.bfcpx": b"FCPX"}))
         items = []
         ninwalk.walk(arc, ("Font/Font.bfarc.zs",), ninwalk.Dicts(None), items)

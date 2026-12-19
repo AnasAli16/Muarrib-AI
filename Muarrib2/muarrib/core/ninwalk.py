@@ -192,8 +192,8 @@ def add_font_letters(items: list, font: Path | None, used: set, size: float, cha
         lang = _lang_of(chain)
         if lang and not EN_RE.fullmatch(lang):
             continue  # another language's fonts (Font_CNzh…): the Arabic replaces the English texts
-        if kind == "bfttf" and len(data) < 200_000:
-            continue  # small symbol fonts (icons, the game's own alphabets) draw no text
+        if kind == "bfttf" and not bfttf.draws_text(data):
+            continue  # icon and button-symbol fonts draw no words (size says nothing: a title font is 22 KB)
         try:
             new = adders[kind](data, font, used, size or 1.0, log)
         except Exception as e:  # noqa: BLE001 - one font Muarrib can't edit must not stop the rest
