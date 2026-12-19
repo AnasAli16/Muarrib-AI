@@ -109,25 +109,29 @@ def _archives_note(im: iso9660.Image) -> str:
             + "): حدّد مكانها بجدول حروف من صفحة «الجداول»، أو تحتاج قارئاً لصيغة هذه اللعبة.")
 
 
-def _blocks(im: iso9660.Image) -> dict[str, list[dict]]:
-    """The project's table blocks, by the disc file they are in."""
-    out: dict[str, list[dict]] = {}
+def _blocks(im: iso9660.Image) -> dict[tuple[str, int | None], list[dict]]:
+    """The project's table blocks, by the disc file they are in (and the compressed part, if any)."""
+    out: dict[tuple[str, int | None], list[dict]] = {}
     if not tbl.active():
         return out
     for b in tbl.current().get("blocks", []):
         path = b["file"].upper().lstrip("/")
         if path not in im.entries:
             raise RuntimeError(f"الملف {b['file']} في جدول الكتل غير موجود في القرص")
-        out.setdefault(path, []).append(b)
+        out.setdefault((path, (b.get("stream") or {}).get("offset")), []).append(b)
     return out
+
+
+def open_image(root: Path, work: Path | None = None) -> iso9660.Image:
+    img = image_file(root)
+    if not img:
+        raise RuntimeError("لم أجد صورة القرص في المجلد")
+    return iso9660.Image(_plain_image(img, work))
 
 
 def read_file(root: Path, path: str, work: Path | None = None) -> bytes:
     """One file of the disc (for the tables page)."""
-    img = image_file(root)
-    if not img:
-        raise RuntimeError("لم أجد صورة القرص في المجلد")
-    im = iso9660.Image(_plain_image(img, work))
+    im = open_image(root, work)
     try:
         return im.read(path.upper().lstrip("/"))
     finally:
@@ -135,19 +139,73 @@ def read_file(root: Path, path: str, work: Path | None = None) -> bytes:
 
 
 def list_files(root: Path, work: Path | None = None) -> list[dict]:
-    img = image_file(root)
-    if not img:
+    if not image_file(root):
         return []
-    im = iso9660.Image(_plain_image(img, work))
+    im = open_image(root, work)
     try:
         return [{"path": e.path, "size": e.size} for e in sorted(im.files(), key=lambda e: e.path)]
     finally:
         im.close()
 
 
+def _parts(im: iso9660.Image, path: str, soff, bs: list[dict]):
+    """(block, bytes, where they go) for each block: a window of the file, or the unpacked stream."""
+    if soff is not None:
+        data, csize, kind = tbl.unpack_stream(im.read_range(path, soff, tbl.STREAM_MAX + 4096), bs[0]["stream"]["kind"])
+        return [("stream", data, (soff, csize, kind), bs)]
+    out = []
+    for b in bs:
+        lo, hi = tbl.block_window(b)
+        out.append(("window", im.read_range(path, lo, hi - lo), lo, [tbl.shift_block(b, lo)]))
+    return out
+
+
 def _table_texts(im: iso9660.Image) -> list[str]:
     t = tbl.table()
-    return [s for path, bs in _blocks(im).items() for b in bs for s in tbl.block_texts(im.read(path), t, b)]
+    texts = []
+    for (path, soff), bs in _blocks(im).items():
+        for _kind, data, _where, blocks in _parts(im, path, soff, bs):
+            for b in blocks:
+                texts += tbl.block_texts(data, t, b)
+    return texts
+
+
+def _diff_runs(old: bytes, new: bytes, at: int) -> list[tuple[int, bytes]]:
+    """Only the bytes that changed (blocks sharing a window never write each other's old bytes)."""
+    import numpy as np
+    a, b = np.frombuffer(old, np.uint8), np.frombuffer(new, np.uint8)
+    d = np.flatnonzero(a != b)
+    if not len(d):
+        return []
+    cuts = np.flatnonzero(np.diff(d) > 16) + 1
+    return [(at + int(g[0]), bytes(new[int(g[0]):int(g[-1]) + 1])) for g in np.split(d, cuts)]
+
+
+def _write_tables(im: iso9660.Image, tr: dict, mode: str, log) -> tuple[dict, tbl.Table]:
+    table = tbl.table()
+    missing: set[str] = set()
+    patches: dict[str, list[tuple[int, bytes]]] = {}
+    for (path, soff), bs in _blocks(im).items():
+        for kind, data, where, blocks in _parts(im, path, soff, bs):
+            new = data
+            for b in blocks:
+                texts_b = tbl.block_texts(new, table, b)
+                ready = {s: arabic.prepare(tr[s], mode) for s in texts_b if tr.get(s)}
+                new, rep = tbl.write_block(new, table, b, ready, log)
+                missing |= rep["missing"]
+                if rep["too_long"]:
+                    log(f"{path} @{b['start']:X}: {rep['too_long']} ترجمة أطول من مكانها تُركت بالأصل "
+                        "(الكتلة بلا مؤشرات: كل نص يبقى بطوله)")
+            if new == data:
+                continue
+            if kind == "stream":
+                at, csize, ck = where
+                patches.setdefault(path, []).append((at, tbl.pack_stream(new, ck, csize)))
+            else:
+                patches.setdefault(path, []).extend(_diff_runs(data, new, where))
+    if missing:
+        log("حروف ليست في الجدول ولا مكان لها (أضف رموزاً فارغة في «رموز للعربية»): " + " ".join(sorted(missing)[:60]))
+    return patches, table
 
 
 def collect(root: Path) -> list[str]:
@@ -198,22 +256,7 @@ def run(root: Path, ctx) -> int:
                     after = p.read_bytes()
                     if after != before:
                         changes[path] = after
-            table = tbl.table()
-            missing: set[str] = set()
-            for path, bs in blocks.items():
-                data = im.read(path)
-                for b in bs:
-                    texts_b = tbl.block_texts(data, table, b)
-                    ready = {s: arabic.prepare(tr[s], mode) for s in texts_b if tr.get(s)}
-                    data, rep = tbl.write_block(data, table, b, ready, ctx.log)
-                    missing |= rep["missing"]
-                    if rep["too_long"]:
-                        ctx.log(f"{path} @{b['start']:X}: {rep['too_long']} ترجمة أطول من مكانها تُركت بالأصل "
-                                "(الكتلة بلا مؤشرات: كل نص يبقى بطوله)")
-                if data != im.read(path):
-                    changes[path] = data
-            if missing:
-                ctx.log("حروف ليست في الجدول ولا مكان لها (أضف رموزاً فارغة في «رموز للعربية»): " + " ".join(sorted(missing)[:60]))
+            patches, table = _write_tables(im, tr, mode, ctx.log)
             codes = codes_file(root)
             if table.assigned:
                 codes.write_text("; أشكال الحروف العربية ورموزها: ارسم كل شكل في خط اللعبة عند رمزه\n" + table.assigned_tbl(),
@@ -224,6 +267,7 @@ def run(root: Path, ctx) -> int:
             ctx.log(f"نسخ صورة القرص ({src.stat().st_size // (1 << 20)}MB)…")
             shutil.copyfile(src, out_img)
             changed = iso9660.write_changes(im, out_img, changes, ctx.log)
+            changed += iso9660.write_patches(im, out_img, patches)
     finally:
         im.close()
     out_bps.write_bytes(bps.make_from_ranges(src, out_img, changed))
@@ -231,7 +275,7 @@ def run(root: Path, ctx) -> int:
     if cue.is_file():  # a .cue for the Arabic copy: emulators open the game by it
         text = cue.read_text(encoding="utf-8", errors="replace").replace(img.name, out_img.name)
         out_img.with_suffix(".cue").write_text(text, encoding="utf-8")
-    written = len(changes)
+    written = len(changes) + len(patches)
     ctx.log(f"كُتبت {out_img.name} ({written} ملفاً بالعربية) والباتش {out_bps.name}. الأصل {img.name} لم يُمس."
             + (f" شغّلها في المحاكي من {out_img.with_suffix('.cue').name}." if cue.is_file() else ""))
     return written

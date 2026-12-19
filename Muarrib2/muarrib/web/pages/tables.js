@@ -9,7 +9,17 @@ Pages.tables = {
   init() {
     const hex = (id) => { const v = $(id).value.trim().replace(/^0x/i, ""); return v ? parseInt(v, 16) || 0 : 0; };
     this.hex = hex;
-    $("#tbFile").onchange = () => { this.file = $("#tbFile").value; $("#tbOffset").value = "0"; this.view(); };
+    $("#tbFile").onchange = () => { this.file = $("#tbFile").value; $("#tbOffset").value = "0"; this.paintPart(); this.view(); };
+    $("#tbStreamBtn").onclick = () => this.streams();
+    $("#tbStreams").onclick = (e) => {
+      const b = e.target.closest("[data-spec]");
+      if (!b) return;
+      this.file = b.dataset.spec;
+      $("#tbOffset").value = "0";
+      this.paintPart();
+      this.view();
+    };
+    $("#tbPartOff").onclick = () => { this.file = $("#tbFile").value; this.paintPart(); this.view(); };
     $("#tbView").onclick = () => this.view();
     $("#tbPrev").onclick = () => { $("#tbOffset").value = Math.max(0, hex("#tbOffset") - 512).toString(16).toUpperCase(); this.view(); };
     $("#tbNext").onclick = () => { $("#tbOffset").value = (hex("#tbOffset") + 512).toString(16).toUpperCase(); this.view(); };
@@ -102,6 +112,7 @@ Pages.tables = {
     const r = await call("tables_scan", this.file, tb, free, this.hex("#tbStart"), this.hex("#tbEnd"), +$("#tbMin").value || 4);
     if (!r?.ok) return;
     this.strings = r.strings;
+    if (r.end < r.size && !this.hex("#tbEnd")) toast(t("tb.scanPart", { end: r.end.toString(16).toUpperCase() }), "info");
     this.ptrs = [];
     $("#tbPtrs").innerHTML = "";
     $("#tbStrN").textContent = fmt(r.strings.length);
@@ -124,7 +135,30 @@ Pages.tables = {
         <button class="btn sm primary" data-i="${i}">${esc(t("tb.addBlock"))}</button></div>`).join("")
       || `<p class="muted small">${esc(t("tb.noPtrs"))}</p>`;
   },
+  // "NAME#zlib@offset" -> the block's file and its compressed part
+  split(spec) {
+    const [file, part] = spec.split("#");
+    if (!part) return { file };
+    const [kind, off] = part.split("@");
+    return { file, stream: { kind, offset: +off } };
+  },
+  paintPart() {
+    const part = this.file.includes("#") ? this.file.split("#")[1] : "";
+    $("#tbPart").classList.toggle("hidden", !part);
+    const [kind, off] = part.split("@");
+    $("#tbPartName").textContent = part ? t("tb.inPart", { p: `${kind} @${(+off).toString(16).toUpperCase()}` }) : "";
+  },
+  async streams() {
+    const name = this.file.split("#")[0];
+    $("#tbStreams").innerHTML = `<p class="muted small">${esc(t("tb.searching"))}</p>`;
+    const r = await call("tables_streams", name, this.hex("#tbOffset"), 0);
+    const list = r?.ok ? r.streams : [];
+    $("#tbStreams").innerHTML = list.map((x) => `<button class="tb-row tb-pick" data-spec="${esc(x.spec)}"><span class="mono">${x.kind} @${x.offset.toString(16).toUpperCase()}</span>
+        <span class="badge neutral">${fmt(x.size)} B</span><span class="grow truncate muted" dir="ltr">${esc(x.taste)}</span></button>`).join("")
+      || `<p class="muted small">${esc(t("tb.noStreams", { end: (r?.end || 0).toString(16).toUpperCase() }))}</p>`;
+  },
   addBlock(b) {
+    Object.assign(b, this.split(b.file));
     this.blocks.push(b);
     this.paintBlocks();
     toast(t("tb.added"), "ok");
@@ -132,7 +166,7 @@ Pages.tables = {
   paintBlocks() {
     const h = (n) => Number(n || 0).toString(16).toUpperCase();
     $("#tbBlocks").innerHTML = this.blocks.map((b, i) => `<div class="tb-block">
-        <div class="row gap-2 wrap"><b class="mono">${esc(b.file)}</b><span class="grow"></span>
+        <div class="row gap-2 wrap"><b class="mono">${esc(b.file)}${b.stream ? ` · ${esc(b.stream.kind)} @${h(b.stream.offset)}` : ""}</b><span class="grow"></span>
           <button class="btn ghost sm" data-test="${i}">${icon("scan-search", "sm")}<span>${esc(t("tb.test"))}</span></button>
           <button class="btn ghost sm" data-del="${i}" title="${esc(t("tb.del"))}">${icon("trash-2", "sm")}</button></div>
         <div class="row gap-2 wrap small">${esc(t("tb.from"))} <input class="input sm mono tb-num" data-b="${i}" data-k="start" value="${h(b.start)}">

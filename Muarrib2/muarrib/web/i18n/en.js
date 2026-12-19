@@ -1319,5 +1319,11 @@ window.I18N.en = {
   "tb.noBlocks": "No blocks yet.",
   "tb.scattered": "pointers (not in the strings' order)",
   "tb.hits": "{n} of {of} strings",
+  "tb.streams": "Compressed parts",
+  "tb.streamsHint": "Looks for zlib and gzip parts in the file (64MB from the shown place at a time) and unpacks them. Pick one and the tool works on it like a file: after the Arabization it is packed again in its place.",
+  "tb.noStreams": "No compressed parts up to 0x{end}. Move the shown place and search again, or the file isn't compressed.",
+  "tb.inPart": "Inside the compressed part {p}",
+  "tb.partOff": "Whole file",
+  "tb.scanPart": "Big file: searched up to 0x{end}. Set «From» further to go on.",
   "tb.testResult": "{n} strings, {used} of {room} bytes used. A string no known pointer reaches stays where it is."
 };

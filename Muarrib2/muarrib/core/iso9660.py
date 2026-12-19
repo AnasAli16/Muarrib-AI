@@ -169,6 +169,18 @@ class Image:
         e = self.entries[path.upper()]
         return self.read_extent(e.lba, e.size)
 
+    def read_range(self, path: str, off: int, n: int) -> bytes:
+        """Part of a file (archives of gigabytes are never read whole)."""
+        e = self.entries[path.upper()]
+        off = max(0, min(off, e.size))
+        n = max(0, min(n, e.size - off))
+        if not self.raw:
+            self.f.seek(e.lba * 2048 + off)
+            return self.f.read(n)
+        first = off // 2048
+        data = self.read_extent(e.lba + first, off - first * 2048 + n)
+        return data[off - first * 2048:]
+
 
 # ---------------------------------------------------------------------------- writing
 def _sector_pos(raw: bool, lba: int) -> int:
@@ -232,6 +244,38 @@ def write_changes(image: Image, out: Path, changes: dict[str, bytes], log=print)
             put_sectors(16, bytes(pvd))
     if moved:
         log(f"نُقل {moved} ملفاً كبر عن مكانه إلى آخر القرص: بعض الألعاب تقرأ ملفاتها برقم القطاع فلا تجدها في مكانها الجديد")
+    return changed
+
+
+def write_patches(image: Image, out: Path, patches: dict[str, list[tuple[int, bytes]]]) -> list[tuple[int, int]]:
+    """Bytes changed in place inside files of `out` (a copy of the image): {path: [(offset in the file,
+    bytes)]}, the files keep their size. Raw sectors get their EDC/ECC again. Returns the changed ranges."""
+    changed: list[tuple[int, int]] = []
+    ss = image.sector_size
+    with open(out, "r+b") as f:
+        for path, items in patches.items():
+            e = image.entries[path.upper()]
+            for off, blob in items:
+                if off < 0 or off + len(blob) > e.size:
+                    raise ValueError(f"تعديل خارج حدود {path}")
+                if not image.raw:
+                    f.seek(e.lba * 2048 + off)
+                    f.write(blob)
+                    changed.append((e.lba * 2048 + off, len(blob)))
+                    continue
+                pos = 0
+                while pos < len(blob):
+                    lba = e.lba + (off + pos) // 2048
+                    inner = (off + pos) % 2048
+                    take = min(2048 - inner, len(blob) - pos)
+                    f.seek(lba * ss)
+                    sec = bytearray(f.read(ss))
+                    sec[image.data_off + inner:image.data_off + inner + take] = blob[pos:pos + take]
+                    fix_sector(sec)
+                    f.seek(lba * ss)
+                    f.write(sec)
+                    changed.append((lba * ss, ss))
+                    pos += take
     return changed
 
 

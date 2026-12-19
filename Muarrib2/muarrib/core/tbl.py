@@ -457,6 +457,87 @@ def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=
     return bytes(buf), report
 
 
+# -------------------------------------------------------------------- blocks in a part of a big file
+def block_window(block: dict) -> tuple[int, int]:
+    """The bytes of its file a block needs (its strings and its pointers)."""
+    lo, hi = int(block["start"]), int(block["end"])
+    p = block.get("ptr")
+    if p:
+        slots, size = _slots(p), int(p.get("size", 4))
+        lo, hi = min(lo, min(slots)), max(hi, max(slots) + size)
+    return lo, hi
+
+
+def shift_block(block: dict, lo: int) -> dict:
+    """The same block for the file's bytes from `lo` on (the pointers' values don't change: base moves)."""
+    b = dict(block, start=int(block["start"]) - lo, end=int(block["end"]) - lo)
+    p = block.get("ptr")
+    if p:
+        b["ptr"] = dict(p, start=int(p["start"]) - lo, base=int(p.get("base", 0)) + lo)
+        if p.get("at"):
+            b["ptr"]["at"] = [int(a) - lo for a in p["at"]]
+    return b
+
+
+# -------------------------------------------------------------------- compressed parts (zlib, gzip)
+STREAM_MAX = 64 << 20
+
+
+def _is_zlib(b: bytes) -> bool:
+    return len(b) >= 2 and b[0] & 0x0F == 8 and b[0] >> 4 <= 7 and (b[0] * 256 + b[1]) % 31 == 0
+
+
+def unpack_stream(buf: bytes, kind: str = "") -> tuple[bytes, int, str]:
+    """The data of a zlib or gzip stream at the start of `buf`: (data, compressed size, kind)."""
+    import zlib
+    kind = kind or ("gzip" if bytes(buf[:3]) == b"\x1f\x8b\x08" else "zlib" if _is_zlib(bytes(buf[:2])) else "")
+    if not kind:
+        raise ValueError("لا يوجد جزء مضغوط (zlib/gzip) في هذا المكان")
+    z = zlib.decompressobj(31 if kind == "gzip" else 15)
+    data = z.decompress(buf, STREAM_MAX)
+    if not z.eof:
+        raise ValueError("الجزء المضغوط ناقص أو أكبر من 64MB")
+    return data, len(buf) - len(z.unused_data), kind
+
+
+def pack_stream(data: bytes, kind: str, room: int) -> bytes:
+    """`data` compressed the same way, padded to the old stream's size (the game reads it in place)."""
+    import zlib
+    best = None
+    for level in (9, 6, 1):
+        z = zlib.compressobj(level, zlib.DEFLATED, 31 if kind == "gzip" else 15, 9)
+        out = z.compress(data) + z.flush()
+        best = out if best is None or len(out) < len(best) else best
+    if len(best) > room:
+        raise RuntimeError(f"النص المضغوط بعد التعريب ({len(best)} بايت) أكبر من مكانه ({room} بايت): قصّر الترجمات")
+    return best + b"\0" * (room - len(best))
+
+
+def find_streams(data: bytes, base: int = 0, limit: int = 300) -> list[dict]:
+    """zlib and gzip streams that really unpack, with a taste of what is inside."""
+    import zlib
+    mv = memoryview(data)
+    out, skip_to = [], 0
+    for m in re.finditer(rb"\x1f\x8b\x08|[\x08\x18\x28\x38\x48\x58\x68\x78][\x01\x5e\x9c\xda]", data):
+        i = m.start()
+        if i < skip_to or (data[i] != 0x1F and not _is_zlib(data[i:i + 2])):
+            continue
+        try:  # a cheap look first: most matches are not streams
+            zlib.decompressobj(31 if data[i] == 0x1F else 15).decompress(mv[i:i + 1024], 64)
+            raw, csize, kind = unpack_stream(mv[i:i + STREAM_MAX], "")
+        except (ValueError, zlib.error):
+            continue
+        if len(raw) < 16 or csize < 8:
+            continue
+        taste = re.findall(rb"[ -~]{4,}", raw[:4096])
+        out.append({"offset": base + i, "csize": csize, "size": len(raw), "kind": kind,
+                    "taste": b" | ".join(taste[:6]).decode("latin-1")[:160]})
+        skip_to = i + csize
+        if len(out) >= limit:
+            break
+    return out
+
+
 # -------------------------------------------------------------------- the project's tables
 _current: dict = {}
 
@@ -491,6 +572,9 @@ def clean(cfg: dict) -> dict:
         if nb["end"] <= nb["start"]:
             raise ValueError(f"نهاية الكتلة قبل بدايتها في {nb['file']}")
         p = b.get("ptr")
+        st = b.get("stream")
+        if st:
+            nb["stream"] = {"kind": "gzip" if st.get("kind") == "gzip" else "zlib", "offset": int(st["offset"])}
         if b.get("align"):
             nb["align"] = max(1, min(16, int(b["align"])))
         if p:

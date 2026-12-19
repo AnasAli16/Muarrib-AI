@@ -2902,13 +2902,57 @@ class Service:
             raise RuntimeError("أداة الجداول لصور أقراص PlayStation و PSP")
         return Path(d.root)
 
-    def _tables_data(self, path: str) -> bytes:
-        """A file of the disc, kept while the page works on it (archives can be hundreds of MB)."""
+    BIG_FILE = 256 << 20  # bigger files (archives of gigabytes) are read in parts
+
+    @staticmethod
+    def _tables_spec(spec: str) -> tuple[str, dict | None]:
+        """'NAME' or 'NAME#zlib@offset': a file of the disc, or a compressed part inside it."""
+        path, _, part = str(spec or "").partition("#")
+        if part:
+            kind, _, off = part.partition("@")
+            return path.upper().lstrip("/"), {"kind": kind, "offset": int(off)}
+        return path.upper().lstrip("/"), None
+
+    def _tables_image(self):
         from .adapters import disc
-        key = (self.detection.root, path.upper())
-        if getattr(self, "_tbl_cache", (None,))[0] != key:
-            self._tbl_cache = (key, disc.read_file(self._tables_root(), path, self._work()))
-        return self._tbl_cache[1]
+        key = self.detection.root
+        if getattr(self, "_tbl_im", (None, None))[0] != key:
+            old = getattr(self, "_tbl_im", (None, None))[1]
+            if old:
+                old.close()
+            self._tbl_im = (key, disc.open_image(self._tables_root(), self._work()))
+            self._tbl_cache = (None, b"")
+        return self._tbl_im[1]
+
+    def _tables_size(self, spec: str) -> int:
+        path, st = self._tables_spec(spec)
+        return len(self._tables_data(spec)) if st else self._tables_image().entries[path].size
+
+    def _tables_data(self, spec: str) -> bytes | None:
+        """The whole file (or unpacked part), kept while the page works on it; None for a big file."""
+        im = self._tables_image()
+        path, st = self._tables_spec(spec)
+        if path not in im.entries:
+            raise RuntimeError(f"لا يوجد ملف {path} في القرص")
+        if getattr(self, "_tbl_cache", (None,))[0] == spec:
+            return self._tbl_cache[1]
+        if st:
+            data = tbl.unpack_stream(im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096), st["kind"])[0]
+        elif im.entries[path].size <= self.BIG_FILE:
+            data = im.read(path)
+        else:
+            return None
+        self._tbl_cache = (spec, data)
+        return data
+
+    def _tables_window(self, spec: str, lo: int, hi: int) -> tuple[bytes, int]:
+        """Bytes lo..hi of the file and where they start."""
+        data = self._tables_data(spec)
+        lo = max(0, lo)
+        if data is not None:
+            return data[lo:hi], lo
+        path, _ = self._tables_spec(spec)
+        return self._tables_image().read_range(path, lo, hi - lo), lo
 
     def _tables_try(self, fn) -> dict:
         try:
@@ -2939,44 +2983,90 @@ class Service:
     def tables_read(self, path: str, offset: int = 0, length: int = 512, table: str = "", free: str = "") -> dict:
         """Bytes of a file as hex with what the table reads in them."""
         def go():
-            data = self._tables_data(path)
-            off = max(0, min(int(offset), len(data)))
-            chunk = data[off:off + max(16, min(int(length), 4096))]
+            size = self._tables_size(path)
+            off = max(0, min(int(offset), size))
+            chunk, _ = self._tables_window(path, off, off + max(16, min(int(length), 4096)))
             t = tbl.Table.parse(table or "ascii", free)
             rows = []
             for i in range(0, len(chunk), 16):
                 row = chunk[i:i + 16]
-                txt = "".join(t.chars.get(bytes([b]), ".")[:1] if not t.codec else (chr(b) if 32 <= b < 127 else ".") for b in row)
+                txt = "".join((t.chars.get(bytes([b])) or (chr(b) if t.codec and 32 <= b < 127 else "."))[:1] for b in row)
                 rows.append({"offset": off + i, "hex": row.hex(" ").upper(), "text": txt})
-            return {"size": len(data), "rows": rows}
+            return {"size": size, "rows": rows}
         return self._tables_try(go)
 
     def tables_relative(self, path: str, word: str) -> dict:
-        """Where a word the player sees sits in the file, whatever the game's alphabet is."""
-        return self._tables_try(lambda: {"found": tbl.relative_search(self._tables_data(path), word or "")})
-
-    def tables_scan(self, path: str, table: str, free: str = "", start: int = 0, end: int = 0, min_len: int = 4) -> dict:
+        """Where a word the player sees sits in the file, whatever the game's alphabet is (a big file is
+        searched part by part)."""
         def go():
             data = self._tables_data(path)
+            if data is not None:
+                return {"found": tbl.relative_search(data, word or "")}
+            size, step, found = self._tables_size(path), 64 << 20, []
+            for lo in range(0, size, step):
+                chunk, _ = self._tables_window(path, lo, lo + step + 64)
+                for f in tbl.relative_search(chunk, word or "", 50 - len(found)):
+                    if not found or f["offset"] + lo != found[-1]["offset"]:
+                        found.append(dict(f, offset=f["offset"] + lo))
+                if len(found) >= 50:
+                    break
+            return {"found": found}
+        return self._tables_try(go)
+
+    def tables_scan(self, path: str, table: str, free: str = "", start: int = 0, end: int = 0, min_len: int = 4) -> dict:
+        """Strings the table reads (64MB at most at a time in a big file)."""
+        def go():
+            size = self._tables_size(path)
+            lo = max(0, int(start))
+            hi = min(int(end) or size, size, lo + (64 << 20))
+            data, _ = self._tables_window(path, lo, hi)
             t = tbl.Table.parse(table or "ascii", free)
-            found = tbl.scan(data, t, int(start), int(end) or len(data), max(2, int(min_len)), limit=1000)
-            return {"strings": found, "size": len(data)}
+            found = tbl.scan(data, t, 0, len(data), max(2, int(min_len)), limit=1000)
+            for f in found:
+                f["offset"] += lo
+            return {"strings": found, "size": size, "end": hi}
         return self._tables_try(go)
 
     def tables_pointers(self, path: str, offsets: list, size: int = 4, endian: str = "little") -> dict:
-        return self._tables_try(lambda: {"found": tbl.find_pointers(
-            self._tables_data(path), [int(o) for o in offsets], 2 if int(size) == 2 else 4, endian)})
+        def go():
+            offs = sorted(int(o) for o in offsets)
+            lo, hi = max(0, offs[0] - (4 << 20)), offs[-1] + (4 << 20)
+            data, lo = self._tables_window(path, lo, hi)
+            found = tbl.find_pointers(data, [o - lo for o in offs], 2 if int(size) == 2 else 4, endian)
+            for f in found:  # back to the file's offsets: the pointers' values stay, the base moves
+                f["start"] += lo
+                f["base"] -= lo
+                if f.get("at"):
+                    f["at"] = [a + lo for a in f["at"]]
+            return {"found": found}
+        return self._tables_try(go)
+
+    def tables_streams(self, path: str, start: int = 0, end: int = 0) -> dict:
+        """Compressed parts (zlib, gzip) that really unpack, in a file (64MB at a time)."""
+        def go():
+            size = self._tables_size(path)
+            lo = max(0, int(start))
+            hi = min(int(end) or size, size, lo + (64 << 20))
+            data, _ = self._tables_window(path, lo, hi + tbl.STREAM_MAX // 16)
+            found = [f for f in tbl.find_streams(data, lo) if f["offset"] < hi]
+            name = self._tables_spec(path)[0]
+            for f in found:
+                f["spec"] = f"{name}#{f['kind']}@{f['offset']}"
+            return {"streams": found, "end": hi}
+        return self._tables_try(go)
 
     def tables_test(self, block: dict, table: str, free: str = "") -> dict:
         """The strings a block gives with this table, and the room it has."""
         def go():
             b = tbl.clean({"tbl": table, "free": free, "blocks": [block]})["blocks"][0]
-            data = self._tables_data(b["file"])
+            spec = b["file"] + (f"#{b['stream']['kind']}@{b['stream']['offset']}" if b.get("stream") else "")
+            lo, hi = tbl.block_window(b)
+            data, lo = self._tables_window(spec, lo, hi)
             t = tbl.Table.parse(table or "ascii", free)
-            strings = tbl.block_strings(data, t, b)
+            strings = tbl.block_strings(data, t, tbl.shift_block(b, lo))
             used = sum(n for _, n, _ in strings)
             return {"count": len(strings), "room": b["end"] - b["start"], "used": used,
-                    "strings": [{"offset": o, "length": n, "text": s} for o, n, s in strings[:300]]}
+                    "strings": [{"offset": o + lo, "length": n, "text": s} for o, n, s in strings[:300]]}
         return self._tables_try(go)
 
     def _log_dir(self) -> Path:

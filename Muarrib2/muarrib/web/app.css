@@ -719,6 +719,7 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .tb-row:hover { background: var(--bg-hover, rgba(127,127,127,.08)); }
 .tb-hex { font-size: 12px; line-height: 1.5; max-height: 420px; overflow: auto; white-space: pre; margin: 0; }
 .tb-num { width: 96px; }
+.tb-pick { background: none; border: 0; color: inherit; text-align: start; cursor: pointer; width: 100%; }
 .tb-block { border: 1px solid var(--border); border-radius: var(--r-md, 8px); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 #lgSummary .card-title { flex-wrap: wrap; row-gap: 6px; }
 .lg-sources, .lg-emus { display: flex; flex-direction: column; gap: 4px; }

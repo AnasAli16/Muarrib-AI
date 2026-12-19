@@ -178,6 +178,60 @@ class DiscTables(unittest.TestCase):
             disc.remove(root, log=lambda *_: None)
             self.assertEqual(sorted(p.name for p in root.iterdir()), ["Game.bin"])
 
+    def test_compressed_part_inside_an_archive(self):
+        """Texts inside a zlib part of a big archive: found, unpacked, written and packed back in place."""
+        import zlib
+        data, ptr_at, text_at, offs, size = game_file()
+        packed = zlib.compress(data, 9)
+        archive = b"ARC0" + b"\x11" * 1000 + packed + b"\0" * 300 + b"tail" * 50
+        at = 1004
+        found = tbl.find_streams(archive)
+        self.assertEqual([(f["offset"], f["size"], f["kind"]) for f in found], [(at, len(data), "zlib")])
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS2"
+            root.mkdir()
+            img = root / "Game.iso"
+            original = iso9660.new_image({"SYSTEM.CNF": b"BOOT2 = cdrom0:\\X;1\r\n", "DATA.ARC": archive})
+            img.write_bytes(original)
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "blocks": [
+                {"file": "DATA.ARC", "stream": {"kind": "zlib", "offset": at}, "start": text_at, "end": size,
+                 "ptr": {"start": ptr_at, "count": 4, "size": 4, "endian": "little", "base": 0x80000000}}]}))
+            self.assertEqual(sorted(set(disc.collect(root))), sorted(["Open Door", "Hello\nThere[wait]", "Bye"]))
+            disc.run(root, engines.Ctx(Tr(), "full", log=lambda *_: None))
+            im = iso9660.Image(root / "Game (Arabic).iso")
+            new = im.read("DATA.ARC")
+            im.close()
+            self.assertEqual(len(new), len(archive))
+            self.assertEqual((new[:at], new[at + found[0]["csize"]:]), (archive[:at], archive[at + found[0]["csize"]:]))
+            unpacked, _, _ = tbl.unpack_stream(new[at:])
+            self.assertEqual(len(unpacked), len(data))
+            t = tbl.Table.parse(TBL + "\n" + (root / "Game (Arabic codes).tbl").read_text(encoding="utf-8"))
+            self.assertEqual(tbl.block_texts(unpacked, t, tbl.current()["blocks"][0]), [arabic.prepare("(نص تجريبي)", "full")])
+
+    def test_patches_in_place_on_raw_sectors(self):
+        """Big archives are changed by parts: bytes across a sector edge, every touched sector with its ECC."""
+        body = bytes(range(256)) * 40
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "a.bin"
+            src.write_bytes(iso9660.new_image({"SYSTEM.CNF": CNF_PS1, "BIG.DAT": body}, raw=True))
+            out = Path(d) / "b.bin"
+            out.write_bytes(src.read_bytes())
+            im = iso9660.Image(src)
+            self.assertEqual(im.read_range("BIG.DAT", 2040, 20), body[2040:2060])
+            changed = iso9660.write_patches(im, out, {"BIG.DAT": [(2040, b"X" * 20)]})
+            im.close()
+            self.assertEqual(len(changed), 2)
+            im2 = iso9660.Image(out)
+            self.assertEqual(im2.read("BIG.DAT"), body[:2040] + b"X" * 20 + body[2060:])
+            im2.close()
+            with open(out, "rb") as f:
+                for pos, n in changed:
+                    f.seek(pos)
+                    sec = bytearray(f.read(n))
+                    good = bytes(sec)
+                    iso9660.fix_sector(sec)
+                    self.assertEqual(bytes(sec), good)
+
 
 if __name__ == "__main__":
     unittest.main()
