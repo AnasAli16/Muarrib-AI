@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import bmg, msbt, nintendo
+from . import bfttf, bmg, msbt, nintendo
 
 EN_RE = re.compile(r"(?<![A-Za-z])(USen|EUen|en_US|en-US|en_GB|en-GB|English|Eng|en|US|USA|uk)(?![A-Za-z])")
 LANG_RE = re.compile(r"(?<![A-Za-z])(USen|EUen|USfr|EUfr|USes|EUes|EUde|EUit|EUnl|EUru|EUpt|JPja|KRko|CNzh|TWzh|"
@@ -97,6 +97,8 @@ def walk(data: bytes, chain: tuple, dicts: Dicts, out: list) -> None:
         out.append(("nftr", chain, plain))
     elif plain[:4] in (b"RFNT", b"CFNT", b"CFNU"):
         out.append(("ctrfont", chain, plain))
+    elif chain[-1].lower().endswith((".bfttf", ".bfotf")) and bfttf.key_of(plain) is not None:
+        out.append(("bfttf", chain, plain))
     else:
         try:
             arc = nintendo.open_archive(plain)
@@ -183,10 +185,15 @@ def add_font_letters(items: list, font: Path | None, used: set, size: float, cha
     if not font:
         return 0
     n = 0
-    adders = {"bffnt": bffnt.add_arabic, "nftr": nftr.add_arabic, "ctrfont": ctrfont.add_arabic}
+    adders = {"bffnt": bffnt.add_arabic, "nftr": nftr.add_arabic, "ctrfont": ctrfont.add_arabic, "bfttf": bfttf.add_arabic}
     for kind, chain, data in items:
         if kind not in adders:
             continue
+        lang = _lang_of(chain)
+        if lang and not EN_RE.fullmatch(lang):
+            continue  # another language's fonts (Font_CNzh…): the Arabic replaces the English texts
+        if kind == "bfttf" and len(data) < 200_000:
+            continue  # small symbol fonts (icons, the game's own alphabets) draw no text
         try:
             new = adders[kind](data, font, used, size or 1.0, log)
         except Exception as e:  # noqa: BLE001 - one font Muarrib can't edit must not stop the rest

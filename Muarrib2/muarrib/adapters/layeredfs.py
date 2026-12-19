@@ -24,8 +24,12 @@ MOD_DIR = "muarrib_mod"
 MOD_NAME = "Muarrib Arabic"
 RECORD = "muarrib_mod.json"
 ARCHIVES = {".sarc", ".szs", ".zs", ".pack", ".arc", ".blarc", ".bfarc", ".lyarc", ".narc", ".carc", ".lz", ".cmp"}
-TEXT_DIRS = re.compile(r"(^|/)(message|messages|msg|mes|mals|text|texts|lang|language|languages|localization|"
-                       r"localize|locale|font|fonts|ui|layout|system|common|data)(/|$)", re.I)
+# where games keep their texts and fonts; the broad folders (ui, layout, system...) are read only when
+# these have no texts: a big game's UI folder is thousands of layouts and pictures (Tears of the Kingdom)
+TEXT_DIRS = re.compile(r"^(message|messages|msg|mes|mals|text|texts|lang|language|languages|localization|"
+                       r"localize|locale|font|fonts|str|strings)$", re.I)
+BROAD_DIRS = re.compile(r"^(ui|layout|system|common|data|menu|script|event)$", re.I)
+TEXT_EXTS = (".msbt", ".bmg", ".bffnt", ".nftr", ".bcfnt", ".brfnt", ".bfttf", ".bfotf")
 
 
 @dataclass
@@ -69,20 +73,42 @@ def mod_dir(p: Platform, root: Path) -> Path:
     return (c.parent if c == Path(root) else Path(root)) / MOD_DIR
 
 
-def _candidates(base: Path) -> list[Path]:
-    files = [f for f in base.rglob("*") if f.is_file()]
-    small = len(files) <= 400  # a small game: look everywhere
+def _wanted(f: Path) -> bool:
+    low = f.name.lower()
+    if "zsdic" in low:
+        return False
+    return any(x in low for x in TEXT_EXTS) or Path(low).suffix in ARCHIVES
+
+
+def _under(d: Path) -> list[Path]:
     out = []
-    for f in files:
-        rel = f.relative_to(base).as_posix()
-        low = f.name.lower()
-        if "zsdic" in low:
-            continue
-        if any(x in low for x in (".msbt", ".bmg", ".bffnt", ".nftr", ".bcfnt", ".brfnt")):
-            out.append(f)
-        elif Path(low).suffix in ARCHIVES and (small or TEXT_DIRS.search(rel)) and f.stat().st_size < 256 << 20:
-            out.append(f)
-    return sorted(out)
+    for dp, _dn, fn in os.walk(d):
+        out += [Path(dp) / n for n in fn if _wanted(Path(n))]
+    return out
+
+
+def _candidates(base: Path, broad: bool = False) -> list[Path]:
+    """Files that may hold texts or fonts: everything under the text and font folders (and, with
+    broad, the UI/system folders), and loose text files near the top. A small game: everywhere."""
+    names = []
+    for dp, dn, fn in os.walk(base):
+        names += fn
+        if len(names) > 400:
+            break
+    if len(names) <= 400:
+        return sorted(f for f in _under(base) if f.stat().st_size < 256 << 20)
+    out: list[Path] = []
+    for dp, dn, fn in os.walk(base):
+        depth = len(Path(dp).relative_to(base).parts)
+        keep = []
+        for d in dn:
+            if TEXT_DIRS.match(d) or (broad and BROAD_DIRS.match(d)):
+                out += _under(Path(dp) / d)
+            elif depth < 2:
+                keep.append(d)
+        dn[:] = keep
+        out += [Path(dp) / n for n in fn if any(x in n.lower() for x in TEXT_EXTS)]
+    return sorted({f for f in out if f.stat().st_size < 256 << 20})
 
 
 def scan(p: Platform, root: Path, log=None) -> list:
@@ -91,11 +117,17 @@ def scan(p: Platform, root: Path, log=None) -> list:
         return []
     dicts = ninwalk.Dicts(base)
     out: list = []
-    files = _candidates(base)
-    for i, f in enumerate(files):
-        if log and i and i % 200 == 0:
-            log(f"قراءة ملفات اللعبة: {i}/{len(files)}…")
-        ninwalk.walk(f.read_bytes(), (f.relative_to(base).as_posix(),), dicts, out)
+    for broad in (False, True):
+        files = _candidates(base, broad)
+        if broad:
+            seen = {it[1][0] for it in out}
+            files = [f for f in files if f.relative_to(base).as_posix() not in seen]
+        for i, f in enumerate(files):
+            if log and i and i % 200 == 0:
+                log(f"قراءة ملفات اللعبة: {i}/{len(files)}…")
+            ninwalk.walk(f.read_bytes(), (f.relative_to(base).as_posix(),), dicts, out)
+        if any(k in ("msbt", "bmg") for k, _c, _d in out):
+            break  # the texts were in the text folders: the broad ones aren't read
     return out
 
 

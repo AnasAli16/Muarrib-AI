@@ -61,6 +61,10 @@
   نسخ الملفات لمجلدات المحاكيات ملفاً ملفاً، والإزالة تحذف ما نسخه فقط.
   **NSP/XCI:** مُعرّب لا يفك التشفير (قاعدة)؛ مجلد الـ NSP يُقرأ من استخراج المحاكي (yuzu وأخواته: Dump RomFS ← `dump/<id>/romfs`،
   أو Ryujinx Extract Data ← romfs في مجلد اللعبة). خطوط Wii و3DS `core/ctrfont.py` (أوراق جديدة، أوراق اللعبة لا تُمس).
+  خطوط BFTTF/BFOTF (`core/bfttf.py`: XOR بمفتاح = أول كلمة ^ 0x7F9A0218) تُدمج فيها العربية بـ fontmerge؛ خطوط اللغات الأخرى والصغيرة (<200KB) تُترك.
+  البحث يقرأ مجلدات النصوص والخطوط أولاً (Mals, Message, Font…)، والعامة (UI, System…) فقط إن لم توجد نصوص.
+  **Tears of the Kingdom** (dump من yuzu): 40244 نصاً في 1510 ملف MSBT (USen و EUen)، و4 خطوط BFOTF؛ المود في `load/0100F2C0115B6000/Muarrib Arabic`،
+  بُني بنص تجريبي في كل سطر، ولم يُجرَّب في اللعبة بعد.
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`

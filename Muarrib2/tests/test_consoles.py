@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 
 from muarrib.adapters import engines, n3ds, nds, switch, wii, wiiu  # noqa: E402
-from muarrib.core import arabic, bmg, bps, ctrfont, msbt, nds as ndsrom, nftr, nintendo  # noqa: E402
+from muarrib.core import arabic, bfttf, bmg, bps, ctrfont, msbt, nds as ndsrom, nftr, nintendo, ninwalk  # noqa: E402
 
 FONT = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
 AR = "(نص تجريبي)"
@@ -106,6 +106,39 @@ class ClassicFonts(unittest.TestCase):
             img = ctrfont.decode(out.sheets[sheet], out.sheet_w, out.sheet_h, wii_, out.bpp, out.chans)
             r, c = divmod(k, out.cols)
             self.assertGreater(img[r * (out.cell_h + 1):(r + 1) * (out.cell_h + 1), c * (out.cell_w + 1):(c + 1) * (out.cell_w + 1)].max(), 100)
+
+
+class ScrambledFonts(unittest.TestCase):
+    def test_any_key_round_trip(self):
+        for key in (0x49621806, 0xA6018502):
+            data = bfttf.encode(b"OTTO" + bytes(range(37)), key)
+            self.assertEqual(bfttf.key_of(data), key)
+            self.assertEqual(bfttf.decode(data), (b"OTTO" + bytes(range(37)), key))
+
+    @unittest.skipUnless(FONT.is_file(), "Changa font missing")
+    def test_letters_merged_and_found_in_archives(self):
+        import io
+        from fontTools.ttLib import TTFont
+        from fontTools import subset
+        latin = TTFont(str(FONT))
+        s = subset.Subsetter()
+        s.populate(unicodes=range(0x20, 0x7F))
+        s.subset(latin)
+        buf = io.BytesIO()
+        latin.save(buf)
+        game_font = bfttf.encode(buf.getvalue() + b"\0" * 200_000, 0xA6018502)  # big enough to be a text font
+        arc = nintendo.zstd_compress(nintendo.new_sarc({"scft/Main.bfotf": game_font, "fcpx/Normal_00.bfcpx": b"FCPX"}))
+        items = []
+        ninwalk.walk(arc, ("Font/Font.bfarc.zs",), ninwalk.Dicts(None), items)
+        self.assertEqual([(k, c[-1]) for k, c, _d in items], [("bfttf", "scft/Main.bfotf")])
+        changes = {}
+        self.assertEqual(ninwalk.add_font_letters(items, FONT, set(), 1.0, changes, lambda *_: None), 1)
+        new = changes["Font/Font.bfarc.zs"][("scft/Main.bfotf",)]
+        font, key = bfttf.decode(new)
+        self.assertEqual(key, 0xA6018502)
+        cmap = TTFont(io.BytesIO(font)).getBestCmap()
+        self.assertIn(0xFE8D, cmap)
+        self.assertIn(0x41, cmap)
 
 
 @unittest.skipUnless(FONT.is_file(), "Changa font missing")
