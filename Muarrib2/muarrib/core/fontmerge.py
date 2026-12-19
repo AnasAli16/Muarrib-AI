@@ -117,7 +117,7 @@ def _drop_arabic_cmap(font: TTFont) -> None:
 
 
 def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: float = 1.15,
-                 replace: bool = False, grow: bool = False, name: str = "") -> None:
+                 replace: bool = False, grow: bool = False, name: str = "", lift: int = 0) -> None:
     """Write base font + Arabic glyphs to out_path, the Arabic glyphs `scale` times their own size
     against the base font's em (1.2: 20% bigger, 0.85: 15% smaller). replace: the base font has
     Arabic letters of its own (SuperTux-Medium), which give way to these.
@@ -156,7 +156,7 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
     # the Arabic glyphs are `scale` times their size against base's em
     scale_upem(arab, round(upm * scale))
     arab["head"].unitsPerEm = upm
-    _shift(arab, round(upm * float(opts.get("raise") or 0) / 100))
+    _shift(arab, round(upm * float(opts.get("raise") or 0) / 100) + int(lift))  # lift: base font units
     _tweak_glyphs(arab, upm)
     _strip(base)
     _strip(arab)
@@ -187,6 +187,40 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
         os2.usWinAscent, os2.usWinDescent = max(os2.usWinAscent, top), max(os2.usWinDescent, -bottom)
     _line_height(merged, float(opts.get("line_height") or 100) / 100)
     merged.save(out_path)
+
+
+def vertical_fit(base: TTFont, arabic: TTFont, scale: float = 1.0) -> tuple[float, int]:
+    """(size factor ≤ 1, lift in base units) that put the Arabic letters inside the height the base
+    font's own letters use: from its deepest descender (g, p, y, j, q) to its declared ascent. Games
+    that cut text at the box the Latin letters need (Tears of the Kingdom's titles) then show the
+    yeh's dots whole; Changa's final yeh reaches nearly half an em below the line."""
+    from fontTools.pens.boundsPen import BoundsPen
+    gs, cm = base.getGlyphSet(), base.getBestCmap() or {}
+    lows = []
+    for ch in "gpyjq":
+        if ord(ch) in cm:
+            pen = BoundsPen(gs)
+            gs[cm[ord(ch)]].draw(pen)
+            if pen.bounds:
+                lows.append(pen.bounds[1])
+    upm_b = base["head"].unitsPerEm
+    low = min(lows) if lows else base["hhea"].descent
+    high = base["hhea"].ascent
+    ags, acm = arabic.getGlyphSet(), arabic.getBestCmap() or {}
+    k = upm_b / arabic["head"].unitsPerEm
+    amin, amax = 0.0, 0.0
+    for c, g in acm.items():
+        if 0x0621 <= c <= 0x064A or 0xFE80 <= c <= 0xFEFC:  # the letters and their joined forms (not ligatures like ﷲ)
+            pen = BoundsPen(ags)
+            ags[g].draw(pen)
+            if pen.bounds:
+                amin, amax = min(amin, pen.bounds[1] * k), max(amax, pen.bounds[3] * k)
+    amin, amax = amin * scale, amax * scale
+    if amin >= low or amax <= amin:
+        return 1.0, 0
+    # a little smaller (never below 80%: the letters would read too small), the rest by lifting them
+    factor = max(0.8, min(1.0, (high - low) / (amax - amin)))
+    return factor, round(low - amin * factor)
 
 
 def _shift(font: TTFont, dy: int) -> None:

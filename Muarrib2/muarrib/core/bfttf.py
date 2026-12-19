@@ -98,7 +98,9 @@ def add_arabic(data: bytes, ttf: Path, extra: set[int] | None = None, scale: flo
         pf = d / "pf.ttf"
         fontmerge.add_presentation_forms(Path(ttf), pf)
         out = d / "out.ttf"
-        fontmerge.merge_arabic(base, pf, out, scale=scale or 1.0, name=name or base.name)
+        # the Arabic inside the height the game's own letters use (text boxes cut what goes below it)
+        factor, lift = fontmerge.vertical_fit(TTFont(io.BytesIO(font)), TTFont(io.BytesIO(pf.read_bytes())), scale or 1.0)
+        fontmerge.merge_arabic(base, pf, out, scale=(scale or 1.0) * factor, name=name or base.name, lift=lift)
         new = _flatten(out.read_bytes())
     log(f"خط {name or 'BFTTF'}: دُمجت الحروف العربية")
     return encode(new, key)
