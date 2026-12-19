@@ -1,0 +1,178 @@
+"""PlayStation 1, PlayStation 2 and PSP games: a folder with the player's disc image (.bin + .cue,
+.iso, or .cso for PSP). Muarrib never touches the image: it writes an Arabic copy beside it and a BPS
+patch to share.
+
+Texts: the files inside the disc that hold readable text (JSON, CSV, XML, INI, TXT…, through the
+text-files tool). Most PS1/PS2 games pack their texts in archives of their own (Silent Hill's
+SILENT/HILL, Shadow of the Colossus' NICO.DAT): those need the game's own format, and the reader
+says so instead of finding nothing silently.
+"""
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+
+from ..core import bps, cso, iso9660
+from . import textfiles
+
+KEY = "disc"
+NAME = "PlayStation / PSP (صورة قرص)"
+METHOD = "نسخة معرّبة من صورة القرص بجانبها وباتش BPS للمشاركة: ملفات النصوص المقروءة داخل القرص بالعربية؛ الصورة الأصلية لا تُمس"
+MODE = "full"
+FONT = False
+SIZE = False
+SUFFIX = " (Arabic)"
+IMAGE_EXTS = (".bin", ".iso", ".img", ".cso")
+
+
+def image_file(root: Path) -> Path | None:
+    root = Path(root)
+    if root.is_file() and root.suffix.lower() in IMAGE_EXTS:
+        return root
+    if not root.is_dir():
+        return None
+    imgs = [p for p in root.iterdir() if p.suffix.lower() in IMAGE_EXTS and SUFFIX not in p.stem and p.stat().st_size > 16 * 2048]
+    return max(imgs, key=lambda p: p.stat().st_size) if imgs else None
+
+
+def outputs(root: Path) -> tuple[Path, Path] | None:
+    img = image_file(root)
+    if not img:
+        return None
+    ext = ".iso" if img.suffix.lower() == ".cso" else img.suffix
+    return img.with_name(img.stem + SUFFIX + ext), img.with_name(img.stem + SUFFIX + ".bps")
+
+
+def _plain_image(img: Path, work: Path | None) -> Path:
+    """The image itself, or a CSO turned into an ISO in the work folder."""
+    if img.suffix.lower() != ".cso" and not cso.is_cso(img):
+        return img
+    dst = Path(work or tempfile.gettempdir()) / (img.stem + ".iso")
+    if not dst.is_file() or dst.stat().st_mtime < img.stat().st_mtime:
+        cso.to_iso(img, dst)
+    return dst
+
+
+def platform(im: iso9660.Image) -> str:
+    if "PSP_GAME" in im.entries:
+        return "PSP"
+    cnf = im.entries.get("SYSTEM.CNF")
+    if cnf:
+        text = im.read("SYSTEM.CNF").decode("latin-1", "replace").upper()
+        return "PS2" if "BOOT2" in text else "PS1"
+    return ""
+
+
+def detect(root: Path) -> dict | None:
+    img = image_file(root)
+    if not img:
+        return None
+    try:
+        if img.suffix.lower() == ".cso" or cso.is_cso(img):
+            return {"evidence": [f"صورة قرص PSP مضغوطة: {img.name}"], "platform": "PSP"}
+        im = iso9660.Image(img)
+    except (OSError, ValueError):
+        return None
+    try:
+        plat = platform(im)
+        if not plat:
+            return None
+        return {"evidence": [f"صورة قرص {plat}: {img.name}", f"ملفات القرص: {len(im.files())}"], "platform": plat}
+    finally:
+        im.close()
+
+
+def _text_entries(im: iso9660.Image) -> list[iso9660.Entry]:
+    return [e for e in im.files() if Path(e.path).suffix.lower() in textfiles.SUPPORTED and 0 < e.size < 16 << 20]
+
+
+def _extract_texts(im: iso9660.Image, d: Path) -> dict[str, Path]:
+    out = {}
+    for e in _text_entries(im):
+        p = d / e.path.replace("/", "__")
+        p.write_bytes(im.read(e.path))
+        out[e.path] = p
+    return out
+
+
+def _archives_note(im: iso9660.Image) -> str:
+    big = sorted(im.files(), key=lambda e: -e.size)[:3]
+    return ("لم أجد ملفات نصوص مقروءة في القرص. نصوص أغلب ألعاب PS1 و PS2 داخل أرشيفات بصيغة اللعبة نفسها ("
+            + "، ".join(f"{e.path} {e.size // (1 << 20)}MB" for e in big) + "): تحتاج قارئاً لصيغة هذه اللعبة.")
+
+
+def collect(root: Path) -> list[str]:
+    img = image_file(root)
+    if not img:
+        raise RuntimeError("لم أجد صورة القرص في المجلد")
+    im = iso9660.Image(_plain_image(img, None))
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            files = _extract_texts(im, Path(d))
+            if not files:
+                raise RuntimeError(_archives_note(im))
+            texts: dict[str, None] = {}
+            for p in files.values():
+                for t in textfiles.extract(p):
+                    texts[t] = None
+            return list(texts)
+    finally:
+        im.close()
+
+
+def run(root: Path, ctx) -> int:
+    img = image_file(root)
+    if not img:
+        raise RuntimeError("لم أجد صورة القرص في المجلد")
+    src = _plain_image(img, getattr(ctx, "work", None))
+    im = iso9660.Image(src)
+    out_img, out_bps = outputs(root)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            files = _extract_texts(im, Path(d))
+            if not files:
+                raise RuntimeError(_archives_note(im))
+            texts = list(dict.fromkeys(t for p in files.values() for t in textfiles.extract(p)))
+            ctx.log(f"{platform(im)}: ملفات النصوص في القرص: {len(files)}، نصوص للترجمة: {len(texts)}")
+            tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
+            mode = getattr(ctx, "fixed_mode", "") or MODE
+            changes = {}
+            for path, p in files.items():
+                before = p.read_bytes()
+                if textfiles.apply(p, tr, mode, ctx.log):
+                    after = p.read_bytes()
+                    if after != before:
+                        changes[path] = after
+            ctx.log(f"نسخ صورة القرص ({src.stat().st_size // (1 << 20)}MB)…")
+            shutil.copyfile(src, out_img)
+            changed = iso9660.write_changes(im, out_img, changes, ctx.log)
+    finally:
+        im.close()
+    out_bps.write_bytes(bps.make_from_ranges(src, out_img, changed))
+    cue = img.with_suffix(".cue")
+    if cue.is_file():  # a .cue for the Arabic copy: emulators open the game by it
+        text = cue.read_text(encoding="utf-8", errors="replace").replace(img.name, out_img.name)
+        out_img.with_suffix(".cue").write_text(text, encoding="utf-8")
+    written = len(changes)
+    ctx.log(f"كُتبت {out_img.name} ({written} ملفاً بالعربية) والباتش {out_bps.name}. الأصل {img.name} لم يُمس."
+            + (f" شغّلها في المحاكي من {out_img.with_suffix('.cue').name}." if cue.is_file() else ""))
+    return written
+
+
+def remove(root: Path, log=print) -> bool:
+    outs = outputs(root)
+    if not outs:
+        return False
+    for f in outs:
+        f.unlink(missing_ok=True)
+    cue = outs[0].with_suffix(".cue")
+    cue.unlink(missing_ok=True)
+    log("حُذفت النسخة المعرّبة والباتش؛ صورة القرص الأصلية كما هي.")
+    return True
+
+
+def added_paths(root: Path) -> list[Path]:
+    """Only the patch: the Arabic image is a whole copy of the game and is never shipped."""
+    outs = outputs(root)
+    return [outs[1]] if outs and outs[1].is_file() else []

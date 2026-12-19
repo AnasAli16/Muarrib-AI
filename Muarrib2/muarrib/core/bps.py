@@ -99,3 +99,46 @@ def apply(source: bytes, patch: bytes) -> bytes:
     if len(out) != ts or zlib.crc32(bytes(out)) != int.from_bytes(patch[-8:-4], "little"):
         raise ValueError("الباتش لا يطابق هذا الملف")
     return bytes(out)
+
+
+def _crc_file(path, chunk: int = 1 << 22) -> int:
+    c = 0
+    with open(path, "rb") as f:
+        while b := f.read(chunk):
+            c = zlib.crc32(b, c)
+    return c
+
+
+def make_from_ranges(source, target, changed: list[tuple[int, int]]) -> bytes:
+    """A patch for big files (disc images): only the byte ranges known to have changed are stored,
+    everything else is read from the source. source/target are paths."""
+    import os
+    ss, ts = os.path.getsize(source), os.path.getsize(target)
+    out = bytearray(b"BPS1" + _num(ss) + _num(ts) + _num(0))
+    spans = sorted((o, o + n) for o, n in changed)
+    merged: list[list[int]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    if ts > ss:
+        if merged and merged[-1][1] >= ss:
+            merged[-1][1] = ts
+        else:
+            merged.append([ss, ts])
+    pos = 0
+    with open(target, "rb") as t:
+        for a, b in merged:
+            a, b = min(a, ts), min(b, ts)
+            if a > pos:
+                out += _num(((a - pos) - 1) << 2 | 0)
+            if b > a:
+                t.seek(a)
+                out += _num(((b - a) - 1) << 2 | 1) + t.read(b - a)
+            pos = max(pos, b)
+    if pos < ts:
+        out += _num(((ts - pos) - 1) << 2 | 0)
+    out += _crc_file(source).to_bytes(4, "little") + _crc_file(target).to_bytes(4, "little")
+    out += zlib.crc32(bytes(out)).to_bytes(4, "little")
+    return bytes(out)

@@ -17,10 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import gettext_po, godot, n3ds, nds, rpgmaker_old, switch, tyrano, wii, wiiu
+from . import disc, gettext_po, godot, n3ds, nds, rpgmaker_old, switch, tyrano, wii, wiiu
 
 # the consoles last: their folders are recognised by their own markers (romfs, sys/main.dol, .nds)
-ALL = [tyrano, rpgmaker_old, gettext_po, godot, n3ds, switch, wiiu, wii, nds]
+ALL = [tyrano, rpgmaker_old, gettext_po, godot, n3ds, switch, wiiu, wii, nds, disc]
 
 
 def by_key(key: str):

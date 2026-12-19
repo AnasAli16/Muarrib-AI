@@ -71,6 +71,9 @@
   **Tears of the Kingdom** (dump من yuzu): 40244 نصاً في 1510 ملف MSBT (USen و EUen)، و4 خطوط BFOTF؛ المود في `load/0100F2C0115B6000/Muarrib Arabic`،
   بُني بنص تجريبي في كل سطر، و**يظهر في اللعبة صحيحاً** (2026-12-19: الحروف متصلة والترتيب والأقواس سليمة) بعد إصلاح جدول RESTBL
   (الخط كبر عن مدخله فانهارت اللعبة عند التشغيل). الخطوط المدموجة TrueType داخل ملفات bfotf وتعمل. القوائم والأزرار والحوار والعناوين الكبيرة كلها تظهر بالعربية.
+- **سوني** (`adapters/disc.py`): صورة القرص (.bin+.cue لـ PS1، .iso لـ PS2، .iso/.cso لـ PSP) لا تُمس؛ نسخة «(Arabic)» بجانبها (مع cue)
+  وباتش BPS (`bps.make_from_ranges`). `core/iso9660.py` يكتب قطاعات PS1 الخام بـ EDC/ECC. النصوص الآن من ملفات النصوص المقروءة داخل القرص فقط؛
+  أغلب ألعاب PS1/PS2 نصوصها في أرشيفات خاصة باللعبة (Silent Hill: SILENT/HILL؛ Shadow of the Colossus: NICO.DAT)، والقارئ يقول ذلك.
 - **ضبط عربي** (`core/arabtools.py`، `web/pages/atools.js`): أدوات على نص حر أو أسطر محددة أو المشروع، تتخطى الأكواد والأسطر
   المدققة، خطوة تراجع واحدة (`cache.snapshot/restore`). التشكيل بالنموذج المحلي، ويُرفض السطر إن تغيّرت حروفه.
 - معاينة الواجهة في المتصفح: `index.html?mock` (بيانات وهمية، `web/mock.js`) أو `python -X utf8 -m muarrib.devserver` ثم `http://127.0.0.1:8766/index.html?dev`
