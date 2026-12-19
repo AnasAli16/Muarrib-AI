@@ -9,7 +9,7 @@ const DP_SECTIONS = {
     "freeze_auto", "freeze_literals", "freeze_patterns", "order_only"],
   lines: ["wrap_chars", "wrap_px", "font_px", "wrap_sep", "nbsp", "nbsp_char", "code_fixed", "code_chars", "measure_font"],
   font: ["font", "font_size", "raise", "line_height", "needed_only"],
-  gfonts: ["font_actions"],
+  gfonts: ["font_actions", "font_fit"],
   tag: ["size_tag", "size_open", "size_close"],
   dir: ["flip_lines", "mirror_paragraphs", "mirror_rows", "fit_inside"],
   glyphs: ["glyph_tweaks"],
@@ -90,6 +90,13 @@ Pages.display = {
       const acts = { ...(this.o.font_actions || {}) };
       if (sel.value === "add") delete acts[sel.dataset.font]; else acts[sel.dataset.font] = sel.value;
       save({ font_actions: acts });
+    };
+    $("#dpGameFonts").onclick = (e) => {
+      const b = e.target.closest("[data-fit]");
+      if (!b) return;
+      const fits = new Set(this.o.font_fit || []);
+      if (b.classList.contains("on")) fits.delete(b.dataset.fit); else fits.add(b.dataset.fit);
+      save({ font_fit: [...fits] });
     };
     $("#dpNeeded").onclick = (e) => save({ needed_only: !e.currentTarget.classList.contains("on") });
     $("#dpPkgFonts").onclick = () => this.packageFonts();
@@ -335,13 +342,15 @@ Pages.display = {
     $("#dpNeeded").classList.toggle("on", !!o.needed_only);
     // game fonts
     const acts = o.font_actions || {};
+    const fits = new Set((o.font_fit || []).map((n) => n.toLowerCase()));
     $("#dpGfHint").textContent = t(i.applies.merge ? "dp.gfHint" : "dp.gfNotYet");
     const seen = new Set((i.game_fonts || []).map((f) => f.path));
     const all = [...(i.game_fonts || []), ...(this.pkg || []).filter((f) => !seen.has(f.path))];
     $("#dpGameFonts").innerHTML = all.map((f) => `<div class="dp-gf">
         ${f.where ? `<span class="badge neutral">${esc(f.where)}</span>` : ""}<span class="grow truncate ltr mono xs" title="${esc(f.path)}">${esc(f.path)}</span><span class="xs muted">${fmt(f.kb)} KB</span>
         <select class="input sm" data-font="${esc(f.name)}" style="width:170px">${["add", "replace", "whole", "skip"].map((a) =>
-          `<option value="${a}" ${(acts[f.name] || "add") === a ? "selected" : ""}>${esc(t("dp.act." + a))}</option>`).join("")}</select></div>`).join("")
+          `<option value="${a}" ${(acts[f.name] || "add") === a ? "selected" : ""}>${esc(t("dp.act." + a))}</option>`).join("")}</select>
+        <label class="row gap-1 xs" title="${esc(t("dp.fitHint"))}"><button class="toggle sm${fits.has(f.name.toLowerCase()) ? " on" : ""}" data-fit="${esc(f.name)}"></button>${esc(t("dp.fit"))}</label></div>`).join("")
       || `<p class="muted small">${esc(t("dp.noGameFonts"))}</p>`;
     // direction
     $$("#page-display [data-opt]").forEach((b) => b.classList.toggle("on", !!o[b.dataset.opt]));

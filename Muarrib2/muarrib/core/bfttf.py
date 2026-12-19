@@ -85,7 +85,7 @@ def draws_text(data: bytes) -> bool:
 def add_arabic(data: bytes, ttf: Path, extra: set[int] | None = None, scale: float = 1.0, log=print,
                name: str = "") -> bytes:
     from fontTools.ttLib import TTFont
-    from . import fontmerge
+    from . import display, fontmerge
     font, key = decode(data)
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -95,11 +95,14 @@ def add_arabic(data: bytes, ttf: Path, extra: set[int] | None = None, scale: flo
         have = TTFont(io.BytesIO(font)).getBestCmap() or {}  # from memory: a temp file left open can't be deleted
         if 0xFE8D in have and 0x0627 in have:
             return data  # already has Arabic (merged before)
+        if display.font_action(name or "") == "skip":
+            return data
         pf = d / "pf.ttf"
         fontmerge.add_presentation_forms(Path(ttf), pf)
         out = d / "out.ttf"
-        # the Arabic inside the height the game's own letters use (text boxes cut what goes below it)
-        factor, lift = fontmerge.vertical_fit(TTFont(io.BytesIO(font)), TTFont(io.BytesIO(pf.read_bytes())), scale or 1.0)
+        factor, lift = 1.0, 0
+        if display.font_fit(name):  # the user's choice for a font whose text box cuts the Arabic's dots
+            factor, lift = fontmerge.vertical_fit(TTFont(io.BytesIO(font)), TTFont(io.BytesIO(pf.read_bytes())), scale or 1.0)
         fontmerge.merge_arabic(base, pf, out, scale=(scale or 1.0) * factor, name=name or base.name, lift=lift)
         new = _flatten(out.read_bytes())
     log(f"خط {name or 'BFTTF'}: دُمجت الحروف العربية")

@@ -57,6 +57,7 @@ DEFAULTS: dict = {
     "raise": 0,               # lift (+) or lower (-) our letters, in percent of the font's em
     "line_height": 100,       # the merged font's line height, in percent of the game font's
     "font_actions": {},       # {game font file name: add/replace/whole/skip}
+    "font_fit": [],           # game fonts whose Arabic must fit inside the height of their own letters (text boxes that cut)
     "needed_only": False,     # merge only the letters the translations use (fonts with little room)
     "glyph_tweaks": {},       # the glyph editor: {character: {"x", "y", "adv"}} in % of the em
     # direction, where Muarrib's plugin lays text out (Unity: MuarribTMP's config)
@@ -82,6 +83,8 @@ def clean(values: dict) -> dict:
             v = v if v in SIZE_TAGS else ""
         elif k == "font_actions":
             v = {str(n): a for n, a in (v or {}).items() if a in FONT_ACTIONS and a != "add"}
+        elif k == "font_fit":
+            v = sorted({str(n) for n in (v or []) if str(n).strip()})[:200]
         elif k == "glyph_tweaks":
             v = _clean_tweaks(v)
         elif k in ("protect_literals", "freeze_literals"):
@@ -172,6 +175,12 @@ def set_current(opts: dict | None) -> None:
 
 def current() -> dict:
     return _current
+
+
+def font_fit(name: str) -> bool:
+    """The user asked this game font's Arabic to fit inside the height of the font's own letters."""
+    n = Path(str(name).replace("\\", "/")).name.lower().removesuffix(".muarrib.bak")
+    return n in {x.lower() for x in (_current.get("font_fit") or [])}
 
 
 def font_action(name: str) -> str:

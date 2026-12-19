@@ -116,6 +116,35 @@ class ScrambledFonts(unittest.TestCase):
             self.assertEqual(bfttf.decode(data), (b"OTTO" + bytes(range(37)), key))
 
     @unittest.skipUnless(FONT.is_file(), "Changa font missing")
+    def test_fit_only_for_the_fonts_the_user_chose(self):
+        import io
+        from fontTools.pens.boundsPen import BoundsPen
+        from fontTools.ttLib import TTFont
+        from muarrib.core import display
+        arial = Path("C:/Windows/Fonts/arial.ttf")
+        if not arial.is_file():
+            self.skipTest("no Latin font to stand for the game's")
+        data = bfttf.encode(arial.read_bytes(), 0xA6018502)
+
+        def lowest(blob):
+            f = TTFont(io.BytesIO(bfttf.decode(blob)[0]))
+            gs, cm = f.getGlyphSet(), f.getBestCmap()
+            pen = BoundsPen(gs)
+            gs[cm[0xFEF2]].draw(pen)
+            g = BoundsPen(gs)
+            gs[cm[ord("g")]].draw(g)
+            return pen.bounds[1], g.bounds[1]
+        try:
+            display.set_current({})
+            yeh, g = lowest(bfttf.add_arabic(data, FONT, log=lambda *_: None, name="Title.bfotf"))
+            self.assertLess(yeh, g)  # as designed: the yeh's dots below the Latin letters
+            display.set_current({"font_fit": ["title.bfotf"]})
+            yeh, g = lowest(bfttf.add_arabic(data, FONT, log=lambda *_: None, name="Title.bfotf"))
+            self.assertGreaterEqual(yeh, g - 12)  # fitted: no lower than the font's own g (rounding: a few units of 2048)
+        finally:
+            display.set_current({})
+
+    @unittest.skipUnless(FONT.is_file(), "Changa font missing")
     def test_letters_merged_and_found_in_archives(self):
         import io
         from fontTools.ttLib import TTFont

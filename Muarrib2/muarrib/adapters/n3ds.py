@@ -53,3 +53,7 @@ def remove(root: Path, log=print) -> bool:
 
 def added_paths(root: Path) -> list[Path]:
     return lfs.added_paths(P, root)
+
+
+def list_fonts(root: Path) -> list[dict]:
+    return lfs.list_fonts(P, root)

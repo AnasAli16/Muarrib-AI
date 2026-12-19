@@ -1272,5 +1272,7 @@ window.I18N.en = {
   "tr.solo": "The project isn't linked to a shared sheet: the report shows what you and the engines and tools wrote. Link it to a sheet to see each member by name.",
   "tr.lastSync": "Last sync: {at}",
   "ed.by.update": "Game update",
-  "ed.by.": "Unknown"
+  "ed.by.": "Unknown",
+  "dp.fit": "Fit",
+  "dp.fitHint": "For a font whose text box cuts the Arabic dots (titles, for example): its Arabic letters get smaller and higher until they stay between the deepest Latin letter and the top of the capitals in the same font. Other fonts keep their size"
 };

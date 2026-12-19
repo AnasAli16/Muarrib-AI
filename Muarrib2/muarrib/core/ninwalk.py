@@ -195,7 +195,10 @@ def add_font_letters(items: list, font: Path | None, used: set, size: float, cha
         if kind == "bfttf" and not bfttf.draws_text(data):
             continue  # icon and button-symbol fonts draw no words (size says nothing: a title font is 22 KB)
         try:
-            new = adders[kind](data, font, used, size or 1.0, log)
+            if kind == "bfttf":  # by its name: the user's per-font choices (skip, replace, fit…) apply
+                new = bfttf.add_arabic(data, font, used, size or 1.0, log, name=chain[-1].rsplit("/", 1)[-1])
+            else:
+                new = adders[kind](data, font, used, size or 1.0, log)
         except Exception as e:  # noqa: BLE001 - one font Muarrib can't edit must not stop the rest
             log(f"تُرك الخط {'/'.join(chain)}: {e}")
             continue

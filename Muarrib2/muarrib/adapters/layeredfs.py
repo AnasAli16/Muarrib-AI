@@ -259,3 +259,14 @@ def added_paths(p: Platform, root: Path) -> list[Path]:
 
 def appdata() -> Path:
     return Path(os.environ.get("APPDATA", ""))
+
+
+def list_fonts(p: Platform, root: Path) -> list[dict]:
+    """The fonts inside the game's files and archives, for the per-font choices of «font and display»."""
+    out = []
+    for kind, chain, data in scan(p, root):
+        if kind in ("bffnt", "nftr", "ctrfont", "bfttf"):
+            name = chain[-1].rsplit("/", 1)[-1]
+            out.append({"name": name, "path": "/".join(chain), "kb": round(len(data) / 1024),
+                        "where": chain[0].split("/")[0] if len(chain) > 1 else "romfs"})
+    return out
