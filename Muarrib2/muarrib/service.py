@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .adapters import (celeste, cuphead, engines, i2loc, klei, langfolder, renpy, rpgmaker, textfiles, unity,
                        unity_fonts, unity_setup, unreal)
-from .core import arabic, display, integrity, langs, lmstudio, names, packager, projects, prompts, review, steam
+from .core import arabic, display, integrity, langs, lmstudio, names, packager, projects, prompts, review, steam, tbl
 from .core import cache as cache_mod
 from .core.cache import TranslationCache
 from .core.detector import detect
@@ -2541,6 +2541,7 @@ class Service:
                 o["_needed"] = self._needed_chars(o)
             o["_by_text"] = self._line_settings(o)
         display.set_current(o)
+        tbl.set_current((self._pset("tables") or {}) if self.project else {})
         tag = self._size_tag_info() if (self.project and self.detection) else {}
         review.set_custom_size(tag.get("size_open", ""), tag.get("size_close", "")) if tag.get("size_tag") == "custom" \
             else review.set_custom_size()
@@ -2892,6 +2893,92 @@ class Service:
                 "tweaks": o.get("glyph_tweaks") or {}}
 
     # ------------------------------------------------------------------ the game's log (core/gamelog.py)
+    # ------------------------------------------------------------ character tables (core/tbl.py)
+    def _tables_root(self):
+        d = self.detection
+        if not (self.project and d):
+            raise RuntimeError("افتح مشروعاً أولاً")
+        if d.engine != "disc":
+            raise RuntimeError("أداة الجداول لصور أقراص PlayStation و PSP")
+        return Path(d.root)
+
+    def _tables_data(self, path: str) -> bytes:
+        """A file of the disc, kept while the page works on it (archives can be hundreds of MB)."""
+        from .adapters import disc
+        key = (self.detection.root, path.upper())
+        if getattr(self, "_tbl_cache", (None,))[0] != key:
+            self._tbl_cache = (key, disc.read_file(self._tables_root(), path, self._work()))
+        return self._tbl_cache[1]
+
+    def _tables_try(self, fn) -> dict:
+        try:
+            return {"ok": True, **fn()}
+        except (RuntimeError, ValueError, KeyError, OSError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def tables_get(self) -> dict:
+        """The project's table, free codes and blocks, and the disc's files."""
+        from .adapters import disc
+
+        def go():
+            root = self._tables_root()
+            cfg = self._pset("tables") or {}
+            return {"tbl": cfg.get("tbl", ""), "free": cfg.get("free", ""), "blocks": cfg.get("blocks", []),
+                    "files": disc.list_files(root, self._work())}
+        return self._tables_try(go)
+
+    def tables_save(self, cfg: dict) -> dict:
+        def go():
+            self._tables_root()
+            c = tbl.clean(cfg or {})
+            self._pset_save(tables=c)
+            tbl.set_current(c)
+            return {"saved": True}
+        return self._tables_try(go)
+
+    def tables_read(self, path: str, offset: int = 0, length: int = 512, table: str = "", free: str = "") -> dict:
+        """Bytes of a file as hex with what the table reads in them."""
+        def go():
+            data = self._tables_data(path)
+            off = max(0, min(int(offset), len(data)))
+            chunk = data[off:off + max(16, min(int(length), 4096))]
+            t = tbl.Table.parse(table or "ascii", free)
+            rows = []
+            for i in range(0, len(chunk), 16):
+                row = chunk[i:i + 16]
+                txt = "".join(t.chars.get(bytes([b]), ".")[:1] if not t.codec else (chr(b) if 32 <= b < 127 else ".") for b in row)
+                rows.append({"offset": off + i, "hex": row.hex(" ").upper(), "text": txt})
+            return {"size": len(data), "rows": rows}
+        return self._tables_try(go)
+
+    def tables_relative(self, path: str, word: str) -> dict:
+        """Where a word the player sees sits in the file, whatever the game's alphabet is."""
+        return self._tables_try(lambda: {"found": tbl.relative_search(self._tables_data(path), word or "")})
+
+    def tables_scan(self, path: str, table: str, free: str = "", start: int = 0, end: int = 0, min_len: int = 4) -> dict:
+        def go():
+            data = self._tables_data(path)
+            t = tbl.Table.parse(table or "ascii", free)
+            found = tbl.scan(data, t, int(start), int(end) or len(data), max(2, int(min_len)), limit=1000)
+            return {"strings": found, "size": len(data)}
+        return self._tables_try(go)
+
+    def tables_pointers(self, path: str, offsets: list, size: int = 4, endian: str = "little") -> dict:
+        return self._tables_try(lambda: {"found": tbl.find_pointers(
+            self._tables_data(path), [int(o) for o in offsets], 2 if int(size) == 2 else 4, endian)})
+
+    def tables_test(self, block: dict, table: str, free: str = "") -> dict:
+        """The strings a block gives with this table, and the room it has."""
+        def go():
+            b = tbl.clean({"tbl": table, "free": free, "blocks": [block]})["blocks"][0]
+            data = self._tables_data(b["file"])
+            t = tbl.Table.parse(table or "ascii", free)
+            strings = tbl.block_strings(data, t, b)
+            used = sum(n for _, n, _ in strings)
+            return {"count": len(strings), "room": b["end"] - b["start"], "used": used,
+                    "strings": [{"offset": o, "length": n, "text": s} for o, n, s in strings[:300]]}
+        return self._tables_try(go)
+
     def _log_dir(self) -> Path:
         return self._work() / "logs"
 

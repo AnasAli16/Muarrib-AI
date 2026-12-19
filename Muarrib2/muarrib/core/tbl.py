@@ -1,0 +1,503 @@
+"""Character tables (.tbl) and pointer blocks: texts in a game's own binary files (PS1/PS2 executables
+and archives, and any file whose text is not a known format).
+
+A table maps byte codes to characters, the romhacking way:
+    41=A            one byte
+    8140=　         several bytes (Shift-JIS and other double-byte tables)
+    /00=<end>       end of a string (also "/00" alone)
+    *0A             a new line ("\\n")
+    F0=[wait]       a control code: a value in [] or <> is a code, kept as it is by the Arabic processing
+Bytes the table doesn't know read as {B:hex} and are written back as they were.
+A table can also start from a ready alphabet ("ascii", "shift_jis", "latin-1", "utf-8"; 00 the end unless
+the table names its own), and its lines change it: "ascii" then "5F= " for a game that writes spaces as
+"_" (Silent Hill's dialogue).
+
+The game has no Arabic letters, so Arabic needs room: `free` names unused codes ("E0-FF", "889F-88FC")
+and every Arabic shape (after the letters are joined and ordered) takes the next free code. Muarrib
+writes that mapping to a table so the user (or a font tool) can draw each shape at its code in the
+game's font.
+
+A block is a stretch of a file holding strings:
+    {"file", "start", "end"}                 strings one after another, split by the end code; each new
+                                             text must fit its old length (padded with `fill`)
+    + "ptr": {"start", "count", "size", "endian", "base"}   (or "at": [the place of each pointer])
+                                             pointers (offset = value - base): the strings are laid again
+                                             in the block's room and the pointers follow them, so a text
+                                             may grow as long as the whole block still fits. A string no
+                                             known pointer reaches stays where it is (the game's code may
+                                             point at it).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+import numpy as np
+
+RAW_RE = re.compile(r"\{B:([0-9A-Fa-f]{2,})\}")
+CODECS = {"ascii", "shift_jis", "latin-1", "utf-8", "cp1252", "euc-jp"}
+
+
+def _hex(s: str) -> bytes:
+    s = s.strip().replace(" ", "")
+    if not s or len(s) % 2 or not re.fullmatch(r"[0-9A-Fa-f]+", s):
+        raise ValueError(f"رمز غير صحيح في الجدول: {s!r}")
+    return bytes.fromhex(s)
+
+
+def parse_range(text: str) -> list[bytes]:
+    """'E0-FF, 889F-88FC' -> the codes in order (all of one range have the same width)."""
+    out: list[bytes] = []
+    for part in re.split(r"[,\s]+", (text or "").strip()):
+        if not part:
+            continue
+        a, _, b = part.partition("-")
+        lo, hi = _hex(a), _hex(b or a)
+        if len(lo) != len(hi):
+            raise ValueError(f"طرفا المدى بطولين مختلفين: {part}")
+        for v in range(int.from_bytes(lo, "big"), int.from_bytes(hi, "big") + 1):
+            out.append(v.to_bytes(len(lo), "big"))
+            if len(out) > 70000:
+                raise ValueError("المدى أكبر من اللازم")
+    return out
+
+
+@dataclass
+class Table:
+    chars: dict[bytes, str] = field(default_factory=dict)   # code -> text
+    ends: list[bytes] = field(default_factory=list)
+    newline: bytes | None = None
+    codec: str = ""
+    free: list[bytes] = field(default_factory=list)
+    assigned: dict[str, bytes] = field(default_factory=dict)  # Arabic shapes given free codes
+
+    @classmethod
+    def parse(cls, text: str, free: str = "") -> "Table":
+        t = cls()
+        ends_given = False
+        for raw in (text or "").splitlines():
+                line = raw.rstrip("\r\n")
+                if not line.strip() or line.lstrip().startswith(("#", ";", "@")):
+                    continue
+                if line.strip().lower() in CODECS:  # a ready alphabet, the lines after it change it
+                    t.codec = line.strip().lower()
+                    continue
+                if line.startswith("/"):
+                    ends_given = True
+                    t.ends.append(_hex(line[1:].split("=", 1)[0]))
+                elif line.startswith("*"):
+                    t.newline = _hex(line[1:].split("=", 1)[0])
+                elif "=" in line:
+                    k, v = line.split("=", 1)
+                    if k.startswith("$"):
+                        k = k[1:]
+                    t.chars[_hex(k)] = v.replace("\\n", "\n")
+                else:
+                    raise ValueError(f"سطر غير مفهوم في الجدول: {line}")
+        if t.codec and not ends_given:
+            t.ends = [b"\x00"]
+        t.free = [c for c in parse_range(free) if c not in t.chars and c not in t.ends and c != t.newline]
+        t._index()
+        return t
+
+    def _index(self) -> None:
+        self.maxlen = max((len(k) for k in self.chars), default=1)
+        self.rev: dict[str, bytes] = {}
+        for k, v in sorted(self.chars.items(), key=lambda kv: len(kv[0]), reverse=True):
+            if v:
+                self.rev[v] = k  # the shortest code wins for the same text
+        self.maxval = max((len(v) for v in self.rev), default=1)
+
+    # ---------------------------------------------------------------- reading
+    def decode(self, data: bytes, pos: int = 0, end: int | None = None) -> tuple[str, int]:
+        """The string at `pos` up to an end code (or `end`): (text, position after the end code)."""
+        end = len(data) if end is None else end
+        out: list[str] = []
+        i = pos
+        while i < end:
+            e = next((c for c in self.ends if data.startswith(c, i)), None)
+            if e is not None:
+                return "".join(out), i + len(e)
+            if self.newline and data.startswith(self.newline, i):
+                out.append("\n")
+                i += len(self.newline)
+                continue
+            n = self._table_len(data, i, end)
+            if n:
+                out.append(self.chars[bytes(data[i:i + n])])
+                i += n
+                continue
+            if self.codec:
+                n = self._codec_len(data, i, end)
+                if n:
+                    out.append(data[i:i + n].decode(self.codec))
+                    i += n
+                    continue
+            out.append("{B:%02X}" % data[i])
+            i += 1
+        return "".join(out), i
+
+    def _table_len(self, data: bytes, i: int, end: int) -> int:
+        for n in range(min(self.maxlen, end - i), 0, -1):
+            if bytes(data[i:i + n]) in self.chars:
+                return n
+        return 0
+
+    def _codec_len(self, data: bytes, i: int, end: int) -> int:
+        for n in (1, 2, 3, 4):
+            if i + n > end:
+                break
+            try:
+                s = bytes(data[i:i + n]).decode(self.codec)
+            except UnicodeDecodeError:
+                continue
+            return n if s and (s.isprintable() or s in "\t\n") else 0
+        return 0
+
+    def known(self, data: bytes, i: int) -> int:
+        """Length of the character at i if the table knows it (0 if not); ends and new lines count."""
+        for c in self.ends:
+            if data.startswith(c, i):
+                return -len(c)
+        if self.newline and data.startswith(self.newline, i):
+            return len(self.newline)
+        return self._table_len(data, i, len(data)) or (self._codec_len(data, i, len(data)) if self.codec else 0)
+
+    # ---------------------------------------------------------------- writing
+    def encode(self, text: str, missing: set | None = None) -> bytes:
+        """The text in the table's codes, with the first end code. Characters the table lacks take a
+        free code (Arabic shapes), or are listed in `missing` and left out."""
+        out = bytearray()
+        i = 0
+        while i < len(text):
+            m = RAW_RE.match(text, i)
+            if m:
+                out += bytes.fromhex(m.group(1))
+                i = m.end()
+                continue
+            if text[i] == "\n" and self.newline:
+                out += self.newline
+                i += 1
+                continue
+            for n in range(min(self.maxval, len(text) - i), 0, -1):
+                k = self.rev.get(text[i:i + n])
+                if k is not None:
+                    out += k
+                    i += n
+                    break
+            else:
+                n = 0
+            if n:
+                continue
+            if self.codec:
+                try:
+                    out += text[i].encode(self.codec)
+                    i += 1
+                    continue
+                except UnicodeEncodeError:
+                    pass
+            ch = text[i]
+            code = self.assigned.get(ch)
+            if code is None and self.free:
+                code = self.assigned[ch] = self.free.pop(0)
+            if code is not None:
+                out += code
+            elif missing is not None:
+                missing.add(ch)
+            i += 1
+        return bytes(out + (self.ends[0] if self.ends else b""))
+
+    def assigned_tbl(self) -> str:
+        """The free codes Arabic shapes took, as table lines (for drawing them in the game's font)."""
+        return "".join(f"{k.hex().upper()}={ch}\n" for ch, k in self.assigned.items())
+
+
+# -------------------------------------------------------------------- discovering a table
+def relative_search(data: bytes, word: str, limit: int = 50) -> list[dict]:
+    """Places where the bytes keep the same distances as the letters of a known word (the classic way to
+    find a game's alphabet): each gives the byte of 'A'/'a' and a table built from it."""
+    letters = [c for c in word if c.isalnum()]
+    if len(letters) < 3:
+        raise ValueError("اكتب كلمة من 3 حروف على الأقل تظهر في اللعبة")
+    w = word
+    deltas = [ord(c) - ord(w[0]) for c in w]
+    a = np.frombuffer(data, dtype=np.uint8).astype(np.int16)
+    n = len(a) - len(w) + 1
+    if n <= 0:
+        return []
+    ok = np.ones(n, dtype=bool)
+    for k in range(1, len(w)):
+        ok &= (a[k:k + n] - a[:n]) == deltas[k]
+    out = []
+    for i in np.flatnonzero(ok)[:limit]:
+        base = int(a[i]) - ord(w[0])
+        out.append({"offset": int(i), "shift": base, "table": table_from_shift(base, w)})
+    return out
+
+
+def table_from_shift(shift: int, word: str) -> str:
+    """A table for A-Z, a-z and 0-9 moved by `shift` (only the groups the word's letters belong to)."""
+    groups = []
+    if any(c.isupper() for c in word):
+        groups.append("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    if any(c.islower() for c in word):
+        groups.append("abcdefghijklmnopqrstuvwxyz")
+    if any(c.isdigit() for c in word):
+        groups.append("0123456789")
+    lines = []
+    for g in groups:
+        for c in g:
+            v = ord(c) + shift
+            if 0 <= v <= 255:
+                lines.append(f"{v:02X}={c}")
+    return "\n".join(lines) + "\n"
+
+
+def scan(data: bytes, table: Table, start: int = 0, end: int | None = None, min_len: int = 4,
+         limit: int = 2000) -> list[dict]:
+    """Runs of characters the table knows, ending with an end code when the table has one."""
+    end = len(data) if end is None else min(end, len(data))
+    out = []
+    i = start
+    while i < end and len(out) < limit:
+        j, chars = i, 0
+        while j < end:
+            n = table.known(data, j)
+            if n <= 0:
+                break
+            j += n
+            chars += 1
+        ended = j < end and table.known(data, j) < 0
+        if chars >= min_len and (ended or not table.ends):
+            text, after = table.decode(data, i, end)
+            out.append({"offset": i, "length": after - i, "text": text})
+            i = after
+        else:
+            i = max(j, i + 1)
+    return out
+
+
+def _words(data: bytes, lo: int, hi: int, size: int, endian: str) -> np.ndarray:
+    hi -= (hi - lo) % size
+    dt = np.dtype(("<" if endian == "little" else ">") + {2: "u2", 4: "u4"}[size])
+    return np.frombuffer(data[lo:hi], dtype=dt).astype(np.int64)
+
+
+def find_pointers(data: bytes, offsets: list[int], size: int = 4, endian: str = "little",
+                  limit: int = 20, window: int = 4 << 20) -> list[dict]:
+    """Pointers to the strings at `offsets`, in the file around them (`window` before and after).
+    First a table in the strings' order (consecutive values with the strings' differences, whatever
+    the base is); if there is none, the base most pointers agree on: pointers in another order, with
+    gaps, or scattered (each found pointer's place is kept)."""
+    offsets = sorted(set(int(o) for o in offsets))
+    if len(offsets) < 3:
+        raise ValueError("أحتاج 3 نصوص على الأقل لإيجاد المؤشرات")
+    lo = max(0, offsets[0] - window)
+    lo -= lo % size
+    hi = min(len(data), offsets[-1] + window)
+    out = []
+    diffs = [b - a for a, b in zip(offsets, offsets[1:4])]
+    for phase in range(size):
+        w = _words(data, lo + phase, hi, size, endian)
+        n = len(w) - len(diffs)
+        if n <= 0:
+            continue
+        ok = np.ones(n, dtype=bool)
+        for k, d in enumerate(diffs):
+            ok &= (w[k + 1:k + 1 + n] - w[k:k + n]) == d
+        for i in np.flatnonzero(ok)[:limit]:
+            base = int(w[i]) - offsets[0]
+            count = 0
+            while i + count < len(w) and 0 <= int(w[i + count]) - base < len(data):
+                count += 1
+            out.append({"start": lo + phase + int(i) * size, "count": count, "size": size, "endian": endian,
+                        "base": base, "hits": len(offsets), "of": len(offsets)})
+    if out:
+        return out[:limit]
+    # the base most strings agree on (each value counted once), near the strings, pointers aligned first
+    offs = np.array(offsets, dtype=np.int64)
+    sample = offs[::max(1, len(offs) // 48)]  # bounds the memory: values x strings
+    vlo = max(0, offsets[0] - (1 << 20))
+    vlo -= vlo % size
+    vhi = min(len(data), offsets[-1] + (1 << 20))
+    for phase in range(size):
+        w = _words(data, vlo + phase, vhi, size, endian)
+        vals = np.unique(w)
+        vals = vals[vals > (0xFF if size == 2 else 0xFFFF)]  # small numbers are counters and flags, not pointers
+        if not len(vals):
+            continue
+        bases, votes = np.unique((vals[:, None] - sample[None, :]).ravel(), return_counts=True)
+        for k in np.argsort(-votes)[:5]:
+            if votes[k] < min(3, len(sample)):
+                break
+            base = int(bases[k])
+            wide = _words(data, lo + phase, hi, size, endian)  # the pointers with this base in the whole window
+            at = np.flatnonzero(np.isin(wide - base, offs))
+            hits = len(set((wide[at] - base).tolist()))
+            if hits >= 3:
+                out.append({"at": [lo + phase + int(a) * size for a in at[:50000]], "start": lo + phase + int(at[0]) * size,
+                            "count": len(at), "size": size, "endian": endian, "base": base, "hits": hits, "of": len(offsets)})
+        if out:
+            break
+    out.sort(key=lambda x: -x["hits"])
+    return out[:limit]
+
+
+# -------------------------------------------------------------------- blocks
+def _slots(p: dict) -> list[int]:
+    size = int(p.get("size", 4))
+    if p.get("at"):
+        return [int(a) for a in p["at"]]
+    return [int(p["start"]) + k * size for k in range(int(p["count"]))]
+
+
+def _ptr_values(data: bytes, p: dict) -> list[int]:
+    size, order = int(p.get("size", 4)), p.get("endian", "little")
+    return [int.from_bytes(data[s:s + size], order) for s in _slots(p)]
+
+
+def _sequential(data: bytes, table: Table, start: int, end: int) -> list[tuple[int, int, str]]:
+    i, res = start, []
+    while i < end:
+        text, after = table.decode(data, i, end)
+        if after <= i:
+            break
+        if RAW_RE.sub("", text).strip():  # not padding or bytes the table doesn't know
+            res.append((i, after - i, text))
+        i = after
+    return res
+
+
+def block_strings(data: bytes, table: Table, block: dict) -> list[tuple[int, int, str]]:
+    """(offset, byte length with its end code, text) of each string in the block: the ones its
+    pointers point to, or (without pointers) every string one after another."""
+    start, end = int(block["start"]), min(int(block["end"]), len(data))
+    p = block.get("ptr")
+    if not p:
+        return _sequential(data, table, start, end)
+    base = int(p.get("base", 0))
+    out: dict[int, tuple[int, int, str]] = {}
+    for v in _ptr_values(data, p):
+        off = v - base
+        if start <= off < end and off not in out:
+            text, after = table.decode(data, off, end)
+            out[off] = (off, after - off, text)
+    return sorted(out.values())
+
+
+def block_texts(data: bytes, table: Table, block: dict) -> list[str]:
+    return [t for _, _, t in block_strings(data, table, block)]
+
+
+def write_block(data: bytes, table: Table, block: dict, tr: dict[str, str], log=print) -> tuple[bytes, dict]:
+    """The file with the block's strings replaced by `tr` (texts already processed for the game).
+    Returns (new data, report {written, too_long, missing})."""
+    buf = bytearray(data)
+    start, end = int(block["start"]), min(int(block["end"]), len(data))
+    fill = int(block.get("fill", 0)) & 0xFF
+    strings = block_strings(data, table, block)
+    missing: set[str] = set()
+    report = {"written": 0, "too_long": 0, "missing": missing}
+    p = block.get("ptr")
+    if not p:
+        for off, length, text in strings:
+            new = tr.get(text)
+            if not new or new == text:
+                continue
+            enc = table.encode(new, missing)
+            if len(enc) > length:
+                report["too_long"] += 1
+                continue
+            buf[off:off + length] = enc + bytes([fill]) * (length - len(enc))
+            report["written"] += 1
+        return bytes(buf), report
+    # pointers: the strings are laid again in the block's room and the pointers follow them. Strings
+    # no found pointer reaches (the game's code may point at them) stay where they are.
+    base, size, order = int(p.get("base", 0)), int(p.get("size", 4)), p.get("endian", "little")
+    pointed = {off: n for off, n, _ in strings}
+    align = int(block.get("align") or 0) or (4 if all(o % 4 == 0 for o in pointed) else 2 if all(o % 2 == 0 for o in pointed) else 1)
+    kept = [(o, o + n) for o, n, _ in _sequential(data, table, start, end)
+            if o not in pointed and not any(q <= o < q + m for q, m in pointed.items())]
+    gaps, cur = [], start
+    for a, b in sorted(kept):
+        if a > cur:
+            gaps.append([cur, a])
+        cur = max(cur, b)
+    if cur < end:
+        gaps.append([cur, end])
+    for a, b in gaps:
+        buf[a:b] = bytes([fill]) * (b - a)
+    placed: dict[int, int] = {}
+    seen: dict[bytes, int] = {}
+    over = 0
+    for off, length, text in strings:
+        new = tr.get(text) or text
+        enc = table.encode(new, missing) if new != text else bytes(data[off:off + length])
+        if enc in seen:
+            placed[off] = seen[enc]
+            report["written"] += new != text
+            continue
+        for g in gaps:
+            at = -(-g[0] // align) * align
+            if at + len(enc) <= g[1]:
+                buf[at:at + len(enc)] = enc
+                placed[off] = seen[enc] = at
+                g[0] = at + len(enc)
+                report["written"] += new != text
+                break
+        else:
+            over += len(enc)
+    if over:
+        raise RuntimeError(f"النصوص الجديدة أطول من مكانها في {block.get('file', '')} بنحو {over} بايت "
+                           f"(المكان {end - start} بايت): قصّر الترجمات أو وسّع نهاية الكتلة إن كان بعدها فراغ")
+    for slot, v in zip(_slots(p), _ptr_values(data, p)):
+        new_off = placed.get(v - base)
+        if new_off is not None:
+            buf[slot:slot + size] = (new_off + base).to_bytes(size, order)
+    return bytes(buf), report
+
+
+# -------------------------------------------------------------------- the project's tables
+_current: dict = {}
+
+
+def set_current(cfg: dict | None) -> None:
+    """The open project's tables: {"tbl": text, "free": ranges, "blocks": [...]}"""
+    global _current
+    _current = dict(cfg or {})
+
+
+def current() -> dict:
+    return _current
+
+
+def active() -> bool:
+    return bool(_current.get("blocks"))
+
+
+def table(cfg: dict | None = None) -> Table:
+    cfg = _current if cfg is None else cfg
+    return Table.parse(cfg.get("tbl") or "ascii", cfg.get("free", ""))
+
+
+def clean(cfg: dict) -> dict:
+    """What the page sends, checked: a table that parses and blocks with whole numbers."""
+    tbl = str(cfg.get("tbl") or "")[:400_000]
+    free = str(cfg.get("free") or "")[:200]
+    Table.parse(tbl or "ascii", free)
+    blocks = []
+    for b in (cfg.get("blocks") or [])[:500]:
+        nb = {"file": str(b["file"]), "start": int(b["start"]), "end": int(b["end"]), "fill": int(b.get("fill", 0)) & 0xFF}
+        if nb["end"] <= nb["start"]:
+            raise ValueError(f"نهاية الكتلة قبل بدايتها في {nb['file']}")
+        p = b.get("ptr")
+        if b.get("align"):
+            nb["align"] = max(1, min(16, int(b["align"])))
+        if p:
+            nb["ptr"] = {"start": int(p["start"]), "count": max(1, int(p["count"])), "size": 2 if int(p.get("size", 4)) == 2 else 4,
+                         "endian": "big" if p.get("endian") == "big" else "little", "base": int(p.get("base", 0))}
+            if p.get("at"):
+                nb["ptr"]["at"] = [int(a) for a in p["at"][:50000]]
+                nb["ptr"]["count"] = len(nb["ptr"]["at"])
+        blocks.append(nb)
+    return {"tbl": tbl, "free": free, "blocks": blocks}

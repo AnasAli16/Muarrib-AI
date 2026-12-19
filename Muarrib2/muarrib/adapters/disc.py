@@ -3,9 +3,10 @@
 patch to share.
 
 Texts: the files inside the disc that hold readable text (JSON, CSV, XML, INI, TXT…, through the
-text-files tool). Most PS1/PS2 games pack their texts in archives of their own (Silent Hill's
-SILENT/HILL, Shadow of the Colossus' NICO.DAT): those need the game's own format, and the reader
-says so instead of finding nothing silently.
+text-files tool), and the blocks the user defines with a character table (core/tbl.py, the «tables»
+page) in any file of the disc. Most PS1/PS2 games pack their texts in archives of their own (Silent
+Hill's SILENT/HILL, Shadow of the Colossus' NICO.DAT): without a table the reader says so instead of
+finding nothing silently.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from ..core import bps, cso, iso9660
+from ..core import arabic, bps, cso, iso9660, tbl
 from . import textfiles
 
 KEY = "disc"
@@ -42,6 +43,11 @@ def outputs(root: Path) -> tuple[Path, Path] | None:
         return None
     ext = ".iso" if img.suffix.lower() == ".cso" else img.suffix
     return img.with_name(img.stem + SUFFIX + ext), img.with_name(img.stem + SUFFIX + ".bps")
+
+
+def codes_file(root: Path) -> Path:
+    img = image_file(root)
+    return img.with_name(img.stem + " (Arabic codes).tbl")
 
 
 def _plain_image(img: Path, work: Path | None) -> Path:
@@ -99,7 +105,49 @@ def _extract_texts(im: iso9660.Image, d: Path) -> dict[str, Path]:
 def _archives_note(im: iso9660.Image) -> str:
     big = sorted(im.files(), key=lambda e: -e.size)[:3]
     return ("لم أجد ملفات نصوص مقروءة في القرص. نصوص أغلب ألعاب PS1 و PS2 داخل أرشيفات بصيغة اللعبة نفسها ("
-            + "، ".join(f"{e.path} {e.size // (1 << 20)}MB" for e in big) + "): تحتاج قارئاً لصيغة هذه اللعبة.")
+            + "، ".join(f"{e.path} {e.size // (1 << 20)}MB" for e in big)
+            + "): حدّد مكانها بجدول حروف من صفحة «الجداول»، أو تحتاج قارئاً لصيغة هذه اللعبة.")
+
+
+def _blocks(im: iso9660.Image) -> dict[str, list[dict]]:
+    """The project's table blocks, by the disc file they are in."""
+    out: dict[str, list[dict]] = {}
+    if not tbl.active():
+        return out
+    for b in tbl.current().get("blocks", []):
+        path = b["file"].upper().lstrip("/")
+        if path not in im.entries:
+            raise RuntimeError(f"الملف {b['file']} في جدول الكتل غير موجود في القرص")
+        out.setdefault(path, []).append(b)
+    return out
+
+
+def read_file(root: Path, path: str, work: Path | None = None) -> bytes:
+    """One file of the disc (for the tables page)."""
+    img = image_file(root)
+    if not img:
+        raise RuntimeError("لم أجد صورة القرص في المجلد")
+    im = iso9660.Image(_plain_image(img, work))
+    try:
+        return im.read(path.upper().lstrip("/"))
+    finally:
+        im.close()
+
+
+def list_files(root: Path, work: Path | None = None) -> list[dict]:
+    img = image_file(root)
+    if not img:
+        return []
+    im = iso9660.Image(_plain_image(img, work))
+    try:
+        return [{"path": e.path, "size": e.size} for e in sorted(im.files(), key=lambda e: e.path)]
+    finally:
+        im.close()
+
+
+def _table_texts(im: iso9660.Image) -> list[str]:
+    t = tbl.table()
+    return [s for path, bs in _blocks(im).items() for b in bs for s in tbl.block_texts(im.read(path), t, b)]
 
 
 def collect(root: Path) -> list[str]:
@@ -110,12 +158,15 @@ def collect(root: Path) -> list[str]:
     try:
         with tempfile.TemporaryDirectory() as d:
             files = _extract_texts(im, Path(d))
-            if not files:
+            table_texts = _table_texts(im)
+            if not files and not table_texts:
                 raise RuntimeError(_archives_note(im))
             texts: dict[str, None] = {}
             for p in files.values():
                 for t in textfiles.extract(p):
                     texts[t] = None
+            for t in table_texts:
+                texts[t] = None
             return list(texts)
     finally:
         im.close()
@@ -131,10 +182,13 @@ def run(root: Path, ctx) -> int:
     try:
         with tempfile.TemporaryDirectory() as d:
             files = _extract_texts(im, Path(d))
-            if not files:
+            blocks = _blocks(im)
+            table_texts = _table_texts(im)
+            if not files and not table_texts:
                 raise RuntimeError(_archives_note(im))
-            texts = list(dict.fromkeys(t for p in files.values() for t in textfiles.extract(p)))
-            ctx.log(f"{platform(im)}: ملفات النصوص في القرص: {len(files)}، نصوص للترجمة: {len(texts)}")
+            texts = list(dict.fromkeys([t for p in files.values() for t in textfiles.extract(p)] + table_texts))
+            ctx.log(f"{platform(im)}: ملفات النصوص في القرص: {len(files)}، كتل الجداول: "
+                    f"{sum(map(len, blocks.values()))}، نصوص للترجمة: {len(texts)}")
             tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
             mode = getattr(ctx, "fixed_mode", "") or MODE
             changes = {}
@@ -144,6 +198,29 @@ def run(root: Path, ctx) -> int:
                     after = p.read_bytes()
                     if after != before:
                         changes[path] = after
+            table = tbl.table()
+            missing: set[str] = set()
+            for path, bs in blocks.items():
+                data = im.read(path)
+                for b in bs:
+                    texts_b = tbl.block_texts(data, table, b)
+                    ready = {s: arabic.prepare(tr[s], mode) for s in texts_b if tr.get(s)}
+                    data, rep = tbl.write_block(data, table, b, ready, ctx.log)
+                    missing |= rep["missing"]
+                    if rep["too_long"]:
+                        ctx.log(f"{path} @{b['start']:X}: {rep['too_long']} ترجمة أطول من مكانها تُركت بالأصل "
+                                "(الكتلة بلا مؤشرات: كل نص يبقى بطوله)")
+                if data != im.read(path):
+                    changes[path] = data
+            if missing:
+                ctx.log("حروف ليست في الجدول ولا مكان لها (أضف رموزاً فارغة في «رموز للعربية»): " + " ".join(sorted(missing)[:60]))
+            codes = codes_file(root)
+            if table.assigned:
+                codes.write_text("; أشكال الحروف العربية ورموزها: ارسم كل شكل في خط اللعبة عند رمزه\n" + table.assigned_tbl(),
+                                 encoding="utf-8")
+                ctx.log(f"أخذت {len(table.assigned)} شكلاً عربياً رموزاً فارغة؛ القائمة في {codes.name} (ارسمها في خط اللعبة).")
+            else:
+                codes.unlink(missing_ok=True)
             ctx.log(f"نسخ صورة القرص ({src.stat().st_size // (1 << 20)}MB)…")
             shutil.copyfile(src, out_img)
             changed = iso9660.write_changes(im, out_img, changes, ctx.log)
@@ -168,6 +245,7 @@ def remove(root: Path, log=print) -> bool:
         f.unlink(missing_ok=True)
     cue = outs[0].with_suffix(".cue")
     cue.unlink(missing_ok=True)
+    codes_file(root).unlink(missing_ok=True)
     log("حُذفت النسخة المعرّبة والباتش؛ صورة القرص الأصلية كما هي.")
     return True
 

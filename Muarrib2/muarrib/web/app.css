@@ -713,6 +713,13 @@ html[dir="rtl"] .sd-card:not([open]) .sd-chev { transform: rotate(-90deg); }
 .lg-grid { display: grid; grid-template-columns: 340px 1fr; gap: var(--sp-4); align-items: start; }
 @media (max-width: 1000px) { .lg-grid { grid-template-columns: 1fr; } }
 .lg-grid > * { min-width: 0; }
+.tb-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; margin-top: 8px; }
+.tb-list.tall { max-height: 360px; }
+.tb-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--r-sm, 6px); font-size: 12px; min-width: 0; }
+.tb-row:hover { background: var(--bg-hover, rgba(127,127,127,.08)); }
+.tb-hex { font-size: 12px; line-height: 1.5; max-height: 420px; overflow: auto; white-space: pre; margin: 0; }
+.tb-num { width: 96px; }
+.tb-block { border: 1px solid var(--border); border-radius: var(--r-md, 8px); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 #lgSummary .card-title { flex-wrap: wrap; row-gap: 6px; }
 .lg-sources, .lg-emus { display: flex; flex-direction: column; gap: 4px; }
 .lg-src { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 8px;

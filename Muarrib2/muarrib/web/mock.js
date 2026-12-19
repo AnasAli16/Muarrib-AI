@@ -23,11 +23,20 @@
   const projects = [
     { id: "silksong-1a2b3c", name: "Hollow Knight: Silksong", engine: "unity_il2cpp", engine_name: "Unity (IL2CPP)", source_lang: "en", target_lang: "ar", updated: "2026-12-12T20:10:00", game_path: "D:\\Steam\\Silksong", game_found: true, shared: {}, settings: {} },
     { id: "celeste-9f8e7d", name: "Celeste", engine: "celeste", engine_name: "Celeste", source_lang: "en", target_lang: "ar", updated: "2026-12-01T10:00:00", game_path: "D:\\Steam\\Celeste", game_found: false, shared: {}, settings: {} },
+    { id: "disc-5c6d7e", name: "PS1 Disc Game", engine: "disc", engine_name: "PlayStation / PSP (صورة قرص)", source_lang: "en", target_lang: "ar", updated: "2026-12-19T10:00:00", game_path: "E:\\PS1\\Game", game_found: true, shared: {}, settings: {} },
   ];
   projects.forEach((p) => { p.stats = counts(); });
   projects[1].stats = { untranslated: 120, translated: 800, reviewed: 3000, copied: 40, needs_review: 12, total: 3972, progress: 97 };
   const ok = (x = {}) => Promise.resolve({ ok: true, ...x });
+  const hexRows = (off) => Array.from({ length: 32 }, (_, i) => ({ offset: off + i * 16, hex: "10 31 3E 01 13 3E 3E 41 FF 27 34 3B 3B 3E FF 00", text: "AnO Dooq.Hello.." }));
   const api = {
+    tables_get: () => ok({ tbl: "ascii", free: "E0-FF", blocks: [{ file: "SILENT", start: 0x1200, end: 0x5800, ptr: { start: 0x1000, count: 128, size: 4, endian: "little", base: 0x80010000 } }],
+      files: [{ path: "SYSTEM.CNF", size: 68 }, { path: "SLUS_007.07", size: 1 << 19 }, { path: "SILENT", size: 76 << 20 }, { path: "HILL", size: 434 << 20 }] }),
+    tables_read: (f, off) => ok({ size: 76 << 20, rows: hexRows(off || 0) }),
+    tables_relative: () => ok({ found: [{ offset: 0x1234, shift: -49, table: "10=A\n11=B\n" }, { offset: 0x9a00, shift: -49, table: "10=A\n" }] }),
+    tables_scan: () => ok({ size: 76 << 20, strings: [{ offset: 0x1200, length: 10, text: "Open Door" }, { offset: 0x120a, length: 12, text: "Hello\nThere[wait]" }, { offset: 0x1216, length: 4, text: "Bye" }, { offset: 0x121a, length: 9, text: "Inventory" }] }),
+    tables_pointers: () => ok({ found: [{ start: 0x1000, count: 128, size: 4, endian: "little", base: 0x80010000 }] }),
+    tables_test: () => ok({ count: 128, used: 9800, room: 17408, strings: [{ offset: 0x1200, length: 10, text: "Open Door" }, { offset: 0x120a, length: 12, text: "Hello There[wait]" }] }),
     state: () => Promise.resolve({ settings: { onboarded: false }, project, game: project ? { path: project.game_path, engine_name: project.engine_name, installed: false } : null,
       dialects: { msa: "فصحى", gulf: "خليجي" }, tashkeel: { keep: "كما يكتبه النموذج", none: "بدون تشكيل" }, player_genders: { male: "ذكر", female: "أنثى" }, review_web_modes: { off: 1, auto: 1, flagged: 1, manual: 1 }, lm_contexts: [4096, 8192, 16384, 32768], lm_roles: { translate: { context: 8192, parallel: 4, temperature: 0.2 }, review: { context: 16384, parallel: 2, temperature: 0.1 }, assistant: { context: 32768, parallel: 1, temperature: 0.3 } } }),
     save_settings: () => ok(),

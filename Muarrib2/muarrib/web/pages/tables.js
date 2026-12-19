@@ -1,0 +1,159 @@
+// Character tables (core/tbl.py): texts inside any file of a disc image (executables, archives such as
+// .DAT/.BIN) in the game's own alphabet. Find the alphabet with a word the player sees (relative search),
+// write or fix the table, find the strings and their pointer table, and save them as blocks: the
+// disc engine translates them and writes them back in the Arabic copy.
+"use strict";
+
+Pages.tables = {
+  files: [], blocks: [], file: "", strings: [], ptrs: [],
+  init() {
+    const hex = (id) => { const v = $(id).value.trim().replace(/^0x/i, ""); return v ? parseInt(v, 16) || 0 : 0; };
+    this.hex = hex;
+    $("#tbFile").onchange = () => { this.file = $("#tbFile").value; $("#tbOffset").value = "0"; this.view(); };
+    $("#tbView").onclick = () => this.view();
+    $("#tbPrev").onclick = () => { $("#tbOffset").value = Math.max(0, hex("#tbOffset") - 512).toString(16).toUpperCase(); this.view(); };
+    $("#tbNext").onclick = () => { $("#tbOffset").value = (hex("#tbOffset") + 512).toString(16).toUpperCase(); this.view(); };
+    $("#tbPreset").onchange = () => {
+      const v = $("#tbPreset").value;
+      if (v) $("#tbText").value = v;
+      $("#tbPreset").value = "";
+    };
+    $("#tbRelBtn").onclick = () => this.relative();
+    $("#tbRelWord").onkeydown = (e) => { if (e.key === "Enter") this.relative(); };
+    $("#tbRel").onclick = (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b) return;
+      const r = this.rel[+b.dataset.i];
+      const cur = $("#tbText").value.trim();
+      $("#tbText").value = (cur && !/^(ascii|shift_jis|latin-1|utf-8)$/i.test(cur) ? cur + "\n" : "") + r.table + "/00=<end>\n";
+      $("#tbOffset").value = Math.max(0, r.offset - 64).toString(16).toUpperCase();
+      this.view();
+      toast(t("tb.relUsed"), "ok");
+    };
+    $("#tbScan").onclick = () => this.scan();
+    $("#tbFindPtr").onclick = () => this.pointers();
+    $("#tbAddFixed").onclick = () => {
+      const s = this.picked();
+      if (!s.length) return toast(t("tb.pickSome"), "err");
+      const last = s[s.length - 1];
+      this.addBlock({ file: this.file, start: s[0].offset, end: last.offset + last.length });
+    };
+    $("#tbPtrs").onclick = (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b) return;
+      const p = this.ptrs[+b.dataset.i];
+      const first = this.picked()[0] || this.strings[0];
+      const last = this.strings[this.strings.length - 1];
+      this.addBlock({ file: this.file, start: first.offset, end: last.offset + last.length, ptr: p });
+    };
+    $("#tbBlocks").onclick = async (e) => {
+      const del = e.target.closest("[data-del]");
+      if (del) { this.blocks.splice(+del.dataset.del, 1); this.paintBlocks(); return; }
+      const test = e.target.closest("[data-test]");
+      if (test) this.test(+test.dataset.test);
+    };
+    $("#tbBlocks").onchange = (e) => {
+      const f = e.target.closest("[data-k]");
+      if (!f) return;
+      const b = this.blocks[+f.dataset.b];
+      const v = parseInt(f.value.replace(/^0x/i, ""), 16) || 0;
+      if (f.dataset.k === "start" || f.dataset.k === "end") b[f.dataset.k] = v;
+      else if (b.ptr) b.ptr[f.dataset.k] = f.dataset.k === "count" ? parseInt(f.value, 10) || 1 : v;
+    };
+    $("#tbSave").onclick = () => this.save();
+  },
+  async show() {
+    const r = await call("tables_get");
+    if (!r?.ok) return;
+    this.files = r.files || [];
+    this.blocks = r.blocks || [];
+    $("#tbText").value = r.tbl || "ascii";
+    $("#tbFree").value = r.free || "";
+    $("#tbFile").innerHTML = this.files.map((f) => `<option value="${esc(f.path)}">${esc(f.path)} · ${fmt(Math.ceil(f.size / 1024))} KB</option>`).join("");
+    const big = [...this.files].sort((a, b) => b.size - a.size)[0];
+    this.file = this.file && this.files.some((f) => f.path === this.file) ? this.file : big?.path || "";
+    $("#tbFile").value = this.file;
+    this.paintBlocks();
+    if (this.file) this.view();
+  },
+  table() { return [$("#tbText").value, $("#tbFree").value.trim()]; },
+  async view() {
+    if (!this.file) return;
+    const [tb, free] = this.table();
+    const r = await call("tables_read", this.file, this.hex("#tbOffset"), 512, tb, free);
+    if (!r?.ok) return;
+    $("#tbSize").textContent = t("tb.size", { n: fmt(r.size), h: r.size.toString(16).toUpperCase() });
+    $("#tbHex").innerHTML = r.rows.map((x) => `<div><span class="muted">${x.offset.toString(16).toUpperCase().padStart(8, "0")}</span>  ${esc(x.hex.padEnd(47, " "))}  <span dir="ltr">${esc(x.text)}</span></div>`).join("");
+  },
+  async relative() {
+    const w = $("#tbRelWord").value.trim();
+    if (!w || !this.file) return;
+    $("#tbRel").innerHTML = `<p class="muted small">${esc(t("tb.searching"))}</p>`;
+    const r = await call("tables_relative", this.file, w);
+    this.rel = r?.ok ? r.found : [];
+    $("#tbRel").innerHTML = this.rel.map((x, i) => `<div class="tb-row"><span class="mono grow">@${x.offset.toString(16).toUpperCase()}</span>
+        <span class="badge neutral mono">A=${(65 + x.shift).toString(16).toUpperCase()} a=${(97 + x.shift).toString(16).toUpperCase()}</span>
+        <button class="btn sm" data-i="${i}">${esc(t("tb.use"))}</button></div>`).join("")
+      || `<p class="muted small">${esc(t("tb.relNone"))}</p>`;
+  },
+  async scan() {
+    if (!this.file) return;
+    const [tb, free] = this.table();
+    const r = await call("tables_scan", this.file, tb, free, this.hex("#tbStart"), this.hex("#tbEnd"), +$("#tbMin").value || 4);
+    if (!r?.ok) return;
+    this.strings = r.strings;
+    this.ptrs = [];
+    $("#tbPtrs").innerHTML = "";
+    $("#tbStrN").textContent = fmt(r.strings.length);
+    $("#tbStrings").innerHTML = r.strings.map((s, i) => `<label class="tb-row"><input type="checkbox" data-s="${i}">
+        <span class="mono muted">@${s.offset.toString(16).toUpperCase()}</span><span class="grow truncate" dir="auto">${esc(s.text)}</span></label>`).join("")
+      || `<p class="muted small">${esc(t("tb.noStrings"))}</p>`;
+  },
+  picked() {
+    const idx = $$("#tbStrings input:checked").map((c) => +c.dataset.s);
+    return idx.map((i) => this.strings[i]);
+  },
+  async pointers() {
+    let s = this.picked();
+    if (s.length < 3) s = this.strings.slice(0, 4);
+    if (s.length < 3) return toast(t("tb.pickSome"), "err");
+    const r = await call("tables_pointers", this.file, s.map((x) => x.offset), +$("#tbPtrSize").value, $("#tbEndian").value);
+    this.ptrs = r?.ok ? r.found : [];
+    $("#tbPtrs").innerHTML = this.ptrs.map((p, i) => `<div class="tb-row"><span class="mono grow">@${p.start.toString(16).toUpperCase()} · ${fmt(p.count)} ${esc(t(p.at ? "tb.scattered" : "tb.pointers"))} · base ${(p.base >>> 0).toString(16).toUpperCase()}</span>
+        <span class="badge ${p.hits === p.of ? "ok" : "neutral"}">${esc(t("tb.hits", { n: p.hits, of: p.of }))}</span>
+        <button class="btn sm primary" data-i="${i}">${esc(t("tb.addBlock"))}</button></div>`).join("")
+      || `<p class="muted small">${esc(t("tb.noPtrs"))}</p>`;
+  },
+  addBlock(b) {
+    this.blocks.push(b);
+    this.paintBlocks();
+    toast(t("tb.added"), "ok");
+  },
+  paintBlocks() {
+    const h = (n) => Number(n || 0).toString(16).toUpperCase();
+    $("#tbBlocks").innerHTML = this.blocks.map((b, i) => `<div class="tb-block">
+        <div class="row gap-2 wrap"><b class="mono">${esc(b.file)}</b><span class="grow"></span>
+          <button class="btn ghost sm" data-test="${i}">${icon("scan-search", "sm")}<span>${esc(t("tb.test"))}</span></button>
+          <button class="btn ghost sm" data-del="${i}" title="${esc(t("tb.del"))}">${icon("trash-2", "sm")}</button></div>
+        <div class="row gap-2 wrap small">${esc(t("tb.from"))} <input class="input sm mono tb-num" data-b="${i}" data-k="start" value="${h(b.start)}">
+          ${esc(t("tb.to"))} <input class="input sm mono tb-num" data-b="${i}" data-k="end" value="${h(b.end)}">
+          ${b.ptr && b.ptr.at ? `${esc(t("tb.ptrAt"))} ${h(b.ptr.start)} · ${fmt(b.ptr.at.length)} ${esc(t("tb.scattered"))} · ${b.ptr.size}B ${b.ptr.endian} · base ${h(b.ptr.base >>> 0)}`
+            : b.ptr ? `${esc(t("tb.ptrAt"))} <input class="input sm mono tb-num" data-b="${i}" data-k="start_p" value="${h(b.ptr.start)}" disabled>
+            × <input class="input sm mono tb-num" data-b="${i}" data-k="count" value="${b.ptr.count}"> · ${b.ptr.size}B ${b.ptr.endian} · base ${h(b.ptr.base >>> 0)}`
+            : `<span class="badge neutral">${esc(t("tb.fixed"))}</span>`}</div>
+        <div class="small muted" id="tbTest${i}"></div></div>`).join("")
+      || `<p class="muted small">${esc(t("tb.noBlocks"))}</p>`;
+  },
+  async test(i) {
+    const [tb, free] = this.table();
+    const r = await call("tables_test", this.blocks[i], tb, free);
+    if (!r?.ok) return;
+    $("#tbTest" + i).innerHTML = esc(t("tb.testResult", { n: fmt(r.count), used: fmt(r.used), room: fmt(r.room) }))
+      + r.strings.slice(0, 8).map((s) => `<div class="truncate" dir="auto">· ${esc(s.text)}</div>`).join("");
+  },
+  async save() {
+    const [tb, free] = this.table();
+    const r = await call("tables_save", { tbl: tb, free, blocks: this.blocks });
+    if (r?.ok) toast(t("tb.saved"), "ok");
+  },
+};

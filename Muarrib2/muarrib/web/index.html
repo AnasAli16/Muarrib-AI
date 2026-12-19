@@ -43,6 +43,7 @@
       <button class="nav-item" data-page="atools" data-needs="project"><i data-icon="spell-check"></i><span class="nav-label" data-i18n="page.atools.nav"></span></button>
       <button class="nav-item" data-page="apply" data-needs="project"><i data-icon="gamepad-2"></i><span class="nav-label" data-i18n="page.apply.nav"></span></button>
       <button class="nav-item" data-page="gamelog" data-needs="project"><i data-icon="scroll"></i><span class="nav-label" data-i18n="page.gamelog.nav"></span></button>
+      <button class="nav-item hidden" data-page="tables" data-needs="project"><i data-icon="table"></i><span class="nav-label" data-i18n="page.tables.nav"></span></button>
       <button class="nav-item" data-page="installer" data-needs="project"><i data-icon="package"></i><span class="nav-label" data-i18n="page.installer.nav"></span></button>
       <div class="nav-group" data-i18n="nav.tools"></div>
       <button class="nav-item" data-page="engines"><i data-icon="cpu"></i><span class="nav-label" data-i18n="page.engines.nav"></span></button>
@@ -483,6 +484,67 @@
           <b id="atApplyTitle"></b><span class="small muted grow" data-i18n="at.applyHint"></span>
           <button class="btn sm" id="atUndo"><i data-icon="undo-2" class="sm"></i><span data-i18n="at.undo"></span></button>
           <button class="btn primary sm" id="atApply"><i data-icon="check" class="sm"></i><span data-i18n="at.apply"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================== character tables (disc images) -->
+    <section class="page" id="page-tables">
+      <div class="page-body col gap-4">
+        <div class="alert info"><i data-icon="info"></i><div data-i18n="tb.intro"></div></div>
+        <div class="lg-grid">
+          <div class="col gap-4">
+            <div class="card">
+              <div class="card-title"><i data-icon="file" class="sm"></i><span data-i18n="tb.file"></span></div>
+              <select class="input sm" id="tbFile"></select>
+              <div class="small muted" id="tbSize" style="margin-top:6px"></div>
+            </div>
+            <div class="card">
+              <div class="card-title"><i data-icon="search" class="sm"></i><span data-i18n="tb.rel"></span></div>
+              <p class="small muted" data-i18n="tb.relHint"></p>
+              <div class="row gap-2"><input class="input sm grow" id="tbRelWord" dir="ltr" data-i18n-ph="tb.relPh">
+                <button class="btn sm" id="tbRelBtn" data-i18n="tb.find"></button></div>
+              <div class="tb-list" id="tbRel"></div>
+            </div>
+            <div class="card">
+              <div class="card-title"><i data-icon="table" class="sm"></i><span data-i18n="tb.table"></span><span class="grow"></span>
+                <select class="input sm" id="tbPreset" style="width:auto"><option value="" data-i18n="tb.preset"></option>
+                  <option value="ascii">ASCII</option><option value="shift_jis">Shift-JIS</option><option value="latin-1">Latin-1</option><option value="utf-8">UTF-8</option></select></div>
+              <textarea class="input mono" id="tbText" rows="12" dir="ltr" spellcheck="false"></textarea>
+              <p class="small muted" data-i18n="tb.tableHint"></p>
+              <label class="small" data-i18n="tb.free"></label>
+              <input class="input sm mono" id="tbFree" dir="ltr" placeholder="E0-FF">
+              <p class="small muted" data-i18n="tb.freeHint"></p>
+            </div>
+          </div>
+          <div class="col gap-4">
+            <div class="card">
+              <div class="card-title"><i data-icon="binary" class="sm"></i><span data-i18n="tb.hex"></span><span class="grow"></span>
+                <input class="input sm mono tb-num" id="tbOffset" value="0" dir="ltr">
+                <button class="btn ghost sm" id="tbPrev">‹</button><button class="btn ghost sm" id="tbNext">›</button>
+                <button class="btn sm" id="tbView" data-i18n="tb.show"></button></div>
+              <pre class="tb-hex mono" id="tbHex" dir="ltr"></pre>
+            </div>
+            <div class="card">
+              <div class="card-title"><i data-icon="list" class="sm"></i><span data-i18n="tb.strings"></span><span class="badge neutral" id="tbStrN">0</span></div>
+              <div class="row gap-2 wrap small"><span data-i18n="tb.from"></span><input class="input sm mono tb-num" id="tbStart" value="0" dir="ltr">
+                <span data-i18n="tb.to"></span><input class="input sm mono tb-num" id="tbEnd" placeholder="…" dir="ltr">
+                <span data-i18n="tb.min"></span><input class="input sm tb-num" id="tbMin" type="number" value="4" min="2">
+                <button class="btn sm primary" id="tbScan" data-i18n="tb.scan"></button></div>
+              <div class="tb-list tall" id="tbStrings"></div>
+              <div class="row gap-2 wrap small" style="margin-top:8px">
+                <select class="input sm" id="tbPtrSize" style="width:auto"><option value="4">4 B</option><option value="2">2 B</option></select>
+                <select class="input sm" id="tbEndian" style="width:auto"><option value="little">little</option><option value="big">big</option></select>
+                <button class="btn sm" id="tbFindPtr" data-i18n="tb.findPtr"></button>
+                <button class="btn sm" id="tbAddFixed" data-i18n="tb.addFixed"></button></div>
+              <div class="tb-list" id="tbPtrs"></div>
+            </div>
+            <div class="card">
+              <div class="card-title"><i data-icon="layers" class="sm"></i><span data-i18n="tb.blocks"></span><span class="grow"></span>
+                <button class="btn primary sm" id="tbSave"><i data-icon="save" class="sm"></i><span data-i18n="tb.save"></span></button></div>
+              <div id="tbBlocks" class="col gap-2"></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1280,6 +1342,7 @@
 <script src="pages/display.js"></script>
 <script src="pages/atools.js"></script>
 <script src="pages/gamelog.js"></script>
+<script src="pages/tables.js"></script>
 <script src="pages/names.js"></script>
 <script src="pages/model.js"></script>
 <script src="pages/assistant.js"></script>

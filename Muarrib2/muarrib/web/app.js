@@ -225,6 +225,7 @@ function updateNav() {
     b.classList.toggle("disabled", !has);
     b.title = has ? "" : t("nav.needProject");
   });
+  $(".nav-item[data-page=tables]")?.classList.toggle("hidden", (App.project?.engine || App.game?.engine) !== "disc");
 }
 
 // ------------------------------------------------------------------ the open project
