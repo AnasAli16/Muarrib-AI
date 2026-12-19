@@ -8,7 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from muarrib.adapters import engines, switch  # noqa: E402
-from muarrib.core import arabic, bffnt, msbt, nintendo  # noqa: E402
+from muarrib.core import arabic, bffnt, msbt, nintendo, restbl  # noqa: E402
 
 FONT = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
 
@@ -70,6 +70,25 @@ class Engine(unittest.TestCase):
         self.assertIs(m, switch)
         self.assertEqual(extra["title_id"], "0100ABCD12345000")
         self.assertEqual(set(switch.collect(self.root)), {"Start Game", "Hello {E:0.3:0400ff00}friend{F:0.3}"})
+
+    @unittest.skipUnless(FONT.is_file(), "Changa font missing")
+    def test_resource_table_grows_with_the_font(self):
+        rf = self.root / "romfs"
+        (rf / "System" / "Resource").mkdir(parents=True)
+        font_size = len(bffnt.new_font())
+        table = restbl.new_table({"Font/Main.bffnt": font_size + 256, "Message/USen.szs": 99999})
+        (rf / "System" / "Resource" / "ResourceSizeTable.Product.100.rsizetable.zs").write_bytes(nintendo.zstd_compress(table))
+
+        class Tr:
+            def translate_all(self, texts, *a):
+                return {t: "(نص تجريبي)" for t in texts}
+        with tempfile.TemporaryDirectory() as appdata, mock.patch.dict(os.environ, {"APPDATA": appdata}):
+            switch.run(self.root, engines.Ctx(Tr(), "full", log=lambda *_: None, font=FONT))
+        mod = self.root / switch.MOD_DIR / "romfs"
+        new_font = (mod / "Font" / "Main.bffnt").read_bytes()
+        t = restbl.Table(nintendo.zstd_decompress((mod / "System" / "Resource" / "ResourceSizeTable.Product.100.rsizetable.zs").read_bytes()))
+        self.assertGreaterEqual(t.get("Font/Main.bffnt"), len(new_font) + 256)
+        self.assertEqual(t.get("Message/USen.szs"), 99999)  # the texts got smaller: unchanged
 
     @unittest.skipUnless(FONT.is_file(), "Changa font missing")
     def test_run_makes_a_mod_and_remove_deletes_it(self):

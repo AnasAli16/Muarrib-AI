@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from ..core import ninwalk
+import struct
+
+from ..core import ninwalk, restbl
 
 MOD_DIR = "muarrib_mod"
 MOD_NAME = "Muarrib Arabic"
@@ -171,10 +173,31 @@ def run(p: Platform, root: Path, ctx) -> int:
         shutil.rmtree(out)
     dicts = ninwalk.Dicts(base)
     dst_base = out / p.mod_content
+    table_file = restbl.find(base)
+    table = None
+    if table_file:
+        try:
+            table = restbl.Table(ninwalk.unpack(table_file.read_bytes(), dicts)[0])
+        except (ValueError, struct.error):
+            table = None
+    grown = 0
     for rel, ch in changes.items():
         dst = dst_base / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(ninwalk.rewrite((base / rel).read_bytes(), ch, dicts))
+        orig = (base / rel).read_bytes()
+        new = ninwalk.rewrite(orig, ch, dicts)
+        dst.write_bytes(new)
+        if table is not None:  # the memory the game sets aside for the file grows with it
+            by = len(ninwalk.unpack(new, dicts)[0]) - len(ninwalk.unpack(orig, dicts)[0])
+            if by > 0 and table.grow(rel, by):
+                grown += 1
+    if table is not None and grown:
+        rel = table_file.relative_to(base).as_posix()
+        _plain, how = ninwalk.unpack(table_file.read_bytes(), dicts)
+        dst = dst_base / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(ninwalk.pack(table.build(), how, dicts))
+        ctx.log(f"جدول أحجام الموارد ({table_file.name}): كُبّرت مداخل {grown} ملفاً كبرت بالتعريب")
     tid = title_id(p, root)
     for name, text in p.extra_files(out, tid, Path(root).name).items():
         (out / name).write_text(text, encoding="utf-8")
