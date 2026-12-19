@@ -8,8 +8,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from muarrib.adapters import engines, n3ds, nds, wii, wiiu  # noqa: E402
-from muarrib.core import arabic, bmg, bps, msbt, nds as ndsrom, nftr, nintendo  # noqa: E402
+import numpy as np  # noqa: E402
+
+from muarrib.adapters import engines, n3ds, nds, switch, wii, wiiu  # noqa: E402
+from muarrib.core import arabic, bmg, bps, ctrfont, msbt, nds as ndsrom, nftr, nintendo  # noqa: E402
 
 FONT = Path(__file__).resolve().parents[1] / "fonts" / "Changa_Bold.ttf"
 AR = "(نص تجريبي)"
@@ -74,6 +76,38 @@ class Formats(unittest.TestCase):
         self.assertEqual(f.n_glyphs, len(m))
 
 
+class ClassicFonts(unittest.TestCase):
+    def test_sheet_formats_round_trip(self):
+        img = (np.arange(64 * 64).reshape(64, 64) * 7 % 256).astype(np.uint8)
+        for wii_, table in ((True, ctrfont.GX), (False, ctrfont.CTR)):
+            for fmt, (bpp, ch) in table.items():
+                back = ctrfont.decode(ctrfont.encode(img, wii_, bpp, ch), 64, 64, wii_, bpp, ch)
+                self.assertLessEqual(int(np.abs(back.astype(int) - img.astype(int)).max()), 17, (wii_, fmt))
+
+    def test_upside_down_sheets_are_noticed(self):
+        f = ctrfont.Font(ctrfont.new_font(False, 0xB))
+        self.assertFalse(f.upside_down())
+        img = ctrfont.decode(f.sheets[0], 64, 64, False, f.bpp, f.chans)
+        f.sheets[0] = ctrfont.encode(img[::-1].copy(), False, f.bpp, f.chans)
+        self.assertTrue(f.upside_down())
+
+    @unittest.skipUnless(FONT.is_file(), "Changa font missing")
+    def test_letters_added_on_new_sheets(self):
+        for wii_, fmt in ((True, 0), (True, 2), (False, 0xB), (False, 9)):
+            d = ctrfont.new_font(wii_, fmt)
+            before = ctrfont.Font(d)
+            out = ctrfont.Font(ctrfont.add_arabic(d, FONT, log=lambda *_: None))
+            m = out.mapping()
+            self.assertIn(0x41, m)
+            self.assertIn(0xFEFB, m)
+            self.assertEqual(out.sheets[0], before.sheets[0])  # the game's own sheet is untouched
+            i = m[0xFE8D]
+            sheet, k = divmod(i, out.cols * out.rows)
+            img = ctrfont.decode(out.sheets[sheet], out.sheet_w, out.sheet_h, wii_, out.bpp, out.chans)
+            r, c = divmod(k, out.cols)
+            self.assertGreater(img[r * (out.cell_h + 1):(r + 1) * (out.cell_h + 1), c * (out.cell_w + 1):(c + 1) * (out.cell_w + 1)].max(), 100)
+
+
 @unittest.skipUnless(FONT.is_file(), "Changa font missing")
 class Consoles(unittest.TestCase):
     def setUp(self):
@@ -96,6 +130,8 @@ class Consoles(unittest.TestCase):
         (root / "exefs" / "code.bin").write_bytes(b"\0")
         (rf / "EU_English.sarc").write_bytes(nintendo.new_sarc({"m.msbt": msbt.new_msbt([("a", "Play")])}))
         (rf / "EU_French.sarc").write_bytes(nintendo.new_sarc({"m.msbt": msbt.new_msbt([("a", "Jouer")])}))
+        (root / "romfs" / "Font").mkdir()
+        (root / "romfs" / "Font" / "main.bcfnt").write_bytes(ctrfont.new_font(False, 0xB))
         (self.appdata / "Azahar").mkdir()
         m, _extra = engines.detect(root)
         self.assertIs(m, n3ds)
@@ -103,6 +139,8 @@ class Consoles(unittest.TestCase):
         self.assertEqual(n3ds.run(root, ctx()), 1)
         emu = self.appdata / "Azahar" / "load" / "mods" / "0004000000ABCD00" / "romfs" / "Message" / "EU_English.sarc"
         self.assertTrue(emu.is_file())
+        font = root / "muarrib_mod" / "romfs" / "Font" / "main.bcfnt"
+        self.assertIn(0xFE8D, ctrfont.Font(font.read_bytes()).mapping())
         n3ds.remove(root, log=lambda *_: None)
         self.assertFalse(emu.exists())
         self.assertTrue((self.appdata / "Azahar" / "load").is_dir())  # the emulator's own folders stay
@@ -134,6 +172,7 @@ class Consoles(unittest.TestCase):
         arc = root / "files" / "US" / "message" / "message.arc"
         original = nintendo.new_u8({"msg/menu.bmg": bmg.new_bmg(["", "Save", "Load"])})
         arc.write_bytes(original)
+        (root / "files" / "font.brfnt").write_bytes(ctrfont.new_font(True, 2))
         m, extra = engines.detect(root)
         self.assertIs(m, wii)
         self.assertEqual(extra["game_id"], "RMGE01")
@@ -141,8 +180,31 @@ class Consoles(unittest.TestCase):
         self.assertEqual(wii.run(root, ctx()), 2)  # again: from the original, not over the Arabic
         texts = bmg.Bmg(nintendo.U8(arc.read_bytes()).files["msg/menu.bmg"]).texts
         self.assertEqual(texts, ["", arabic.prepare(AR, "full"), arabic.prepare(AR, "full")])
+        self.assertIn(0xFE8D, ctrfont.Font((root / "files" / "font.brfnt").read_bytes()).mapping())
         wii.remove(root, log=lambda *_: None)
         self.assertEqual(arc.read_bytes(), original)
+        self.assertNotIn(0xFE8D, ctrfont.Font((root / "files" / "font.brfnt").read_bytes()).mapping())
+
+    def test_switch_nsp_folder_uses_the_emulators_dump(self):
+        root = self.d / "Zelda"
+        root.mkdir()
+        (root / "Game [0100F2C0115B6000][v0].nsp").write_bytes(b"PFS0")
+        (root / "Update.0100F2C0115B6800.v393216.nsp").write_bytes(b"PFS0")
+        m, extra = engines.detect(root)
+        self.assertIs(m, switch)
+        self.assertTrue(extra["needs_dump"])
+        with self.assertRaises(RuntimeError) as e:
+            switch.collect(root)
+        self.assertIn("Dump RomFS", str(e.exception))
+        dump = self.appdata / "yuzu" / "dump" / "0100F2C0115B6000" / "romfs" / "Mals"
+        dump.mkdir(parents=True)
+        (dump / "USen.Product.sarc.zs").write_bytes(nintendo.zstd_compress(
+            nintendo.new_sarc({"a.msbt": msbt.new_msbt([("x", "Link")])})))
+        self.assertEqual(switch.collect(root), ["Link"])
+        self.assertEqual(switch.run(root, ctx()), 1)
+        mod = self.appdata / "yuzu" / "load" / "0100F2C0115B6000" / switch.MOD_NAME / "romfs" / "Mals" / "USen.Product.sarc.zs"
+        self.assertTrue(mod.is_file())
+        self.assertTrue((root / "muarrib_mod" / "romfs" / "Mals" / "USen.Product.sarc.zs").is_file())
 
     def test_nds_copy_and_patch(self):
         root = self.d / "DSGame"

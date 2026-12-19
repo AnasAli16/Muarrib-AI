@@ -1,7 +1,7 @@
 """Nintendo game files, any console: find the texts and fonts inside archives (nested, compressed),
 put the Arabic in, and rebuild the archives around them.
 
-An item is (kind, chain, bytes): kind "msbt" / "bmg" (texts) or "bffnt" / "nftr" (fonts); chain the
+An item is (kind, chain, bytes): kind "msbt" / "bmg" (texts) or "bffnt" / "nftr" / "ctrfont" (fonts); chain the
 file's path, then the names inside each archive. Compression: Yaz0, zstd (with the game's
 dictionaries), LZ10/LZ11. Archives: SARC, U8, RARC, NARC.
 """
@@ -43,7 +43,7 @@ class Dicts:
         return self._d
 
 
-KNOWN = (b"MsgStdBn", b"MESGbmg1", b"FFNT", b"RTFN", b"SARC", b"\x55\xaa\x38\x2d", b"RARC", b"NARC")
+KNOWN = (b"MsgStdBn", b"MESGbmg1", b"FFNT", b"RTFN", b"RFNT", b"CFNT", b"CFNU", b"SARC", b"\x55\xaa\x38\x2d", b"RARC", b"NARC")
 
 
 def unpack(data: bytes, dicts: Dicts) -> tuple[bytes, tuple]:
@@ -95,6 +95,8 @@ def walk(data: bytes, chain: tuple, dicts: Dicts, out: list) -> None:
         out.append(("bffnt", chain, plain))
     elif plain[:4] == b"RTFN":
         out.append(("nftr", chain, plain))
+    elif plain[:4] in (b"RFNT", b"CFNT", b"CFNU"):
+        out.append(("ctrfont", chain, plain))
     else:
         try:
             arc = nintendo.open_archive(plain)
@@ -177,15 +179,16 @@ def apply_texts(items: list, tr: dict, mode: str, log) -> tuple[dict, set, int]:
 
 def add_font_letters(items: list, font: Path | None, used: set, size: float, changes: dict, log) -> int:
     """The Arabic letters into every font Muarrib can edit; returns how many fonts changed."""
-    from . import bffnt, nftr
+    from . import bffnt, ctrfont, nftr
     if not font:
         return 0
     n = 0
+    adders = {"bffnt": bffnt.add_arabic, "nftr": nftr.add_arabic, "ctrfont": ctrfont.add_arabic}
     for kind, chain, data in items:
-        if kind not in ("bffnt", "nftr"):
+        if kind not in adders:
             continue
         try:
-            new = (bffnt.add_arabic if kind == "bffnt" else nftr.add_arabic)(data, font, used, size or 1.0, log)
+            new = adders[kind](data, font, used, size or 1.0, log)
         except Exception as e:  # noqa: BLE001 - one font Muarrib can't edit must not stop the rest
             log(f"تُرك الخط {'/'.join(chain)}: {e}")
             continue

@@ -3,8 +3,8 @@ Entire Disc): `sys/main.dol` and `files/` (or under DATA/ for Wii). Dolphin runs
 sys/main.dol.
 
 Texts: BMG (and MSBT) files, loose or inside U8/RARC/SZS archives; the Arabic goes in place of the
-English texts, shaped and in visual order. The files are edited in place, the originals kept as
-.muarrib.bak (each run starts from them). Fonts (BRFNT) aren't edited yet.
+English texts, shaped and in visual order. BRFNT fonts get the Arabic letters. The files are edited
+in place, the originals kept as .muarrib.bak (each run starts from them).
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ..core import integrity, ninwalk
 
 KEY = "wii"
 NAME = "Wii / GameCube (قرص مستخرج)"
-METHOD = "نصوص BMG داخل ملفات القرص المستخرج (حتى داخل أرشيفات U8 و RARC)، والعربية مكان الإنجليزية؛ الأصل .muarrib.bak (خطوط BRFNT لم تُدعم بعد)"
+METHOD = "نصوص BMG داخل ملفات القرص المستخرج (حتى داخل أرشيفات U8 و RARC)، والعربية مكان الإنجليزية، وحروف عربية في خطوط BRFNT؛ الأصل .muarrib.bak"
 MODE = "full"
 FONT = True
 SIZE = True
@@ -48,7 +48,7 @@ def _files(d: Path) -> list[Path]:
         if not f.is_file() or f.name.endswith((BAK, integrity.SHA)):
             continue
         low = f.name.lower()
-        if ".bmg" in low or ".msbt" in low or (Path(low).suffix in ARCHIVES and f.stat().st_size < 128 << 20):
+        if ".bmg" in low or ".msbt" in low or ".brfnt" in low or (Path(low).suffix in ARCHIVES and f.stat().st_size < 128 << 20):
             out.append(f)
     return sorted(out)
 
@@ -94,7 +94,7 @@ def run(root: Path, ctx) -> int:
     tr = ctx.translator.translate_all(texts, ctx.progress, ctx.should_stop, ctx.cache_only) if texts else {}
     changes, used, written = ninwalk.apply_texts(tis, tr, getattr(ctx, "fixed_mode", "") or MODE, ctx.log)
     if not ninwalk.add_font_letters(items, getattr(ctx, "font_file", None), used, getattr(ctx, "size", 1.0), changes, ctx.log):
-        ctx.log("خطوط Wii و GameCube (BRFNT) لم تُدعم بعد: إن لم يكن في خط اللعبة حروف عربية فستظهر مربعات.")
+        ctx.log("لم أجد خط BRFNT أعدّله: إن كانت اللعبة تستعمل خط الجهاز أو خطاً بصيغة أخرى فقد تظهر مربعات.")
     dicts = ninwalk.Dicts(None)
     done = []
     for rel, ch in changes.items():

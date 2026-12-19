@@ -1,8 +1,8 @@
 """Nintendo 3DS games from a romfs the user extracted (see layeredfs.py).
 
 The mod: `muarrib_mod/romfs/...`, copied to Citra, Azahar and Lime3DS (`load/mods/<id>/romfs`), or by
-the player to the console's luma/titles/<id>/romfs. Texts: MSBT and BMG. Fonts: BCFNT isn't edited
-yet, so the game's font must already have the Arabic letters (or the player uses a font mod).
+the player to the console's luma/titles/<id>/romfs. Texts: MSBT and BMG. Fonts: BCFNT gets the
+Arabic letters (a game that draws with the console's shared font isn't covered).
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from . import layeredfs as lfs
 
 KEY = "n3ds"
 NAME = "Nintendo 3DS (romfs)"
-METHOD = "مود LayeredFS لمحاكيات 3DS: نصوص MSBT و BMG، والعربية مكان الإنجليزية، بلا لمس ملفات اللعبة (خطوط BCFNT لم تُدعم بعد)"
+METHOD = "مود LayeredFS لمحاكيات 3DS: نصوص MSBT و BMG بالعربية مكان الإنجليزية، وحروف عربية في خطوط BCFNT، بلا لمس ملفات اللعبة"
 MODE = "full"
 FONT = True
 SIZE = True
@@ -26,7 +26,7 @@ def emulator_dirs(tid: str) -> list[Path]:
 
 
 P = lfs.Platform(KEY, "romfs", lfs._sub("romfs"), TID_RE, "romfs", emulator_dirs,
-                 font_note="خطوط 3DS (BCFNT) لم تُدعم بعد: إن لم يكن في خط اللعبة حروف عربية فستظهر مربعات.")
+                 font_note="لم أجد خط BCFNT أعدّله: كثير من ألعاب 3DS تستعمل خط الجهاز المشترك (shared font)، فقد تظهر مربعات.")
 
 
 def _is_3ds(root: Path, base: Path) -> bool:

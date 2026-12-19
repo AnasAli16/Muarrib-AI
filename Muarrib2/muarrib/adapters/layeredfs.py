@@ -78,7 +78,7 @@ def _candidates(base: Path) -> list[Path]:
         low = f.name.lower()
         if "zsdic" in low:
             continue
-        if any(x in low for x in (".msbt", ".bmg", ".bffnt", ".nftr")):
+        if any(x in low for x in (".msbt", ".bmg", ".bffnt", ".nftr", ".bcfnt", ".brfnt")):
             out.append(f)
         elif Path(low).suffix in ARCHIVES and (small or TEXT_DIRS.search(rel)) and f.stat().st_size < 256 << 20:
             out.append(f)
