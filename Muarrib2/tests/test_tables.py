@@ -345,6 +345,31 @@ class TablesPage(unittest.TestCase):
                     self.assertTrue(s.tables_save({"tbl": TBL, "free": "C0-EF", "blocks": [block], "fonts": [font]})["ok"])
                     self.assertEqual(len(s.tables_get()["fonts"]), 1)
                     self.assertFalse(s.tables_save({"tbl": "zz"})["ok"])  # refused, said
+                    # the assistant does the same with its tools, and keeps it only as a proposal
+                    import json as _json
+                    s._pset_save(tables={})
+                    a = s._get_assistant()
+                    self.assertIsNotNone(a.ctx.tables)
+                    hits = _json.loads(a._tool("find_word", {"file": "TEXT.BIN", "word": "Door"}))["hits"]
+                    self.assertEqual(hits[0]["a_byte"], "30")
+                    got = _json.loads(a._tool("read_strings", {"file": "TEXT.BIN", "table": TBL, "start": 0, "min_len": 3}))
+                    self.assertEqual([x["offset"] for x in got["strings"]], offs)
+                    pid = _json.loads(a._tool("find_pointers", {"file": "TEXT.BIN", "offsets": offs}))["found"][0]["id"]
+                    blk = {"file": "TEXT.BIN", "start": text_at, "end": size, "ptr": pid}
+                    self.assertEqual(_json.loads(a._tool("test_block", {"block": blk, "table": TBL}))["strings"], 4)
+                    iid = _json.loads(a._tool("find_font_images", {"file": "FONT.TIM"}))["images"][0]["id"]
+                    fnt = {"image": iid, "cell_w": 16, "cell_h": 16, "first": "C0"}
+                    self.assertEqual(_json.loads(a._tool("check_font", {"font": fnt, "table": TBL, "free": "C0-EF"}))["outside_image"], 0)
+                    self.assertIn("خطأ", a._tool("test_block", {"block": dict(blk, ptr="p9"), "table": TBL}))
+                    msg = a._tool("propose_tables", {"table": TBL, "free": "C0-EF", "blocks": [blk], "fonts": [fnt], "reason": "x"})
+                    self.assertIn("أُنشئ الاقتراح", msg)
+                    self.assertEqual(s.tables_get()["blocks"], [])  # nothing saved before the user accepts
+                    prop = max(a.proposals)
+                    self.assertTrue(s.assistant_decide(prop, True)["ok"])
+                    saved = s.tables_get()
+                    self.assertEqual((len(saved["blocks"]), len(saved["fonts"]), saved["free"]), (1, 1, "C0-EF"))
+                    self.assertEqual(saved["blocks"][0]["ptr"]["base"], 0x80000000)
+                    self.assertEqual(saved["fonts"][0]["first"], 0xC0)
                 finally:
                     tbl.set_current({})
                     cache_mod.set_resolver(None)

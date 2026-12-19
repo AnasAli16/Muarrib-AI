@@ -4296,10 +4296,149 @@ class Service:
                 info=lambda: {k: v for k, v in self._game_info().items()
                               if k in ("name", "engine_name", "installed", "cached", "mode")},
                 select_lines=self._select_lines, retranslate=self._retranslate,
-                notes=self._notes_text, notes_room=self._notes_room, target_lang=self._tlang())
+                notes=self._notes_text, notes_room=self._notes_room, target_lang=self._tlang(),
+                tables=self._assistant_tables() if d and d.engine == "disc" else None)
             self._assistant = assistant.Assistant(
                 ctx, self.cfg.get("local_url") or "http://localhost:1234/v1", "", log=self.log)
         return self._assistant
+
+    def _assistant_tables(self) -> dict:
+        """The «tables» page's calls for the assistant, with short answers a model reads well. Pointer
+        lists and images are kept here under ids (p1, i1) so the model passes a name, not hundreds of
+        numbers."""
+        store: dict[str, dict] = {}
+
+        def num(v, default=0):
+            if v is None or v == "":
+                return default
+            if isinstance(v, (int, float)):
+                return int(v)
+            v = str(v).strip().lower()
+            return int(v, 16) if v.startswith("0x") or any(c in "abcdef" for c in v) else int(v)
+
+        def keep(prefix: str, item: dict) -> str:
+            key = f"{prefix}{sum(1 for k in store if k.startswith(prefix)) + 1}"
+            store[key] = item
+            return key
+
+        def resolve_block(b: dict) -> dict:
+            b = dict(b or {})
+            for k in ("start", "end"):
+                b[k] = num(b.get(k))
+            p = b.get("ptr")
+            if isinstance(p, str):
+                if p not in store:
+                    raise ValueError(f"لا يوجد {p}: استعمل معرّفاً من find_pointers")
+                b["ptr"] = store[p]
+            elif not p:
+                b.pop("ptr", None)
+            f = str(b.get("file") or "")
+            if "#" in f and not b.get("stream"):
+                b.update(self._split_spec(f))
+            return b
+
+        def resolve_font(g: dict) -> dict:
+            g = dict(g or {})
+            img = g.pop("image", None)
+            if img:
+                if img not in store:
+                    raise ValueError(f"لا يوجد {img}: استعمل معرّفاً من find_font_images")
+                g = {**store[img], **g}
+            g["first"] = num(g.get("first"), 0x20) if not isinstance(g.get("first"), int) else g["first"]
+            return g
+
+        def disc_files():
+            r = self.tables_get()
+            if not r.get("ok"):
+                return r
+            files = sorted(r["files"], key=lambda f: -f["size"])[:40]
+            return {"files": [f"{f['path']} ({f['size']:,} bytes)" for f in files],
+                    "saved": {"table": (r["tbl"] or "")[:300], "free": r["free"], "blocks": len(r["blocks"]), "fonts": len(r["fonts"])}}
+
+        def find_word(file, word):
+            r = self.tables_relative(file, word)
+            if not r.get("ok"):
+                return r
+            hits = []
+            for h in r["found"][:8]:
+                table = "ascii" if h["shift"] == 0 else h["table"]
+                around = self.tables_read(file, max(0, h["offset"] - 48), 128, table)
+                text = "".join(x["text"] for x in around.get("rows", []))
+                hits.append({"offset": h["offset"], "A_byte": f"{65 + h['shift']:02X}", "a_byte": f"{97 + h['shift']:02X}",
+                             "table": table if h["shift"] == 0 else table[:200] + "…", "around": text})
+            return {"hits": hits, "count": len(r["found"])}
+
+        def view_bytes(file, offset, length=256, table="ascii"):
+            r = self.tables_read(file, num(offset), min(512, num(length, 256)), table or "ascii")
+            if not r.get("ok"):
+                return r
+            return {"size": r["size"], "rows": [f"{x['offset']:X}: {x['hex']} | {x['text']}" for x in r["rows"]]}
+
+        def read_strings(file, table, start=0, end=0, min_len=4, free=""):
+            r = self.tables_scan(file, table, free, num(start), num(end), num(min_len, 4))
+            if not r.get("ok"):
+                return r
+            return {"count": len(r["strings"]), "searched_to": r["end"], "file_size": r["size"],
+                    "strings": [{"offset": x["offset"], "text": x["text"][:100]} for x in r["strings"][:60]]}
+
+        def find_pointers(file, offsets, size=4, endian="little"):
+            r = self.tables_pointers(file, [num(o) for o in offsets], num(size, 4), endian or "little")
+            if not r.get("ok"):
+                return r
+            return {"found": [{"id": keep("p", p), "pointers": p["count"], "hits": p.get("hits"), "of": p.get("of"),
+                               "first_pointer_at": p["start"], "base": p["base"], "scattered": bool(p.get("at"))}
+                              for p in r["found"][:5]],
+                    "use": "pass the id as block.ptr (e.g. \"p1\")"}
+
+        def find_compressed(file, start=0):
+            r = self.tables_streams(file, num(start))
+            if not r.get("ok"):
+                return r
+            return {"searched_to": r["end"], "parts": [{"file": x["spec"], "size": x["size"], "taste": x["taste"][:100]}
+                                                       for x in r["streams"][:20]]}
+
+        def test_block(block, table, free=""):
+            r = self.tables_test(resolve_block(block), table, free)
+            if not r.get("ok"):
+                return r
+            return {"strings": r["count"], "room_bytes": r["room"], "used_bytes": r["used"],
+                    "first": [x["text"][:80] for x in r["strings"][:10]]}
+
+        def find_font_images(file, start=0):
+            r = self.tables_images(file, num(start))
+            if not r.get("ok"):
+                return r
+            return {"searched_to": r["end"], "images": [{"id": keep("i", x), "kind": x["kind"], "offset": x["offset"],
+                                                        "width": x["width"], "height": x["height"], "bpp": x["bpp"]}
+                                                       for x in r["images"][:20]],
+                    "use": "font = {image: id, cell_w, cell_h, first}"}
+
+        def check_font(font, table, free):
+            r = self.tables_font_preview(resolve_font(font), table, free)
+            if not r.get("ok"):
+                return r
+            return {"arabic_shapes": r["assigned"], "outside_image": r["outside"], "no_code": r["missing"]}
+
+        def check(data):
+            try:
+                cur = self._pset("tables") or {}
+                d = {"tbl": data.get("table", cur.get("tbl", "")), "free": data.get("free", cur.get("free", "")),
+                     "blocks": [resolve_block(b) for b in data.get("blocks") or []],
+                     "fonts": [resolve_font(g) for g in data.get("fonts") or []]}
+                c = tbl.clean(d)
+            except (ValueError, KeyError, TypeError) as e:
+                return {"ok": False, "error": str(e)}
+            out = {k: v for k, v in (("table", c["tbl"] if "table" in data else None), ("free", c["free"] if "free" in data else None),
+                                     ("blocks", c["blocks"]), ("fonts", c["fonts"])) if v}
+            return {"ok": True, "data": out}
+
+        return {"disc_files": disc_files, "find_word": find_word, "view_bytes": view_bytes, "read_strings": read_strings,
+                "find_pointers": find_pointers, "find_compressed": find_compressed, "test_block": test_block,
+                "find_font_images": find_font_images, "check_font": check_font, "check": check}
+
+    def _split_spec(self, spec: str) -> dict:
+        path, st = self._tables_spec(spec)
+        return {"file": path, "stream": st} if st else {"file": path}
 
     # conversation history: chats/<game>/<id>.json
     def _chat_dir(self) -> Path:
@@ -4530,6 +4669,15 @@ class Service:
                 if it["english"] in done:
                     it["arabic"] = done[it["english"]]
             self.log(f"حُفظت {len(done)} ترجمة من {len(p.data['items'])} ({p.data['instruction'][:60]})")
+        elif p.kind == "tables":
+            cur = self._pset("tables") or {}
+            new = {"tbl": p.data.get("table", cur.get("tbl", "")), "free": p.data.get("free", cur.get("free", "")),
+                   "blocks": cur.get("blocks", []) + [b for b in p.data.get("blocks", []) if b not in cur.get("blocks", [])],
+                   "fonts": cur.get("fonts", []) + [g for g in p.data.get("fonts", []) if g not in cur.get("fonts", [])]}
+            r = self.tables_save(new)
+            if not r.get("ok"):
+                return r
+            self.log("حُفظت إعدادات الجداول التي اقترحها المساعد (صفحة «الجداول»)")
         elif p.kind == "reapply":
             r = self.arabize(cache_only=True)
             if not r.get("ok"):

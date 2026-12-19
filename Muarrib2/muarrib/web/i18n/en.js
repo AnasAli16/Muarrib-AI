@@ -358,6 +358,8 @@ window.I18N.en = {
   "as.kind.fix": "Translation fix",
   "as.kind.glossary": "Glossary entry",
   "as.kind.replace": "Replace in every translation",
+  "as.kind.tables": "Table settings",
+  "as.tablesHint": "Accepting adds them to the «tables» page (blocks and fonts join what is there). Preview the font there before applying.",
   "as.kind.reapply": "Apply to game",
   "as.kind.batch": "Retranslate a group",
   "as.kind.note": "Project note",

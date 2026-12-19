@@ -2,7 +2,7 @@
 // searches the lines and proposes changes; nothing changes until the user accepts a proposal.
 // Beside it: the proposals, and the project's notes, sent with every message.
 "use strict";
-const PROP_ICONS = { fix: "pencil", glossary: "book-a", replace: "replace-all", reapply: "wand-sparkles", batch: "list-checks", note: "sticky-note" };
+const PROP_ICONS = { fix: "pencil", glossary: "book-a", replace: "replace-all", reapply: "wand-sparkles", batch: "list-checks", note: "sticky-note", tables: "table" };
 
 // About how many tokens a text costs the model (the same estimate as the service's)
 function estimateTokens(s) {
@@ -182,6 +182,14 @@ Pages.assistant = {
       body = `<div class="p-new"${ed}>${esc(p.text)}</div><div class="xs muted">${esc(t("as.noteHint"))}</div>`;
     } else if (p.kind === "reapply") {
       body = `<div class="small">${esc(t("as.reapply"))}</div>`;
+    } else if (p.kind === "tables") {
+      const h = (n) => Number(n || 0).toString(16).toUpperCase();
+      body = `${p.reason ? `<div class="small">${esc(p.reason)}</div>` : ""}
+        ${p.table ? `<pre class="p-en mono" dir="ltr" style="max-height:120px;overflow:auto;margin:4px 0">${esc(p.table.slice(0, 600))}</pre>` : ""}
+        ${p.free ? `<div class="xs" dir="ltr">${esc(t("tb.free"))}: <span class="mono">${esc(p.free)}</span></div>` : ""}
+        ${(p.blocks || []).map((b) => `<div class="xs mono" dir="ltr">${esc(b.file)}${b.stream ? " · " + esc(b.stream.kind) + " @" + h(b.stream.offset) : ""} · ${h(b.start)}-${h(b.end)}${b.ptr ? ` · ${b.ptr.count} ptr` : ""}</div>`).join("")}
+        ${(p.fonts || []).map((g) => `<div class="xs mono" dir="ltr">${esc(t("tb.font"))}: ${esc(g.file)} @${h(g.pix)} ${g.width}×${g.height} · ${g.cell_w}×${g.cell_h} · ${h(g.first)}</div>`).join("")}
+        <div class="xs muted">${esc(t("as.tablesHint"))}</div>`;
     } else if (p.kind === "batch") {
       const who = [p.speaker && t("as.speaker", { s: p.speaker }), p.search && t("as.search", { s: p.search })].filter(Boolean).join(" · ");
       body = `<div class="small bold">${esc(p.instruction)}</div><div class="xs muted">${esc(t("as.lines", { n: fmt(p.lines) }))}${who ? " · " + esc(who) : ""}</div>
