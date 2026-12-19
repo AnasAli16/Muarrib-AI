@@ -190,10 +190,11 @@ def merge_arabic(base_path: Path, arabic_path: Path, out_path: Path, scale: floa
 
 
 def vertical_fit(base: TTFont, arabic: TTFont, scale: float = 1.0) -> tuple[float, int]:
-    """(size factor ≤ 1, lift in base units) that put the Arabic letters inside the height the base
-    font's own letters use: from its deepest descender (g, p, y, j, q) to its declared ascent. Games
-    that cut text at the box the Latin letters need (Tears of the Kingdom's titles) then show the
-    yeh's dots whole; Changa's final yeh reaches nearly half an em below the line."""
+    """(size factor ≤ 1 on top of scale, lift in base units) that put the Arabic letters inside the
+    height the base font's own letters use: from its deepest descender (g, p, y, j, q) to the top of
+    its capitals and tall letters (A, H, b, d, h, k, l). Tears of the Kingdom's titles cut text at
+    exactly those two lines; Changa's final yeh reaches nearly half an em below the line and the dots
+    of ث/ش nearly an em above it."""
     from fontTools.pens.boundsPen import BoundsPen
     gs, cm = base.getGlyphSet(), base.getBestCmap() or {}
     lows = []
@@ -205,7 +206,14 @@ def vertical_fit(base: TTFont, arabic: TTFont, scale: float = 1.0) -> tuple[floa
                 lows.append(pen.bounds[1])
     upm_b = base["head"].unitsPerEm
     low = min(lows) if lows else base["hhea"].descent
-    high = base["hhea"].ascent
+    tops = []
+    for ch in "AHbdhkl":
+        if ord(ch) in cm:
+            pen = BoundsPen(gs)
+            gs[cm[ord(ch)]].draw(pen)
+            if pen.bounds:
+                tops.append(pen.bounds[3])
+    high = max(tops) if tops else base["hhea"].ascent
     ags, acm = arabic.getGlyphSet(), arabic.getBestCmap() or {}
     k = upm_b / arabic["head"].unitsPerEm
     amin, amax = 0.0, 0.0
@@ -216,10 +224,10 @@ def vertical_fit(base: TTFont, arabic: TTFont, scale: float = 1.0) -> tuple[floa
             if pen.bounds:
                 amin, amax = min(amin, pen.bounds[1] * k), max(amax, pen.bounds[3] * k)
     amin, amax = amin * scale, amax * scale
-    if amin >= low or amax <= amin:
+    if (amin >= low and amax <= high) or amax <= amin:
         return 1.0, 0
-    # a little smaller (never below 80%: the letters would read too small), the rest by lifting them
-    factor = max(0.8, min(1.0, (high - low) / (amax - amin)))
+    # smaller as much as needed (never below 60%), and lifted so the lowest dot sits on the lowest line
+    factor = max(0.6, min(1.0, (high - low) / (amax - amin)))
     return factor, round(low - amin * factor)
 
 
