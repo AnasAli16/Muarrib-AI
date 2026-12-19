@@ -177,7 +177,9 @@ def _diff_runs(old: bytes, new: bytes, at: int) -> list[tuple[int, bytes]]:
     d = np.flatnonzero(a != b)
     if not len(d):
         return []
-    cuts = np.flatnonzero(np.diff(d) > 16) + 1
+    # exact runs only: unchanged bytes between two changes may belong to another block (pointer tables
+    # mix blocks), and writing them back from this block's copy would undo that block's change
+    cuts = np.flatnonzero(np.diff(d) > 1) + 1
     return [(at + int(g[0]), bytes(new[int(g[0]):int(g[-1]) + 1])) for g in np.split(d, cuts)]
 
 

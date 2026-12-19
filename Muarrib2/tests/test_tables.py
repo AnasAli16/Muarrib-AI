@@ -394,6 +394,46 @@ class DiscBlockTooSmall(unittest.TestCase):
             self.assertTrue(any("كتلة لم تُكتب" in m and "A.BIN" in m for m in logs))
 
 
+class DiscInterleaved(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_two_blocks_whose_pointers_sit_side_by_side(self):
+        """The pointers of two blocks one after the other in one table: each block's writing keeps the other's."""
+        t = tbl.Table.parse(TBL)
+        a_strs = [enc("Alpha one"), enc("Bravo two"), enc("Code three")]
+        b_strs = [enc("Delta four"), enc("Echo five"), enc("Foxtrot six")]
+        a_at, b_at = 64, 256
+        body = bytearray(512)
+        offs = {}
+        for at, strs, key in ((a_at, a_strs, "a"), (b_at, b_strs, "b")):
+            pos = at
+            offs[key] = []
+            for s_ in strs:
+                offs[key].append(pos)
+                body[pos:pos + len(s_)] = s_
+                pos += len(s_)
+        order = [offs["a"][0], offs["b"][0], offs["a"][1], offs["b"][1], offs["a"][2], offs["b"][2]]  # interleaved
+        table_at = 512
+        data = bytes(body) + b"".join((o + 0x80000000).to_bytes(4, "little") for o in order) + bytes(64)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image({"SYSTEM.CNF": CNF_PS1, "T.BIN": data}, raw=True))
+            ptr = {"start": table_at, "count": 6, "size": 4, "endian": "little", "base": 0x80000000}
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "blocks": [
+                {"file": "T.BIN", "start": a_at, "end": 200, "ptr": ptr},
+                {"file": "T.BIN", "start": b_at, "end": 400, "ptr": ptr}]}))
+            disc.run(root, engines.Ctx(Tr(), "full", log=lambda *_: None))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            new = im.read("T.BIN")
+            im.close()
+            codes = tbl.Table.parse(TBL + "\n" + (root / "Game (Arabic codes).tbl").read_text(encoding="utf-8"))
+            for k in range(6):  # every pointer reaches the Arabic, none points at the old place
+                v = int.from_bytes(new[table_at + 4 * k:table_at + 4 * k + 4], "little") - 0x80000000
+                self.assertEqual(codes.decode(new, v)[0], arabic.prepare("(نص تجريبي)", "full"), k)
+
+
 class DiscWidths(unittest.TestCase):
     def tearDown(self):
         tbl.set_current({})

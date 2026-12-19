@@ -333,13 +333,22 @@ def find_pointers(data: bytes, offsets: list[int], size: int = 4, endian: str = 
             base = int(bases[k])
             wide = _words(data, lo + phase, hi, size, endian)  # the pointers with this base in the whole window
             at = np.flatnonzero(np.isin(wide - base, offs))
+            if len(at) > 1:  # the densest group: one part's table, not the same values in other parts
+                cuts = np.flatnonzero(np.diff(at) * size > 0x2000) + 1
+                groups = np.split(at, cuts)
+                at = max(groups, key=lambda g_: (len(set((wide[g_] - base).tolist())), len(g_)))
             hits = len(set((wide[at] - base).tolist()))
             if hits >= 3:
                 # the window: a block with this pointer takes every pointer in it that reaches one of its
-                # strings, not only the ones to the strings given here
-                out.append({"at": [lo + phase + int(a) * size for a in at[:50000]], "start": lo + phase + int(at[0]) * size,
+                # strings, not only the ones to the strings given here. Only around the pointers found: games
+                # load each part (stage, overlay) at the same address, so farther pointers with the same
+                # values belong to other parts and mean other strings
+                first_at, last_at = lo + phase + int(at[0]) * size, lo + phase + int(at[-1]) * size
+                wlo = max(lo + phase, first_at - 0x800)
+                wlo -= (wlo - (lo + phase)) % size
+                out.append({"at": [lo + phase + int(a) * size for a in at[:50000]], "start": first_at,
                             "count": len(at), "size": size, "endian": endian, "base": base, "hits": hits, "of": len(offsets),
-                            "window": [lo + phase, hi]})
+                            "window": [wlo, min(hi, last_at + 0x800)]})
         if out:
             break
     out.sort(key=lambda x: -x["hits"])
