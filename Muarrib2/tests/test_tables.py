@@ -290,6 +290,47 @@ class BitmapFonts(unittest.TestCase):
         self.assertGreater(scores[0], 0.8)
         self.assertLess(scores[1], 0.6)
 
+    def test_width_table_found_and_written(self):
+        """A font of letters with different widths in 12px cells and a width table elsewhere (width + 1):
+        found by measuring the letters, and the Arabic shapes' widths are written in it."""
+        from PIL import Image, ImageDraw, ImageFont
+        chars = "ilmWabcdefghjkopqrstuvwxyzABCDEFGHIJ"
+        img = Image.new("L", (12 * len(chars), 16), 0)
+        f = ImageFont.truetype(str(FONT), 11)
+        d = ImageDraw.Draw(img)
+        for k, ch in enumerate(chars):
+            d.text((12 * k - f.getbbox(ch)[0], -2), ch, font=f, fill=255)
+        arr = (np.asarray(img) > 100).astype(np.uint8) * 15
+        tim = bytearray(bitfont.new_tim(arr.shape[1] + (4 - arr.shape[1] % 4) % 4, 16))
+        g0 = bitfont.find_images(bytes(tim))[0]
+        full = np.zeros((16, g0["width"]), np.uint8)
+        full[:, :arr.shape[1]] = arr
+        bitfont.put_pixels(tim, g0, full)
+        g = dict(g0, cell_w=12, cell_h=16, first=0x40)
+        measured = bitfont.measure(bytes(tim), g)
+        wt = bytes(np.random.default_rng(3).integers(0, 255, 300, dtype=np.uint8))
+        table = bytearray(wt)
+        for code, w, _ in measured:
+            table[100 + (code - 0x40)] = w + 1
+        found = bitfont.find_width_tables(bytes(table), measured)
+        self.assertEqual((found[0]["offset"], found[0]["first"], found[0]["add"], found[0]["stride"]), (100, 0x40, 1, 1))
+        # compact drawing: each shape's advance, written into the table
+        t = tbl.Table.parse("ascii", "70-7F")
+        t.encode(arabic.prepare("سلام عليكم", "full"))
+        g2 = bitfont.clean(dict(g, file="F", layout="compact", widths=dict(found[0], file="W")))
+        widths = {}
+        bitfont.draw(bytes(tim) + bytes(2000), dict(g2, height=16), {}, FONT)  # nothing assigned: nothing changes
+        bigger = bytearray(bitfont.new_tim(g0["width"], 64))
+        gb = dict(bitfont.find_images(bytes(bigger))[0], cell_w=12, cell_h=16, first=0x40, layout="compact")
+        bitfont.draw(bytes(bigger), gb, t.assigned, FONT, 0, print, widths)
+        self.assertEqual(set(widths), set(t.assigned.values()))
+        joined = [w for ch, c in t.assigned.items() for w in [widths[c]] if bitfont._form(ch) in ("medial", "final")]
+        self.assertTrue(all(0 < w <= 12 for w in widths.values()) and joined)
+        out = bytearray(table)
+        self.assertEqual(bitfont.write_widths(out, g2["widths"], widths), 0)
+        for c, w in widths.items():
+            self.assertEqual(out[100 + c[0] - 0x40], w + 1)
+
     def test_tim2_header(self):
         import struct
         w, h = 32, 16
@@ -323,6 +364,35 @@ class BitmapFonts(unittest.TestCase):
                 if not codes[code].isspace():
                     self.assertTrue((px[y:y + 16, x:x + 16] != 0).any(), codes[code])
             self.assertTrue(any("رُسمت" in m for m in logs))
+
+
+class DiscWidths(unittest.TestCase):
+    def tearDown(self):
+        tbl.set_current({})
+
+    def test_disc_writes_the_width_table(self):
+        data, ptr_at, text_at, offs, size = game_file()
+        tim = bitfont.new_tim(256, 128)
+        widths_file = bytes(range(256))  # an existing table: the Arabic codes' entries change, the rest stay
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "PS1"
+            root.mkdir()
+            (root / "Game.bin").write_bytes(iso9660.new_image(
+                {"SYSTEM.CNF": CNF_PS1, "TEXT.BIN": data, "FONT.TIM": tim, "WIDTH.BIN": widths_file}, raw=True))
+            g = dict(bitfont.find_images(tim)[0], file="FONT.TIM", cell_w=16, cell_h=16, first=0xC0, layout="compact",
+                     widths={"file": "WIDTH.BIN", "offset": 0, "first": 0, "stride": 1, "add": 0})
+            tbl.set_current(tbl.clean({"tbl": TBL, "free": "C0-EF", "fonts": [g], "blocks": [
+                {"file": "TEXT.BIN", "start": text_at, "end": size,
+                 "ptr": {"start": ptr_at, "count": 4, "size": 4, "endian": "little", "base": 0x80000000}}]}))
+            disc.run(root, engines.Ctx(Tr(), "full", log=lambda *_: None, font=FONT))
+            im = iso9660.Image(root / "Game (Arabic).bin")
+            new = im.read("WIDTH.BIN")
+            im.close()
+            codes = tbl.Table.parse((root / "Game (Arabic codes).tbl").read_text(encoding="utf-8")).chars
+            changed = {i for i in range(256) if new[i] != widths_file[i]}
+            self.assertTrue(changed and changed <= {c[0] for c in codes})
+            self.assertTrue(all(0 < new[c[0]] <= 16 for c in codes))
+            self.assertEqual(new[:0xC0], widths_file[:0xC0])
 
 
 class TablesPage(unittest.TestCase):

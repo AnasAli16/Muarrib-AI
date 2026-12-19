@@ -191,22 +191,51 @@ def _draw_fonts(im: iso9660.Image, table: tbl.Table, patches: dict, font, log) -
         if path not in im.entries:
             raise RuntimeError(f"ملف الخط {g['file']} غير موجود في القرص")
         st = g.get("stream")
+        widths: dict = {}
         if st:
             buf = im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096)
             data, csize, kind = tbl.unpack_stream(buf, st["kind"])
-            new = bitfont.draw(data, g, table.assigned, font, 0, log)
+            new = bitfont.draw(data, g, table.assigned, font, 0, log, widths)
             # a font in a part that texts also changed: drawn on the texts' result
             prev = [x for x in patches.get(path, []) if x[0] == st["offset"]]
             if prev:
                 data = tbl.unpack_stream(prev[0][1], kind)[0]
-                new = bitfont.draw(data, g, table.assigned, font, 0, log)
+                new = bitfont.draw(data, g, table.assigned, font, 0, log, widths)
                 patches[path].remove(prev[0])
             patches.setdefault(path, []).append((st["offset"], tbl.pack_stream(new, kind, csize)))
         else:
             lo, hi = bitfont.span(g)
             data = im.read_range(path, lo, hi - lo)
-            patches.setdefault(path, []).extend(_diff_runs(data, bitfont.draw(data, g, table.assigned, font, lo, log), lo))
+            patches.setdefault(path, []).extend(_diff_runs(data, bitfont.draw(data, g, table.assigned, font, lo, log, widths), lo))
+        if g.get("widths"):
+            _write_width_table(im, g["widths"], widths, patches, log)
     log(f"رُسمت {len(table.assigned)} شكلاً عربياً في {len(tbl.fonts())} صورة خط.")
+
+
+def _write_width_table(im: iso9660.Image, wt: dict, widths: dict, patches: dict, log) -> None:
+    """The Arabic shapes' advances into the game's width table (in place: the table keeps its size)."""
+    path = wt["file"].upper().lstrip("/")
+    if path not in im.entries:
+        raise RuntimeError(f"ملف جدول الأعراض {wt['file']} غير موجود في القرص")
+    stride, count = int(wt.get("stride", 1)), int(wt.get("count", 256))
+    if wt.get("stream"):
+        st = wt["stream"]
+        prev = [x for x in patches.get(path, []) if x[0] == st["offset"]]
+        buf = prev[0][1] if prev else im.read_range(path, st["offset"], tbl.STREAM_MAX + 4096)
+        data, csize, kind = tbl.unpack_stream(buf, st["kind"])
+        new = bytearray(data)
+        outside = bitfont.write_widths(new, wt, widths)
+        if prev:
+            patches[path].remove(prev[0])
+        patches.setdefault(path, []).append((st["offset"], tbl.pack_stream(bytes(new), kind, csize)))
+    else:
+        lo = int(wt["offset"])
+        data = im.read_range(path, lo, count * stride)
+        new = bytearray(data)
+        outside = bitfont.write_widths(new, wt, widths, lo)
+        patches.setdefault(path, []).extend(_diff_runs(data, bytes(new), lo))
+    if outside:
+        log(f"{outside} شكلاً رموزها خارج جدول الأعراض ({count} رمزاً من {int(wt['first']):X}): اختر «رموزاً للعربية» داخله")
 
 
 def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tuple[dict, tbl.Table]:

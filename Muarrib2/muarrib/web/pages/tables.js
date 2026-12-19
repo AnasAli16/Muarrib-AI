@@ -80,9 +80,20 @@ Pages.tables = {
       $("#tbFW").value = x.width; $("#tbFH").value = x.height; $("#tbFBpp").value = String(x.bpp);
       this.pal = x.pal || null;
       this.fontFile = x.stream ? `${x.file}#${x.stream.kind}@${x.stream.offset}` : x.file;
+      this.widths = null;
+      $("#tbWidths").innerHTML = ""; $("#tbWInfo").textContent = "";
       this.fontPreview();
     };
     $("#tbFPrev").onclick = () => this.fontPreview();
+    $("#tbWBtn").onclick = () => this.widthFind();
+    $("#tbWidths").onclick = (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b) return;
+      this.widths = this.wfound[+b.dataset.i];
+      $("#tbFLayout").value = "compact";
+      $$("#tbWidths [data-i]").forEach((x) => x.classList.toggle("active", x === b));
+      toast(t("tb.widthsUsed"), "ok");
+    };
     $("#tbFAdd").onclick = () => {
       const g = this.fontDef();
       if (!g) return;
@@ -223,10 +234,25 @@ Pages.tables = {
     const spec = this.fontFile || this.file;
     const g = { ...this.split(spec), pix: parseInt($("#tbFPix").value, 16) || 0, width: +$("#tbFW").value, height: +$("#tbFH").value,
       bpp: +$("#tbFBpp").value, cell_w: +$("#tbFCW").value, cell_h: +$("#tbFCH").value,
-      first: parseInt($("#tbFFirst").value, 16) || 0, cols: +$("#tbFCols").value || 0 };
+      first: parseInt($("#tbFFirst").value, 16) || 0, cols: +$("#tbFCols").value || 0, layout: $("#tbFLayout").value };
     if (this.pal) g.pal = this.pal;
+    if (this.widths) g.widths = this.widths;
     if (!g.width || !g.height || !g.cell_w || !g.cell_h) { toast(t("tb.fontNeeds"), "err"); return null; }
     return g;
+  },
+  async widthFind() {
+    const g = this.fontDef();
+    if (!g) return;
+    delete g.widths;
+    $("#tbWInfo").textContent = t("tb.searching");
+    const r = await call("tables_width_find", g);
+    if (!r?.ok) { $("#tbWInfo").textContent = ""; return; }
+    this.wfound = r.found || [];
+    $("#tbWInfo").textContent = r.note || t("tb.widthsMeasured", { n: r.measured, sure: r.sure });
+    $("#tbWidths").innerHTML = this.wfound.map((w, i) => `<button class="tb-row tb-pick" data-i="${i}"><span class="mono">${esc(w.file)} @${w.offset.toString(16).toUpperCase()}</span>
+        <span class="badge neutral">${w.stride}B · +${w.add}</span><span class="badge ${w.matches === w.of ? "ok" : "neutral"}">${esc(t("tb.hits", { n: w.matches, of: w.of }))}</span>
+        <span class="grow"></span><span class="small">${esc(t("tb.use"))}</span></button>`).join("")
+      || `<p class="muted small">${esc(t("tb.noWidths"))}</p>`;
   },
   async fontPreview() {
     const g = this.fontDef();
@@ -240,7 +266,7 @@ Pages.tables = {
   paintFonts() {
     const h = (n) => Number(n || 0).toString(16).toUpperCase();
     $("#tbFonts").innerHTML = this.fonts.map((g, i) => `<div class="tb-block"><div class="row gap-2"><b class="mono">${esc(g.file)}${g.stream ? ` · ${esc(g.stream.kind)} @${h(g.stream.offset)}` : ""}</b>
-        <span class="badge neutral">@${h(g.pix)} · ${g.width}×${g.height} · ${g.bpp}bpp · ${g.cell_w}×${g.cell_h} · ${esc(t("tb.first"))} ${h(g.first)}</span><span class="grow"></span>
+        <span class="badge neutral">@${h(g.pix)} · ${g.width}×${g.height} · ${g.bpp}bpp · ${g.cell_w}×${g.cell_h} · ${esc(t("tb.first"))} ${h(g.first)} · ${esc(t(g.layout === "compact" ? "tb.layoutCompact" : "tb.layoutFixed"))}${g.widths ? ` · ${esc(t("tb.widthsAt"))} ${esc(g.widths.file)} @${h(g.widths.offset)}` : ""}</span><span class="grow"></span>
         <button class="btn ghost sm" data-fdel="${i}" title="${esc(t("tb.del"))}">${icon("trash-2", "sm")}</button></div></div>`).join("")
       || `<p class="muted small">${esc(t("tb.noFonts"))}</p>`;
   },

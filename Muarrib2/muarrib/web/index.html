@@ -557,7 +557,12 @@
                 <label><span data-i18n="tb.cell"></span> <input class="input sm" id="tbFCW" type="number" value="16"> × <input class="input sm" id="tbFCH" type="number" value="16"></label>
                 <label><span data-i18n="tb.first"></span> <input class="input sm mono" id="tbFFirst" value="20"></label>
                 <label><span data-i18n="tb.cols"></span> <input class="input sm" id="tbFCols" type="number" value="0"></label>
+                <label><span data-i18n="tb.layout"></span> <select class="input sm" id="tbFLayout" style="width:auto">
+                  <option value="fixed" data-i18n="tb.layoutFixed"></option><option value="compact" data-i18n="tb.layoutCompact"></option></select></label>
               </div>
+              <div class="row gap-2 wrap small" style="margin-top:8px"><button class="btn sm" id="tbWBtn"><i data-icon="ruler" class="sm"></i><span data-i18n="tb.findWidths"></span></button>
+                <span class="muted grow" id="tbWInfo"></span></div>
+              <div class="tb-list" id="tbWidths"></div>
               <div class="row gap-2" style="margin-top:8px"><input class="input sm grow" id="tbFSample" dir="rtl" data-i18n-ph="tb.samplePh">
                 <button class="btn sm" id="tbFPrev" data-i18n="tb.preview"></button>
                 <button class="btn sm primary" id="tbFAdd" data-i18n="tb.addFont"></button></div>

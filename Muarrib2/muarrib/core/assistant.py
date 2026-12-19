@@ -151,6 +151,10 @@ TABLE_TOOLS = [
      "fall outside the image. The user sees the picture on the «tables» page.",
      "parameters": {"type": "object", "properties": {"font": {"type": "object"}, "table": {"type": "string"},
                                                      "free": {"type": "string"}}, "required": ["font", "table", "free"]}},
+    {"name": "find_width_table", "description": "For a font whose letters have different widths (thin i, wide "
+     "W): measures them in the font image and looks for the game's width table in the disc's files. A result "
+     "with matches near of is the table: add it to the font as widths: id with layout: \"compact\".",
+     "parameters": {"type": "object", "properties": {"font": {"type": "object"}}, "required": ["font"]}},
     {"name": "propose_tables", "description": "Propose the table settings for this game: the table text, the "
      "free codes the Arabic shapes take (codes the game doesn't use, e.g. 'E0-FF' or '889F-88FC'), blocks to "
      "add, fonts to add. Nothing is saved until the user accepts.",
@@ -179,6 +183,9 @@ step by step, and end with ONE propose_tables call (you have enough steps for th
 6. find_font_images from start 0 (it searches the whole file, the most font-like first: font_like near
    1). check_font with the cell size of its letters (8, 12 or 16) and first = the code of the first cell
    (often 20, a font that starts with space). If no image is font-like, say so and propose without fonts.
+   Letters of different widths in one cell size (i thinner than W): find_width_table. Found: the font
+   gets widths: id and layout "compact". Not found: the game may measure its letters itself; propose
+   layout "compact" and say the user should check it in the game.
 7. propose_tables with the table, free codes, the block and the font, and tell the user to look at
    the font preview on the «tables» page before applying.
 Report numbers as they came; never claim a block works before test_block showed its strings."""

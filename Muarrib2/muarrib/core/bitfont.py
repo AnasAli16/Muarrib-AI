@@ -192,7 +192,13 @@ def _colours(arr: np.ndarray, pal: np.ndarray | None) -> tuple[int, int, list[in
     counts = np.bincount(arr.reshape(-1), minlength=256)
     order = [int(i) for i in np.argsort(-counts) if counts[i]]
     bg = order[0]
-    if len(order) > 1:
+    inked = int(counts.sum() - counts[bg])
+    if len(order) > 1 and pal is not None:
+        # the letters' own colour: of the colours they really use (1% of their pixels), the farthest
+        # from the background; the commonest one is often a soft edge shade
+        use = [i for i in order[1:] if counts[i] >= max(1, inked // 100) and i < len(pal)] or order[1:2]
+        ink = max(use, key=lambda i: int(((pal[i].astype(np.int64) - pal[bg]) ** 2).sum()))
+    elif len(order) > 1:
         ink = order[1]
     elif pal is not None:  # the colour farthest from the background
         d = ((pal.astype(np.int64) - pal[bg]) ** 2).sum(1)
@@ -242,8 +248,13 @@ def _with_forms(font: Path) -> bytes:
     return _FORMS[key]
 
 
-def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 0, log=print) -> bytes:
-    """`buf` (the file's bytes from `lo`) with each assigned shape drawn in its code's cell."""
+def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 0, log=print,
+         widths: dict | None = None) -> bytes:
+    """`buf` (the file's bytes from `lo`) with each assigned shape drawn in its code's cell.
+    layout "fixed": the joining side is drawn on to the cell's edge (every cell is one width);
+    "compact": the shape from the cell's left, as wide as it is (a game that measures its letters or
+    reads a width table). `widths` gets {code: advance in pixels} for the width table."""
+    compact = g.get("layout") == "compact"
     from PIL import Image, ImageDraw, ImageFont
     out = bytearray(buf)
     arr = pixels(buf, g, lo)
@@ -271,6 +282,8 @@ def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 
         x, y = pos
         if ch.isspace():
             arr[y:y + chh, x:x + cw] = bg
+            if widths is not None:
+                widths[code] = max(2, cw // 3)
             continue
         box = f.getbbox(ch)
         gw = max(1, box[2] - box[0])
@@ -280,12 +293,19 @@ def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 
             img = img.resize((cw, chh), Image.LANCZOS)
         form = _form(ch)
         # the letter keeps its shape; the joining side is filled with the stroke to the cell's edge
-        left = (cw - img.width) // 2 if form in ("medial", "isolated") else cw - img.width if form == "initial" else 0
+        left = 0 if compact else (cw - img.width) // 2 if form in ("medial", "isolated") else cw - img.width if form == "initial" else 0
         cell = Image.new("L", (cw, chh), 0)
         cell.paste(img, (left, 0))
         a = np.asarray(cell, dtype=np.float32) / 255.0
         ink_cols = np.flatnonzero(a.max(0) > 0.3)
-        if len(ink_cols):
+        if len(ink_cols) and compact:
+            # the joining strokes reach the shape's own edges; one empty column after a side that doesn't join
+            adv = int(ink_cols[-1]) + 1 + (0 if form in ("final", "medial") else 1)
+            if widths is not None:
+                widths[code] = min(cw, adv)
+        elif len(ink_cols):
+            if widths is not None:
+                widths[code] = cw
             first, last = int(ink_cols[0]), int(ink_cols[-1])
             if form in ("initial", "medial"):  # joins on its left
                 a[:, :first + 1] = np.maximum(a[:, :first + 1], stroke)
@@ -298,6 +318,86 @@ def draw(buf: bytes, g: dict, assigned: dict[str, bytes], font: Path, lo: int = 
     if skipped:
         log(f"{skipped} شكلاً رموزها خارج صورة الخط: وسّع الصورة أو غيّر «رموز للعربية»")
     return bytes(out)
+
+
+# ------------------------------------------------------------------------ width tables
+def measure(buf: bytes, g: dict, lo: int = 0) -> list[tuple[int, int, bool]]:
+    """(code, ink width, sure) of every cell: sure when the letter stands alone in its cell (its ink
+    doesn't run into the next cell), so its width can be trusted."""
+    arr = pixels(buf, g, lo)
+    bg = int(np.argmax(np.bincount(arr.reshape(-1), minlength=256)))
+    ink = arr != bg
+    cw, chh, cols = int(g["cell_w"]), int(g["cell_h"]), _cols(g)
+    out = []
+    for k in range((int(g["height"]) // chh) * cols):
+        x, y = (k % cols) * cw, (k // cols) * chh
+        c = ink[y:y + chh, x:x + cw].any(0)
+        xs = np.flatnonzero(c)
+        if not len(xs):
+            continue
+        # sure: the letter doesn't reach its cell's right edge, and no letter runs into it from the left
+        spill = x > 0 and c[0] and ink[y:y + chh, x - 1].any()
+        out.append((int(g.get("first", 0)) + k, int(xs[-1] - xs[0] + 1), not c[-1] and not spill))
+    return out
+
+
+def find_width_tables(data: bytes, measured: list[tuple[int, int, bool]], base: int = 0,
+                      strides=(1, 2, 4), limit: int = 5) -> list[dict]:
+    """Byte arrays whose values follow the letters' measured widths (value = width + a constant, one
+    off allowed): the game's width table. `matches` of `of` sure letters agree; under 85% is chance."""
+    sure = [(c, w) for c, w, ok in measured if ok]
+    if len(sure) < 20:  # fewer letters agree by chance somewhere in megabytes
+        raise ValueError(f"حروف الخط المنفردة {len(sure)} فقط (أقل من 20): لا يمكن البحث عن جدول أعراضها بثقة")
+    first = sure[0][0]
+    a = np.frombuffer(data, np.uint8).astype(np.int16)
+    need = max(20, int(np.ceil(0.85 * len(sure))))
+    allowed = len(sure) - need  # letters that may disagree
+    out = []
+    for stride in strides:
+        span_ = (sure[-1][0] - first) * stride + 1
+        n = len(a) - span_
+        if n <= 0:
+            continue
+        k0, w0 = sure[len(sure) // 2]
+        o0 = (k0 - first) * stride
+        base_all = a[o0:o0 + n] - w0
+        # the first letters over every position with plain slices, then only the positions left
+        head = sure[:allowed + 3]
+        miss_all = np.zeros(n, np.int8)
+        for c, w in head:
+            o = (c - first) * stride
+            miss_all += np.abs(a[o:o + n] - w - base_all) > 1
+        cand = np.flatnonzero(miss_all <= allowed)
+        base_v, miss = base_all[cand], miss_all[cand].astype(np.int16)
+        del base_all, miss_all
+        for c, w in sure[len(head):]:  # positions drop out as soon as too many letters disagree
+            o = (c - first) * stride
+            miss += np.abs(a[cand + o] - w - base_v) > 1
+            keep = miss <= allowed
+            cand, base_v, miss = cand[keep], base_v[keep], miss[keep]
+            if not len(cand):
+                break
+        order = np.argsort(miss)[:limit]
+        for i in order:
+            out.append({"offset": base + int(cand[i]), "first": first, "stride": stride, "add": int(base_v[i]),
+                        "matches": len(sure) - int(miss[i]), "of": len(sure)})
+    out.sort(key=lambda x: -x["matches"])
+    return out[:limit]
+
+
+def write_widths(buf: bytearray, wt: dict, widths: dict[bytes, int], lo: int = 0) -> int:
+    """The Arabic shapes' advances into the game's width table; codes past its end are counted."""
+    off, first, stride, add = int(wt["offset"]) - lo, int(wt["first"]), int(wt.get("stride", 1)), int(wt.get("add", 0))
+    count = int(wt.get("count", 256))
+    outside = 0
+    for code, w in widths.items():
+        k = int.from_bytes(code, "big") - first
+        at = off + k * stride
+        if not 0 <= k < count or not 0 <= at < len(buf):
+            outside += 1
+            continue
+        buf[at] = max(0, min(255, w + add))
+    return outside
 
 
 def preview_png(buf: bytes, g: dict, lo: int = 0, mark: list[bytes] | None = None, zoom: int = 2) -> str:
@@ -334,6 +434,14 @@ def clean(g: dict) -> dict:
         raise ValueError("أبعاد الخط غير صحيحة")
     if g.get("stream"):
         n["stream"] = {"kind": "gzip" if g["stream"].get("kind") == "gzip" else "zlib", "offset": int(g["stream"]["offset"])}
+    n["layout"] = "compact" if g.get("layout") == "compact" else "fixed"
+    wt = g.get("widths")
+    if wt:
+        n["widths"] = {"file": str(wt.get("file") or g["file"]), "offset": int(wt["offset"]), "first": int(wt.get("first", 0)),
+                       "stride": int(wt.get("stride", 1)) if int(wt.get("stride", 1)) in (1, 2, 4) else 1,
+                       "add": int(wt.get("add", 0)), "count": max(1, min(65536, int(wt.get("count", 256))))}
+        if wt.get("stream"):
+            n["widths"]["stream"] = {"kind": "gzip" if wt["stream"].get("kind") == "gzip" else "zlib", "offset": int(wt["stream"]["offset"])}
     pal = g.get("pal")
     if pal:
         kind = pal.get("kind") if pal.get("kind") in ("ps1", "rgba16", "rgb24", "rgba32") else "ps1"

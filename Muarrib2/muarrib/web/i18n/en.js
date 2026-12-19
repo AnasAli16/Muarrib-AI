@@ -1347,5 +1347,13 @@ window.I18N.en = {
   "tb.before": "Before",
   "tb.after": "After drawing the Arabic",
   "tb.noFonts": "No font yet: the Arabic shapes take codes but are not drawn.",
+  "tb.layout": "Drawing",
+  "tb.layoutFixed": "Fixed (kashida to the cell's edge)",
+  "tb.layoutCompact": "Compact (as wide as the letter)",
+  "tb.findWidths": "Find the width table",
+  "tb.widthsMeasured": "{n} cells measured, {sure} of them a lone letter whose width can be trusted",
+  "tb.noWidths": "No width table found (under 85% agreement is chance). If the game's letters have different widths it may measure them itself: try «Compact» and check in the game.",
+  "tb.widthsUsed": "Each Arabic shape's width will be written in this table, drawn «Compact». Add the font, then save.",
+  "tb.widthsAt": "widths in",
   "tb.testResult": "{n} strings, {used} of {room} bytes used. A string no known pointer reaches stays where it is."
 };

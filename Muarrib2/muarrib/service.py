@@ -3086,6 +3086,40 @@ class Service:
             return {"images": found[:80], "total": len(found), "end": hi}
         return self._tables_try(go)
 
+    def tables_width_find(self, font: dict) -> dict:
+        """The game's width table for a font: the letters' widths measured in the font image, looked for
+        in the font's own file, the executables and the other files of the disc (512MB at most each)."""
+        def go():
+            from .core import bitfont
+            g = bitfont.clean(font)
+            spec = g["file"] + (f"#{g['stream']['kind']}@{g['stream']['offset']}" if g.get("stream") else "")
+            lo, hi = bitfont.span(g)
+            buf, lo = self._tables_window(spec, lo, hi)
+            measured = bitfont.measure(buf, g, lo)
+            im = self._tables_image()
+            exe = re.compile(r"^(S[CL][UEP][SMSP]|SL|SC|PB|PA)[A-Z]?_?\d{3}\.\d{2}|\.(ELF|EXE|IRX|XFF|BIN|DAT)$", re.I)
+            names = [spec] + [e.path for e in sorted(im.files(), key=lambda e: e.size)
+                              if e.path != g["file"] and (exe.search(e.path.rsplit("/", 1)[-1]) or e.size <= 16 << 20)][:60]
+            found = []
+            for name in names:
+                size = self._tables_size(name)
+                step = 64 << 20
+                for a in range(0, min(size, 512 << 20), step):
+                    data, _ = self._tables_window(name, a, min(size, a + step + 4096))
+                    try:
+                        hits = bitfont.find_width_tables(data, measured, a)
+                    except ValueError as e:
+                        return {"found": [], "measured": len(measured), "sure": 0, "note": str(e)}
+                    for h in hits:
+                        f, _, part = name.partition("#")
+                        h["file"] = f
+                        if part:
+                            h["stream"] = self._tables_spec(name)[1]
+                        found.append(h)
+            found.sort(key=lambda x: -x["matches"])
+            return {"found": found[:10], "measured": len(measured), "sure": sum(1 for m in measured if m[2])}
+        return self._tables_try(go)
+
     def _font_for_tables(self) -> Path:
         g = self._game_font()
         if g and g.is_file():
@@ -4366,6 +4400,10 @@ class Service:
                     raise ValueError(f"لا يوجد {img}: استعمل معرّفاً من find_font_images")
                 g = {**store[img], **g}
             g["first"] = num(g.get("first"), 0x20) if not isinstance(g.get("first"), int) else g["first"]
+            if isinstance(g.get("widths"), str):
+                if g["widths"] not in store:
+                    raise ValueError(f"لا يوجد {g['widths']}: استعمل معرّفاً من find_width_table")
+                g["widths"] = store[g["widths"]]
             return g
 
         def disc_files():
@@ -4434,6 +4472,15 @@ class Service:
                                 "height": x["height"], "bpp": x["bpp"], "font_like": x["font_like"]} for x in r["images"][:20]],
                     "use": "the most font-like first; font = {image: id, cell_w, cell_h, first}"}
 
+        def find_width_table(font):
+            r = self.tables_width_find(resolve_font(font))
+            if not r.get("ok"):
+                return r
+            return {"letters_measured": r["measured"], "letters_sure": r["sure"], "note": r.get("note", ""),
+                    "found": [{"id": keep("w", w), "file": w["file"], "offset": w["offset"], "stride": w["stride"],
+                               "matches": w["matches"], "of": w["of"]} for w in r["found"][:5]],
+                    "use": "add widths: id and layout: \"compact\" to the font; none found: keep layout \"fixed\""}
+
         def check_font(font, table, free):
             r = self.tables_font_preview(resolve_font(font), table, free)
             if not r.get("ok"):
@@ -4455,7 +4502,8 @@ class Service:
 
         return {"disc_files": disc_files, "find_word": find_word, "view_bytes": view_bytes, "read_strings": read_strings,
                 "find_pointers": find_pointers, "find_compressed": find_compressed, "test_block": test_block,
-                "find_font_images": find_font_images, "check_font": check_font, "check": check}
+                "find_font_images": find_font_images, "check_font": check_font, "find_width_table": find_width_table,
+                "check": check}
 
     def _split_spec(self, spec: str) -> dict:
         path, st = self._tables_spec(spec)
