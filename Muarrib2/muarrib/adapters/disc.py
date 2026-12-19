@@ -310,8 +310,10 @@ def _fit_texts(im: iso9660.Image, table: tbl.Table, ready: dict[str, str], font,
         kw = {k: align[k] for k in ("newline", "zero") if align.get(k)}
         if "zero" not in kw and cfg.get("codes"):
             kw["zero"] = f"{cfg['codes']}|[\\t\\n]"
+        plain = ready
         ready = {k: glyphfit.align_right(v, width_of, space=space, space_w=space_w, **kw) for k, v in ready.items()}
-    return ready, patches
+        return ready, patches, plain
+    return ready, patches, ready
 
 
 def _prepare(text: str, mode: str) -> str:
@@ -335,18 +337,26 @@ def _write_tables(im: iso9660.Image, tr: dict, mode: str, log, font=None) -> tup
                 for s_ in tbl.block_texts(data, table, b):
                     if tr.get(s_) and s_ not in ready:
                         ready[s_] = _prepare(tr[s_], mode)
-    ready, patches = _fit_texts(im, table, ready, font, log)
+    ready, patches, plain = _fit_texts(im, table, ready, font, log)
     for (path, soff), ps in parts.items():
         for kind, data, where, blocks in ps:
             new = data
             for b in blocks:
                 texts_b = tbl.block_texts(new, table, b)
                 mine = {s_: ready[s_] for s_ in texts_b if s_ in ready}
+                place = f"{path}، تبدأ عند {b['start'] + (where if kind == 'window' else 0):X}"
                 try:
                     new, rep = tbl.write_block(new, table, b, mine, log)
-                except RuntimeError as e:  # this block stays in the original language; the others go on
-                    log(f"كتلة لم تُكتب ({path}، تبدأ عند {b['start'] + (where if kind == 'window' else 0):X}): {e}")
-                    continue
+                except RuntimeError as e:
+                    if plain is ready:  # this block stays in the original language; the others go on
+                        log(f"كتلة لم تُكتب ({place}): {e}")
+                        continue
+                    try:  # the padding of the right alignment made it too long: written left-aligned
+                        new, rep = tbl.write_block(new, table, b, {s_: plain[s_] for s_ in mine}, log)
+                        log(f"كتلة بلا محاذاة لليمين ({place}): لا مكان لمسافات الحشو")
+                    except RuntimeError as e2:
+                        log(f"كتلة لم تُكتب ({place}): {e2}")
+                        continue
                 missing |= rep["missing"]
                 if rep["too_long"]:
                     log(f"{path} @{b['start']:X}: {rep['too_long']} ترجمة أطول من مكانها تُركت بالأصل "

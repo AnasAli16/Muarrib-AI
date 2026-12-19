@@ -380,8 +380,13 @@ def _window_slots(data: bytes, p: dict, block: dict, table: "Table | None") -> l
     out = []
     for i in idx:
         target = int(t[i])
-        if target == start or data[target - 1] in stops:
-            out.append(wlo + int(i) * size)
+        if target != start and data[target - 1] not in stops:
+            continue
+        if table is not None:  # a pointer reaches real text: a word of code that happens to match reaches nothing
+            text = table.decode(data, target, end)[0]
+            if not re.search(r"\w", RAW_RE.sub("", text)):
+                continue
+        out.append(wlo + int(i) * size)
     return out
 
 
